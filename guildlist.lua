@@ -1,5 +1,4 @@
 local CUI = CUI
-local LSM = LibStub("LibSharedMedia-3.0")
 local QT = LibStub("LibQTip-2.0")
 
 -- constants
@@ -154,35 +153,15 @@ local function ShowGuildlist()
 end
 
 local function CreateGuildiesRoot()
-	guildiesRoot = CreateFrame("Frame", ROOT_FRAME_NAME, UIParent, "BackdropTemplate")
-	guildiesRoot:SetBackdrop({
-		bgFile = LSM:Fetch("background", CUI.db.profile.socials.guildlist.header.backdrop.texture),
-		edgeFile = LSM:Fetch("border", CUI.db.profile.socials.guildlist.header.border.name),
-		tile = false,
-		edgeSize = CUI.db.profile.socials.guildlist.header.border.size,
-		tileSize = 32,
-		insets = {
-			left = CUI.db.profile.socials.guildlist.header.border.inset,
-			right = CUI.db.profile.socials.guildlist.header.border.inset,
-			top = CUI.db.profile.socials.guildlist.header.border.inset,
-			bottom = CUI.db.profile.socials.guildlist.header.border.inset,
-		},
-	})
-	local r, g, b, a = unpack(CUI.db.profile.socials.guildlist.header.backdrop.color)
-	guildiesRoot:SetBackdropColor(r, g, b, a)
-	r, g, b, a = unpack(CUI.db.profile.socials.guildlist.header.border.color)
-	guildiesRoot:SetBackdropBorderColor(r, g, b, a)
-	guildiesRoot:SetClampedToScreen(false)
-	guildiesRoot:EnableMouse(true)
-	guildiesRoot:SetScript("OnEnter", function()
-		ShowGuildlist()
-	end)
-	guildiesRoot:SetScript("OnMouseDown", function(_, button)
-		if button == "RightButton" then
+	guildiesRoot = CUI:CreateSocialRoot(
+		ROOT_FRAME_NAME,
+		CUI.db.profile.socials.guildlist.header,
+		ShowGuildlist,
+		function()
 			guildiesList:Hide()
 			Settings.OpenToCategory(CUI.categoryID)
 		end
-	end)
+	)
 end
 
 function CreateGuildiesOnlineFontString()
@@ -253,33 +232,15 @@ function CUI:SetGuildiesText(message)
 	if not message then
 		message = guildiesFontString:GetText()
 	end
-	self:UpdateListRootText(
-		guildiesFontString,
-		message,
-		self:CalculateSocialListPadding(self.db.profile.socials.guildlist.header.border.inset)
-	)
+	self:UpdateSocialRootText(guildiesFontString, message, self.db.profile.socials.guildlist.header)
 end
 
 function CUI:SetGuildiesRootStyle()
-	CUI:UpdateFrameLook(
-		guildiesRoot,
-		CUI.db.profile.socials.guildlist.header.border.name,
-		CUI.db.profile.socials.guildlist.header.border.size,
-		CUI.db.profile.socials.guildlist.header.border.inset,
-		CUI.db.profile.socials.guildlist.header.border.color,
-		CUI.db.profile.socials.guildlist.header.backdrop.color,
-		CUI.db.profile.socials.guildlist.header.backdrop.texture
-	)
+	CUI:UpdateSocialRootStyle(guildiesRoot, CUI.db.profile.socials.guildlist.header)
 end
 
 function CUI:SetGuildiesRootPosition()
-	CUI:UpdateSocialFramePosition(
-		guildiesFontString,
-		CUI.db.profile.socials.guildlist.header.positioning.anchor,
-		CUI.db.profile.socials.guildlist.header.positioning.frameAnchor,
-		CUI.db.profile.socials.guildlist.header.positioning.relX,
-		CUI.db.profile.socials.guildlist.header.positioning.relY
-	)
+	CUI:UpdateSocialRootPosition(guildiesFontString, CUI.db.profile.socials.guildlist.header.positioning)
 end
 
 function CUI:UpdateGuildlist()
@@ -308,21 +269,10 @@ function CUI:DisableGuildlist()
 end
 
 function CUI:SetGuildlistFont()
-	local fontPath = LSM:Fetch("font", CUI.db.profile.socials.guildlist.list.font.name)
-	local fontSize = CUI.db.profile.socials.guildlist.list.font.size
-	local fontOutline = CUI.db.profile.socials.guildlist.list.font.outline
-
-	CUI.normalGuildiesFont = CreateFont("ChanUIGuildiesNormalFont")
-	CUI.normalGuildiesFont:SetFont(fontPath, fontSize, fontOutline)
-	CUI.normalGuildiesFont:SetTextColor(1, 1, 1)
-
-	CUI.headerGuildiesFont = CreateFont("ChanUIGuildiesHeaderFont")
-	CUI.headerGuildiesFont:SetFont(fontPath, fontSize, fontOutline)
-	CUI.headerGuildiesFont:SetTextColor(1, 0.8, 0)
-
-	CUI.headlineGuildiesFont = CreateFont("ChanUIGuildiesHeadlineFont")
-	CUI.headlineGuildiesFont:SetFont(fontPath, fontSize + 4, fontOutline)
-	CUI.headlineGuildiesFont:SetTextColor(1, 0.8, 0)
+	CUI.normalGuildiesFont, CUI.headerGuildiesFont, CUI.headlineGuildiesFont = CUI:CreateSocialListFonts(
+		"ChanUIGuildies",
+		CUI.db.profile.socials.guildlist.list.font
+	)
 end
 
 function CUI:EnableGuildlist()

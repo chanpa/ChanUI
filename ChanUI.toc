@@ -10,6 +10,7 @@
 embeds.xml
 core.lua
 list_utils.lua
+social_list.lua
 social_strings.lua
 realms.lua
 tweaks.lua
