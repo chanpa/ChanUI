@@ -25,40 +25,8 @@ local function GetFaction(guid)
 end
 
 local function ParseGuildMemberName(fullName)
-	local separator = strfind(fullName, "-", 1, true)
-	if not separator then
-		return fullName, nil
-	end
-
-	local characterName = fullName:sub(1, separator - 1)
-	local realmName = fullName:sub(separator + 1)
-	local realmParts = {}
-	for part in (realmName .. "-"):gmatch("(.-)-") do
-		table.insert(realmParts, part)
-	end
-
-	for patternLength = 1, math.floor(#realmParts / 2) do
-		if #realmParts % patternLength == 0 then
-			local isRepeated = true
-			for i = patternLength + 1, #realmParts do
-				if realmParts[i] ~= realmParts[((i - 1) % patternLength) + 1] then
-					isRepeated = false
-					break
-				end
-			end
-
-			if isRepeated then
-				local uniqueRealmParts = {}
-				for i = 1, patternLength do
-					table.insert(uniqueRealmParts, realmParts[i])
-				end
-				realmName = table.concat(uniqueRealmParts, "-")
-				break
-			end
-		end
-	end
-
-	return characterName, realmName
+	local characterName, realmName = fullName:match("^([^-]+)%-([^-]+)")
+	return characterName or fullName, realmName
 end
 
 local function ClickOnGuildie(button, guildie, guildIndex)
