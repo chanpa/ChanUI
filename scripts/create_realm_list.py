@@ -3,6 +3,7 @@ import logging
 import re
 from collections import defaultdict
 from datetime import timedelta, datetime
+from pathlib import Path
 
 import httpx
 
@@ -33,7 +34,7 @@ def _create_realm_file(realm_info):
         end_string = "\n    },"
         region_strings.append(region_string + "\n".join(realm_strings) + end_string)
 
-    with open("ChanUI/realms.lua", "w+") as f:
+    with open(Path(__file__).parent.parent / "realms.lua", "w+") as f:
         f.writelines(
             "local CUI = CUI\n"
             "\n"
