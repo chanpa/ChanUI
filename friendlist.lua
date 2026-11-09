@@ -7,6 +7,7 @@ local FRIENDLIST_TT_NAME = "ChanUIFriendListFrame"
 local ROOT_FRAME_NAME = "ChanUIFriendsRootFrame"
 local CLIENT_TRANSLATIONS = {
 	wow_retail = "The War Within",
+	wow_forever = "WoW: Forever",
 	wow_classic_mop = "Mists of Pandaria Classic",
 	wow_classic_anniversary = "WoW Classic Anniversary",
 	wow_classic_anniversary_tbc = "WoW Classic Anniversary TBC",
@@ -21,6 +22,7 @@ local CLIENT_TRANSLATIONS = {
 }
 local CLIENT_ORDER = {
 	"wow_retail",
+	"wow_forever",
 	"wow_classic_mop",
 	"wow_classic_anniversary",
 	"wow_classic_anniversary_tbc",
@@ -36,9 +38,49 @@ local CLIENT_ORDER = {
 
 local friendsRoot, friendsFontString, friendsTable, friendsOnline, friendsList
 
+local function CompareWowCharacters(a, b, realmKey, levelKey, nameKey)
+	local aRealm, bRealm = a[realmKey], b[realmKey]
+	if aRealm and aRealm ~= "" and bRealm and bRealm ~= "" then
+		local aKey, bKey = string.lower(aRealm), string.lower(bRealm)
+		if aKey ~= bKey then
+			return aKey < bKey
+		end
+	elseif (aRealm == nil or aRealm == "") ~= (bRealm == nil or bRealm == "") then
+		return aRealm ~= nil and aRealm ~= ""
+	end
+
+	local aLevel, bLevel = a[levelKey], b[levelKey]
+	if aLevel ~= nil and bLevel ~= nil then
+		if aLevel ~= bLevel then
+			return aLevel > bLevel
+		end
+	elseif (aLevel ~= nil) ~= (bLevel ~= nil) then
+		return aLevel ~= nil
+	end
+
+	local aName, bName = a[nameKey], b[nameKey]
+	if aName and bName then
+		local aKey, bKey = string.lower(aName), string.lower(bName)
+		if aKey ~= bKey then
+			return aKey < bKey
+		end
+	elseif (aName ~= nil) ~= (bName ~= nil) then
+		return aName ~= nil
+	end
+
+	return false
+end
+
 local function GetRealmName(client, gameAccountInfo)
 	if client == "wow_retail" then
 		return gameAccountInfo.realmName
+	elseif client == "wow_forever" then
+		local sep = " - "
+		local t = {}
+		for str in string.gmatch(gameAccountInfo.richPresence, "([^"..sep.."]+)") do
+			table.insert(t, str)
+		end
+		return t[3]
 	end
 
 	-- todo: make locale a config maybe? or get locale from game state somehow
@@ -51,7 +93,11 @@ local function ClickOnFriend(button, friend)
 			if not friend.characterName or not friend.realmName then
 				return
 			end
-			C_PartyInfo.InviteUnit(friend.characterName .. "-" .. friend.realmName)
+			if friend.client == "wow_forever" then
+				C_PartyInfo.InviteUnit(friend.characterName)
+			else
+				C_PartyInfo.InviteUnit(friend.characterName .. "-" .. friend.realmName)
+			end
 		elseif button == "RightButton" then
 			CUI:Print("--- Friend entry ---")
 			DevTools_Dump(friend)
@@ -129,7 +175,18 @@ local function ShowFriendlist()
 			friendsList:AddHeadingRow(unpack(headers))
 
 			-- Friend info
-			for _, friend in pairs(friendsTable[client]) do
+			local friendRows = {}
+			if client:find("^wow") then
+				for _, friend in pairs(friends) do
+					table.insert(friendRows, friend)
+				end
+				table.sort(friendRows, function(a, b)
+					return CompareWowCharacters(a, b, "realmName", "characterLevel", "characterName")
+				end)
+			else
+				friendRows = friends
+			end
+			for _, friend in pairs(friendRows) do
 				local row
 				if client:find("^wow") then
 					row = friendsList:AddRow(
@@ -201,6 +258,8 @@ local function ParseWowFriend(friend, gameAccountInfo)
 		friend.client = "wow_classic_anniversary"
 	elseif wowProj == 5 then
 		friend.client = "wow_classic_anniversary_tbc"
+	elseif wowProj == 18 then
+		friend.client = "wow_forever"
 	elseif wowProj == 19 then
 		friend.client = "wow_classic_mop"
 	else

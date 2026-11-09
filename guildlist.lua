@@ -7,7 +7,40 @@ local GUILDLIST_TT_NAME = "ChanUIGuildlistFrame"
 local ROOT_FRAME_NAME = "ChanUIGuildiesRootFrame"
 
 -- locals we will use
-local guildiesRoot, guildiesFontString, guildiesOnline, guildiesTable, guildiesList
+local guildiesRoot, guildiesFontString, guildiesOnline, guildiesTable, guildiesList, updateTicker
+
+local function CompareGuildies(a, b)
+	local aRealm, bRealm = a.guildie.realm, b.guildie.realm
+	if aRealm and aRealm ~= "" and bRealm and bRealm ~= "" then
+		local aKey, bKey = string.lower(aRealm), string.lower(bRealm)
+		if aKey ~= bKey then
+			return aKey < bKey
+		end
+	elseif (aRealm == nil or aRealm == "") ~= (bRealm == nil or bRealm == "") then
+		return aRealm ~= nil and aRealm ~= ""
+	end
+
+	local aLevel, bLevel = a.guildie.level, b.guildie.level
+	if aLevel ~= nil and bLevel ~= nil then
+		if aLevel ~= bLevel then
+			return aLevel > bLevel
+		end
+	elseif (aLevel ~= nil) ~= (bLevel ~= nil) then
+		return aLevel ~= nil
+	end
+
+	local aName, bName = a.guildie.name, b.guildie.name
+	if aName and bName then
+		local aKey, bKey = string.lower(aName), string.lower(bName)
+		if aKey ~= bKey then
+			return aKey < bKey
+		end
+	elseif (aName ~= nil) ~= (bName ~= nil) then
+		return aName ~= nil
+	end
+
+	return a.guildIndex < b.guildIndex
+end
 
 local function GetFaction(guid)
 	if not guid then
@@ -95,7 +128,13 @@ local function ShowGuildlist()
 	guildiesList:AddSeparator()
 
 	-- guildies
+	local guildieRows = {}
 	for guildIndex, guildie in pairs(guildiesTable) do
+		table.insert(guildieRows, { guildIndex = guildIndex, guildie = guildie })
+	end
+	table.sort(guildieRows, CompareGuildies)
+	for _, rowData in ipairs(guildieRows) do
+		local guildIndex, guildie = rowData.guildIndex, rowData.guildie
 		guildiesList
 			:AddRow(
 				CUI:CreateSocialStatusString(guildie.isAFK, guildie.isDND, guildie.isMobile),
@@ -232,6 +271,7 @@ function CUI:DisableGuildlist()
 	CUI.normalGuildiesFont = nil
 	CUI.headerGuildiesFont = nil
 	CUI.headlineGuildiesFont = nil
+	updateTicker:Cancel()
 	self:UnregisterEvent("GUILD_ROSTER_UPDATE")
 	self:UnregisterEvent("PLAYER_GUILD_UPDATE")
 end
@@ -256,4 +296,7 @@ function CUI:EnableGuildlist()
 	self:SetGuildlistFont()
 
 	CreateGuildlist()
+	updateTicker = C_Timer.NewTicker(12, function()
+		C_GuildInfo.GuildRoster()
+	end)
 end
