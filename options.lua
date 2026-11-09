@@ -533,6 +533,37 @@ local defaultOptions = {
 			enableFriendlist = true,
 			enableGuildlist = true,
 			friendlist = {
+				sorting = {
+					wow_retail = {
+						{ column = "realm", direction = "asc" },
+						{ column = "level", direction = "desc" },
+						{ column = "name", direction = "asc" },
+					},
+					wow_forever = {
+						{ column = "level", direction = "desc" },
+						{ column = "name", direction = "asc" },
+					},
+					wow_classic_mop = {
+						{ column = "realm", direction = "asc" },
+						{ column = "level", direction = "desc" },
+						{ column = "name", direction = "asc" },
+					},
+					wow_classic_anniversary = {
+						{ column = "realm", direction = "asc" },
+						{ column = "level", direction = "desc" },
+						{ column = "name", direction = "asc" },
+					},
+					wow_classic_anniversary_tbc = {
+						{ column = "realm", direction = "asc" },
+						{ column = "level", direction = "desc" },
+						{ column = "name", direction = "asc" },
+					},
+					wow_unknown = {
+						{ column = "realm", direction = "asc" },
+						{ column = "level", direction = "desc" },
+						{ column = "name", direction = "asc" },
+					},
+				},
 				header = {
 					positioning = DefaultPosition("TOPRIGHT", 0),
 					font = DefaultFont(24),
@@ -546,6 +577,11 @@ local defaultOptions = {
 				},
 			},
 			guildlist = {
+				sorting = {
+					{ column = "realm", direction = "asc" },
+					{ column = "level", direction = "desc" },
+					{ column = "name", direction = "asc" },
+				},
 				header = {
 					positioning = DefaultPosition("TOPLEFT", 0),
 					font = DefaultFont(24),

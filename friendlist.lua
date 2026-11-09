@@ -37,54 +37,175 @@ local CLIENT_ORDER = {
 }
 
 local friendsRoot, friendsFontString, friendsTable, friendsOnline, friendsList
+local ShowFriendlist
 
-local function CompareWowCharacters(a, b, realmKey, levelKey, nameKey)
-	local aRealm, bRealm = a[realmKey], b[realmKey]
-	if aRealm and aRealm ~= "" and bRealm and bRealm ~= "" then
-		local aKey, bKey = string.lower(aRealm), string.lower(bRealm)
-		if aKey ~= bKey then
-			return aKey < bKey
-		end
-	elseif (aRealm == nil or aRealm == "") ~= (bRealm == nil or bRealm == "") then
-		return aRealm ~= nil and aRealm ~= ""
+local FRIEND_SORT_FIELDS = {
+	wow = { id = "accountName", level = "characterLevel", name = "characterName", zone = "characterZone", realm = "realmName" },
+	other = { id = "accountName", activity = "richPresence", note = "note" },
+}
+
+local function SetSortIndicator(cell, priority, direction)
+	if cell.SortArrowTexture then
+		cell.SortArrowTexture:Hide()
+	end
+	local label = cell:GetText():gsub("%s+%[%d+%]$", "")
+	if not priority then
+		cell:SetRightPadding(0)
+		cell:SetMinWidth(nil)
+		cell:SetText(label)
+		cell:OnContentChanged()
+		return
+	end
+	cell:SetText(label .. " [" .. priority .. "]")
+	cell:SetRightPadding(cell:GetJustifyH() == "RIGHT" and 12 or 0)
+	local textWidth = cell.FontString:GetStringWidth()
+	cell:SetMinWidth(textWidth + 14)
+	cell:OnContentChanged()
+	local arrow = cell.SortArrowTexture
+	if not arrow then
+		arrow = cell:CreateTexture(nil, "OVERLAY")
+		cell.SortArrowTexture = arrow
+		arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
+		arrow:SetSize(9, 8)
+	end
+	if not cell.SortArrowHideHooked then
+		cell.SortArrowHideHooked = true
+		cell:HookScript("OnHide", function(hiddenCell)
+			if hiddenCell.SortArrowTexture then
+				hiddenCell.SortArrowTexture:Hide()
+			end
+		end)
+	end
+	arrow:ClearAllPoints()
+	local justification = cell:GetJustifyH()
+	if justification == "LEFT" then
+		arrow:SetPoint("LEFT", cell, "LEFT", cell:GetLeftPadding() + textWidth, direction == "asc" and 1 or -1)
+	elseif justification == "RIGHT" then
+		arrow:SetPoint("LEFT", cell, "RIGHT", -cell:GetRightPadding(), direction == "asc" and 1 or -1)
+	else
+		arrow:SetPoint("LEFT", cell, "CENTER", textWidth / 2, direction == "asc" and 1 or -1)
+	end
+	if direction == "asc" then
+		arrow:SetTexCoord(0, 0.5625, 1, 0)
+	else
+		arrow:SetTexCoord(0, 0.5625, 0, 1)
+	end
+	arrow:Show()
+end
+
+local function GetFriendSortValue(friend, column, fields)
+	return friend[fields[column]]
+end
+
+local function CompareSortValues(a, b, direction)
+	local aMissing = a == nil or a == ""
+	local bMissing = b == nil or b == ""
+	if aMissing ~= bMissing then
+		return not aMissing
+	elseif aMissing then
+		return nil
 	end
 
-	local aLevel, bLevel = a[levelKey], b[levelKey]
-	if aLevel ~= nil and bLevel ~= nil then
-		if aLevel ~= bLevel then
-			return aLevel > bLevel
-		end
-	elseif (aLevel ~= nil) ~= (bLevel ~= nil) then
-		return aLevel ~= nil
+	if type(a) == "string" and type(b) == "string" then
+		a, b = string.lower(a), string.lower(b)
 	end
-
-	local aName, bName = a[nameKey], b[nameKey]
-	if aName and bName then
-		local aKey, bKey = string.lower(aName), string.lower(bName)
-		if aKey ~= bKey then
-			return aKey < bKey
-		end
-	elseif (aName ~= nil) ~= (bName ~= nil) then
-		return aName ~= nil
+	if a == b then
+		return nil
 	end
+	if direction == "desc" then
+		return a > b
+	end
+	return a < b
+end
 
-	return false
+local function GetSortPriority(sorting, column)
+	for index, sort in ipairs(sorting) do
+		if sort.column == column then
+			return index, sort.direction
+		end
+	end
+end
+
+local function CycleFriendSort(client, column)
+	local sorting = CUI.db.profile.socials.friendlist.sorting
+	sorting[client] = sorting[client] or {}
+	local sectionSort = sorting[client]
+	local index, direction = GetSortPriority(sectionSort, column)
+	if index then
+		if direction == "asc" then
+			sectionSort[index].direction = "desc"
+		else
+			table.remove(sectionSort, index)
+		end
+	else
+		table.insert(sectionSort, { column = column, direction = "asc" })
+	end
+	ShowFriendlist()
+end
+
+local function AddFriendSortIndicators(headerRow, client, headerColumns)
+	local sorting = CUI.db.profile.socials.friendlist.sorting[client] or {}
+	for columnIndex, column in pairs(headerColumns) do
+		if column then
+		local priority, direction = GetSortPriority(sorting, column)
+			SetSortIndicator(headerRow:GetCell(columnIndex), priority, direction)
+		end
+	end
+	headerRow:SetScript("OnMouseDown", function(_, _, button)
+		if button ~= "LeftButton" then
+			return
+		end
+		local cursorX = GetCursorPosition() / headerRow:GetEffectiveScale()
+		for columnIndex, column in pairs(headerColumns) do
+			if column then
+				local cell = headerRow:GetCell(columnIndex)
+				if cursorX >= cell:GetLeft() and cursorX <= cell:GetRight() then
+					CycleFriendSort(client, column)
+					return
+				end
+			end
+		end
+	end)
+end
+
+local function GetWowForeverRuleset(richPresence)
+	local presence = " " .. string.lower(richPresence or ""):gsub("[^%w]+", " ") .. " "
+	if presence:find(" rppvp ", 1, true) or presence:find(" rp pvp ", 1, true) then
+		return "RPPvP"
+	elseif presence:find(" pvp ", 1, true) then
+		return "PvP"
+	elseif presence:find(" pve ", 1, true) or presence:find(" normal ", 1, true) then
+		return "PvE"
+	elseif presence:find(" rp ", 1, true) then
+		return "RP"
+	end
 end
 
 local function GetRealmName(client, gameAccountInfo)
-	if client == "wow_retail" then
-		return gameAccountInfo.realmName
-	elseif client == "wow_forever" then
-		local sep = " - "
-		local t = {}
-		for str in string.gmatch(gameAccountInfo.richPresence, "([^"..sep.."]+)") do
-			table.insert(t, str)
-		end
-		return t[3]
+	if client == "wow_forever" then
+		return GetWowForeverRuleset(gameAccountInfo.richPresence)
 	end
 
-	-- todo: make locale a config maybe? or get locale from game state somehow
+	local realmName = gameAccountInfo.realmDisplayName
+	if not realmName or realmName == "" then
+		realmName = gameAccountInfo.realmName
+	end
+	if realmName and realmName ~= "" then
+		return realmName
+	end
+
 	return CUI:GetRealmName(gameAccountInfo, "en_GB")
+end
+
+local function GetWowFriendZone(gameAccountInfo)
+	if gameAccountInfo.areaName and gameAccountInfo.areaName ~= "" then
+		return gameAccountInfo.areaName
+	end
+	local presenceZone = gameAccountInfo.richPresence and gameAccountInfo.richPresence:match("^(.-)%s+%-%s+.-$")
+	if presenceZone and presenceZone ~= "" then
+		return presenceZone
+	end
+	return gameAccountInfo.zoneName
 end
 
 local function ClickOnFriend(button, friend)
@@ -118,7 +239,7 @@ local function ClickOnFriend(button, friend)
 	end
 end
 
-local function ShowFriendlist()
+ShowFriendlist = function()
 	if friendsOnline <= 0 then
 		CUI:SetFriendText(CUI:CreateSocialOnlineString("Friends", 0))
 		return
@@ -166,27 +287,39 @@ local function ShowFriendlist()
 			friendsList:AddSeparator()
 
 			-- Column headers
-			local headers
+			local headers, headerColumns
 			if client:find("^wow") then
 				headers = { "", "Real ID", "Lvl", "", "Name", "Zone", "Realm", "Note" }
+				headerColumns = { [2] = "id", [3] = "level", [5] = "name", [6] = "zone", [7] = "realm" }
 			else
 				headers = { "", "Real ID", "", "", "", "Activity", "", "Note" }
+				headerColumns = { [2] = "id", [6] = "activity", [8] = "note" }
 			end
-			friendsList:AddHeadingRow(unpack(headers))
+			local headerRow = friendsList:AddHeadingRow(unpack(headers))
+			AddFriendSortIndicators(headerRow, client, headerColumns)
 
 			-- Friend info
+			local fields = client:find("^wow") and FRIEND_SORT_FIELDS.wow or FRIEND_SORT_FIELDS.other
+			local sectionSort = CUI.db.profile.socials.friendlist.sorting[client] or {}
 			local friendRows = {}
-			if client:find("^wow") then
-				for _, friend in pairs(friends) do
-					table.insert(friendRows, friend)
-				end
-				table.sort(friendRows, function(a, b)
-					return CompareWowCharacters(a, b, "realmName", "characterLevel", "characterName")
-				end)
-			else
-				friendRows = friends
+			for sourceIndex, friend in pairs(friends) do
+				table.insert(friendRows, { sourceIndex = sourceIndex, friend = friend })
 			end
-			for _, friend in pairs(friendRows) do
+			table.sort(friendRows, function(a, b)
+				for _, sort in ipairs(sectionSort) do
+					local result = CompareSortValues(
+						GetFriendSortValue(a.friend, sort.column, fields),
+						GetFriendSortValue(b.friend, sort.column, fields),
+						sort.direction
+					)
+					if result ~= nil then
+						return result
+					end
+				end
+				return a.sourceIndex < b.sourceIndex
+			end)
+			for _, rowData in ipairs(friendRows) do
+				local friend = rowData.friend
 				local row
 				if client:find("^wow") then
 					row = friendsList:AddRow(
@@ -272,7 +405,7 @@ local function ParseWowFriend(friend, gameAccountInfo)
 	friend.characterName = gameAccountInfo.characterName
 	friend.characterLevel = gameAccountInfo.characterLevel
 	friend.characterClass = gameAccountInfo.className
-	friend.characterZone = gameAccountInfo.areaName
+	friend.characterZone = GetWowFriendZone(gameAccountInfo)
 	friend.timerunningSeasonID = gameAccountInfo.timerunningSeasonID or nil
 end
 

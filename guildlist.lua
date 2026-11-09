@@ -8,38 +8,146 @@ local ROOT_FRAME_NAME = "ChanUIGuildiesRootFrame"
 
 -- locals we will use
 local guildiesRoot, guildiesFontString, guildiesOnline, guildiesTable, guildiesList, updateTicker
+local ShowGuildlist
 
-local function CompareGuildies(a, b)
-	local aRealm, bRealm = a.guildie.realm, b.guildie.realm
-	if aRealm and aRealm ~= "" and bRealm and bRealm ~= "" then
-		local aKey, bKey = string.lower(aRealm), string.lower(bRealm)
-		if aKey ~= bKey then
-			return aKey < bKey
+local GUILD_SORT_FIELDS = {
+	level = "level",
+	name = "name",
+	zone = "zone",
+	realm = "realm",
+	rank = "rankIndex",
+}
+
+local function IsWowForever()
+	return WOW_PROJECT_ID == 18
+end
+
+local function GetGuildSorting()
+	local sorting = CUI.db.profile.socials.guildlist.sorting
+	if not IsWowForever() then
+		return sorting
+	end
+	local visibleSorting = {}
+	for _, sort in ipairs(sorting) do
+		if sort.column ~= "realm" then
+			table.insert(visibleSorting, sort)
 		end
-	elseif (aRealm == nil or aRealm == "") ~= (bRealm == nil or bRealm == "") then
-		return aRealm ~= nil and aRealm ~= ""
+	end
+	return visibleSorting
+end
+
+local function SetSortIndicator(cell, priority, direction)
+	if cell.SortArrowTexture then
+		cell.SortArrowTexture:Hide()
+	end
+	local label = cell:GetText():gsub("%s+%[%d+%]$", "")
+	if not priority then
+		cell:SetRightPadding(0)
+		cell:SetMinWidth(nil)
+		cell:SetText(label)
+		cell:OnContentChanged()
+		return
+	end
+	cell:SetText(label .. " [" .. priority .. "]")
+	cell:SetRightPadding(cell:GetJustifyH() == "RIGHT" and 12 or 0)
+	local textWidth = cell.FontString:GetStringWidth()
+	cell:SetMinWidth(textWidth + 14)
+	cell:OnContentChanged()
+	local arrow = cell.SortArrowTexture
+	if not arrow then
+		arrow = cell:CreateTexture(nil, "OVERLAY")
+		cell.SortArrowTexture = arrow
+		arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
+		arrow:SetSize(9, 8)
+	end
+	if not cell.SortArrowHideHooked then
+		cell.SortArrowHideHooked = true
+		cell:HookScript("OnHide", function(hiddenCell)
+			if hiddenCell.SortArrowTexture then
+				hiddenCell.SortArrowTexture:Hide()
+			end
+		end)
+	end
+	arrow:ClearAllPoints()
+	local justification = cell:GetJustifyH()
+	if justification == "LEFT" then
+		arrow:SetPoint("LEFT", cell, "LEFT", cell:GetLeftPadding() + textWidth, direction == "asc" and 1 or -1)
+	elseif justification == "RIGHT" then
+		arrow:SetPoint("LEFT", cell, "RIGHT", -cell:GetRightPadding(), direction == "asc" and 1 or -1)
+	else
+		arrow:SetPoint("LEFT", cell, "CENTER", textWidth / 2, direction == "asc" and 1 or -1)
+	end
+	if direction == "asc" then
+		arrow:SetTexCoord(0, 0.5625, 1, 0)
+	else
+		arrow:SetTexCoord(0, 0.5625, 0, 1)
+	end
+	arrow:Show()
+end
+
+local function CompareSortValues(a, b, direction)
+	local aMissing = a == nil or a == ""
+	local bMissing = b == nil or b == ""
+	if aMissing ~= bMissing then
+		return not aMissing
+	elseif aMissing then
+		return nil
 	end
 
-	local aLevel, bLevel = a.guildie.level, b.guildie.level
-	if aLevel ~= nil and bLevel ~= nil then
-		if aLevel ~= bLevel then
-			return aLevel > bLevel
-		end
-	elseif (aLevel ~= nil) ~= (bLevel ~= nil) then
-		return aLevel ~= nil
+	if type(a) == "string" and type(b) == "string" then
+		a, b = string.lower(a), string.lower(b)
 	end
-
-	local aName, bName = a.guildie.name, b.guildie.name
-	if aName and bName then
-		local aKey, bKey = string.lower(aName), string.lower(bName)
-		if aKey ~= bKey then
-			return aKey < bKey
-		end
-	elseif (aName ~= nil) ~= (bName ~= nil) then
-		return aName ~= nil
+	if a == b then
+		return nil
 	end
+	if direction == "desc" then
+		return a > b
+	end
+	return a < b
+end
 
-	return a.guildIndex < b.guildIndex
+local function GetSortPriority(sorting, column)
+	for index, sort in ipairs(sorting) do
+		if sort.column == column then
+			return index, sort.direction
+		end
+	end
+end
+
+local function CycleGuildSort(column)
+	local sorting = CUI.db.profile.socials.guildlist.sorting
+	local index, direction = GetSortPriority(sorting, column)
+	if index then
+		if direction == "asc" then
+			sorting[index].direction = "desc"
+		else
+			table.remove(sorting, index)
+		end
+	else
+		table.insert(sorting, { column = column, direction = "asc" })
+	end
+	ShowGuildlist()
+end
+
+local function AddGuildSortIndicators(headerRow, columns)
+	local sorting = GetGuildSorting()
+	for columnIndex, column in pairs(columns) do
+		local priority, direction = GetSortPriority(sorting, column)
+		SetSortIndicator(headerRow:GetCell(columnIndex), priority, direction)
+	end
+	headerRow:SetScript("OnMouseDown", function(_, _, button)
+		if button ~= "LeftButton" then
+			return
+		end
+		local cursorX = GetCursorPosition() / headerRow:GetEffectiveScale()
+		for columnIndex, column in pairs(columns) do
+			local cell = headerRow:GetCell(columnIndex)
+			if cursorX >= cell:GetLeft() and cursorX <= cell:GetRight() then
+				CycleGuildSort(column)
+				return
+			end
+		end
+	end)
 end
 
 local function GetFaction(guid)
@@ -58,14 +166,18 @@ local function GetFaction(guid)
 end
 
 local function ParseGuildMemberName(fullName)
+	if IsWowForever() then
+		return fullName, nil
+	end
 	local characterName, realmName = fullName:match("^([^-]+)%-([^-]+)")
 	return characterName or fullName, realmName
 end
 
 local function ClickOnGuildie(button, guildie, guildIndex)
+	local fullName = IsWowForever() and guildie.name or (guildie.name .. "-" .. (guildie.realm or ""))
 	if IsControlKeyDown() then
 		if button == "LeftButton" then
-			C_PartyInfo.InviteUnit(guildie.name .. "-" .. guildie.realm)
+			C_PartyInfo.InviteUnit(fullName)
 		elseif button == "RightButton" then
 			local pck = function(...)
 				return { n = select("#", ...), ... }
@@ -78,8 +190,10 @@ local function ClickOnGuildie(button, guildie, guildIndex)
 		end
 	else
 		if button == "LeftButton" then
-			guildie.realm = gsub(guildie.realm, " ", "")
-			ChatFrame_SendTell(guildie.name .. "-" .. guildie.realm)
+			if not IsWowForever() then
+				fullName = guildie.name .. "-" .. gsub(guildie.realm or "", " ", "")
+			end
+			ChatFrame_SendTell(fullName)
 		--elseif button == "RightButton" then
 		--	local dialog = StaticPopup_Show(POPUP_SET_NOTE_NAME)
 		--	if dialog then
@@ -90,7 +204,7 @@ local function ClickOnGuildie(button, guildie, guildIndex)
 	end
 end
 
-local function ShowGuildlist()
+ShowGuildlist = function()
 	if guildiesOnline <= 0 then
 		CUI:SetGuildiesText(CUI:CreateSocialOnlineString("Guild", 0))
 		return
@@ -124,7 +238,20 @@ local function ShowGuildlist()
 	guildiesList:AddRow(" ")
 	guildiesList:AddRow(" ")
 
-	guildiesList:AddHeadingRow("", "Lvl", "Name", "Zone", "Realm", "Note", "Rank")
+	local headers = { "", "Lvl", "Name", "Zone", "Realm", "Note", "Rank" }
+	local headerColumns = {
+		[2] = "level",
+		[3] = "name",
+		[4] = "zone",
+		[5] = "realm",
+		[7] = "rank",
+	}
+	if IsWowForever() then
+		headers[5] = ""
+		headerColumns[5] = nil
+	end
+	local headerRow = guildiesList:AddHeadingRow(unpack(headers))
+	AddGuildSortIndicators(headerRow, headerColumns)
 	guildiesList:AddSeparator()
 
 	-- guildies
@@ -132,7 +259,17 @@ local function ShowGuildlist()
 	for guildIndex, guildie in pairs(guildiesTable) do
 		table.insert(guildieRows, { guildIndex = guildIndex, guildie = guildie })
 	end
-	table.sort(guildieRows, CompareGuildies)
+	local sorting = GetGuildSorting()
+	table.sort(guildieRows, function(a, b)
+		for _, sort in ipairs(sorting) do
+			local field = GUILD_SORT_FIELDS[sort.column]
+			local result = CompareSortValues(a.guildie[field], b.guildie[field], sort.direction)
+			if result ~= nil then
+				return result
+			end
+		end
+		return a.guildIndex < b.guildIndex
+	end)
 	for _, rowData in ipairs(guildieRows) do
 		local guildIndex, guildie = rowData.guildIndex, rowData.guildie
 		guildiesList
@@ -141,7 +278,7 @@ local function ShowGuildlist()
 				CUI:CreateSocialLevelString(guildie.level),
 				CUI:CreateSocialNameString(guildie.class, guildie.name),
 				guildie.zone,
-				CUI:CreateSocialRealmString(guildie.faction, guildie.realm),
+				IsWowForever() and "" or CUI:CreateSocialRealmString(guildie.faction, guildie.realm),
 				guildie.note,
 				guildie.rank
 			)
