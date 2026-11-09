@@ -21,3 +21,5 @@ ignore:
   - scripts
   - images
   - README.md
+  - private_options.lua
+  - tweaks.lua

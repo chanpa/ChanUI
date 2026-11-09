@@ -6,7 +6,6 @@ function CUI:OnInitialize()
 end
 
 function CUI:OnEnable()
-	self:EnableTweaks()
 	self:EnableFriendlist()
 	self:EnableGuildlist()
 end

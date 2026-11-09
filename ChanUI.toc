@@ -13,7 +13,6 @@ list_utils.lua
 social_list.lua
 social_strings.lua
 realms.lua
-tweaks.lua
 options.lua
 friendlist.lua
 guildlist.lua

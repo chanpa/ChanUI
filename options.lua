@@ -271,98 +271,6 @@ local function GetPositionWidget(dbentry, updater, name)
 	}
 end
 
-local function GetTweakOptions()
-	local options = {
-		hideExpansionSummaryButton = {
-			type = "toggle",
-			name = "Hide Expansion Summary",
-			desc = "Hides the Expansion Summary Button from the minimap",
-			get = function()
-				return CUI.db.profile.tweaks.hideExpansionSummaryButton
-			end,
-			set = function(_, value)
-				CUI.db.profile.tweaks.hideExpansionSummaryButton = value
-				if value then
-					ExpansionLandingPageMinimapButton:Hide()
-				else
-					ExpansionLandingPageMinimapButton:Show()
-				end
-			end,
-		},
-		housingControlsFrame = {
-			type = "group",
-			name = "Housing Control Frame",
-			args = {
-				enable = {
-					type = "toggle",
-					name = "Move Housing Control Frame",
-					desc = "Enable respositioning of the Housing Control Frame",
-					get = function()
-						return CUI.db.profile.tweaks.housingControlsFrame.enable
-					end,
-					set = function(_, value)
-						if value then
-							CUI.db.profile.tweaks.housingControlsFrame.enable = value
-							CUI:MoveHousingControlsFrame()
-						else
-							CUI.db.profile.tweaks.housingControlsFrame.positioning.frameAnchor = "TOP"
-							CUI.db.profile.tweaks.housingControlsFrame.positioning.anchor = "TOP"
-							CUI.db.profile.tweaks.housingControlsFrame.positioning.relX = 0
-							CUI.db.profile.tweaks.housingControlsFrame.positioning.relY = -30
-							CUI:MoveHousingControlsFrame()
-							CUI.db.profile.tweaks.housingControlsFrame.enable = value
-						end
-					end,
-				},
-				positioning = GetPositionWidget(
-					CUI.db.profile.tweaks.housingControlsFrame.positioning,
-					CUI.MoveHousingControlsFrame
-				),
-			},
-		},
-		topCenterWidget = {
-			type = "group",
-			name = "Top Center Widget",
-			args = {
-				enable = {
-					type = "toggle",
-					name = "Move Top Center Widget",
-					desc = "Enable respositioning of the Top Center Widget",
-					get = function()
-						return CUI.db.profile.tweaks.topCenterWidget.enable
-					end,
-					set = function(_, value)
-						if value then
-							CUI.db.profile.tweaks.topCenterWidget.enable = value
-							CUI:MoveTopCenterWidget()
-						else
-							CUI.db.profile.tweaks.topCenterWidget.positioning.frameAnchor = "TOP"
-							CUI.db.profile.tweaks.topCenterWidget.positioning.anchor = "TOP"
-							CUI.db.profile.tweaks.topCenterWidget.positioning.relX = 0
-							CUI.db.profile.tweaks.topCenterWidget.positioning.relY = -30
-							CUI:MoveTopCenterWidget()
-							CUI.db.profile.tweaks.topCenterWidget.enable = value
-						end
-					end,
-				},
-				positioning = GetPositionWidget(
-					CUI.db.profile.tweaks.topCenterWidget.positioning,
-					CUI.MoveTopCenterWidget
-				),
-			},
-		},
-	}
-
-	options.housingControlsFrame.args.positioning.disabled = function()
-		return not CUI.db.profile.tweaks.housingControlsFrame.enable
-	end
-	options.topCenterWidget.args.positioning.disabled = function()
-		return not CUI.db.profile.tweaks.topCenterWidget.enable
-	end
-
-	return options
-end
-
 local function GetGuildlistOptions()
 	return {
 		header = {
@@ -518,17 +426,6 @@ end
 
 local defaultOptions = {
 	profile = {
-		tweaks = {
-			hideExpansionSummaryButton = false,
-			housingControlsFrame = {
-				enable = false,
-				positioning = DefaultPosition("TOP", -30),
-			},
-			topCenterWidget = {
-				enable = false,
-				positioning = DefaultPosition("TOP", -30),
-			},
-		},
 		socials = {
 			enableFriendlist = true,
 			enableGuildlist = true,
@@ -607,12 +504,6 @@ function CUI:InitializeAce()
 		handler = CUI,
 		type = "group",
 		args = {
-			tweaks = {
-				type = "group",
-				name = "Tweaks",
-				childGroups = "tab",
-				args = GetTweakOptions(),
-			},
 			socials = {
 				type = "group",
 				name = "Socials",
@@ -632,11 +523,9 @@ function CUI:InitializeAce()
 	self.db.RegisterCallback(self, "OnProfileChanged", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileCopied", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileReset", "ProfileChanged")
-	self:RegisterEvent("PLAYER_LOGIN")
 end
 
 function CUI:ProfileChanged()
-	self:UpdateTweaks()
 	self:UpdateFriendlist()
 	self:UpdateGuildlist()
 end
