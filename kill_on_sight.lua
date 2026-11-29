@@ -9,6 +9,82 @@ local alertTimer
 local activeAlertEntry
 local activeAlertLabel
 local previewActive = false
+local IsReadable, GetUnitName, GetUnitGuild, IsOpposingUnit
+
+local function Trim(value)
+	return type(value) == "string" and value:match("^%s*(.-)%s*$") or ""
+end
+
+function CUI:AddKillOnSightEntry(name, entryType)
+	name = Trim(name)
+	if name == "" or (entryType ~= "character" and entryType ~= "guild") then
+		return false
+	end
+	local entries = self.db.profile.killOnSight.entries
+	for _, entry in ipairs(entries) do
+		if (entry.type or "character") == entryType and entry.name:lower() == name:lower() then
+			return false
+		end
+	end
+	table.insert(entries, { type = entryType, name = name, reason = "" })
+	self:UpdateKillOnSightMonitor()
+	if self.configOptions then
+		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+	end
+	if self.RefreshOptionsWindow then self:RefreshOptionsWindow() end
+	return true
+end
+
+local function AddKillOnSightMenuItems(_, rootDescription, contextData)
+	local unit = contextData and (contextData.unit or contextData.unitToken) or "target"
+	if type(unit) ~= "string" or not IsOpposingUnit or not IsOpposingUnit(unit) then
+		return
+	end
+
+	local name, surname = GetUnitName(unit)
+	local guild = GetUnitGuild(unit)
+	local hasCharacter = IsReadable(name) and Trim(name) ~= ""
+	local hasGuild = IsReadable(guild) and Trim(guild) ~= ""
+	if not hasCharacter and not hasGuild then
+		return
+	end
+
+	local classColorHex = "ffffff"
+	if type(UnitClass) == "function" then
+		local ok, _, classFile = pcall(UnitClass, unit)
+		if ok and IsReadable(classFile) and RAID_CLASS_COLORS then
+			local color = RAID_CLASS_COLORS[classFile]
+			if color and color.r and color.g and color.b then
+				classColorHex = CUI:RGBPercToHex(color.r, color.g, color.b)
+			end
+		end
+	end
+
+	rootDescription:CreateDivider()
+	if hasCharacter then
+		local characterName = name
+		if IsReadable(surname) and Trim(surname) ~= "" then
+			characterName = name .. " " .. surname
+		end
+		local characterLabel = string.format("|cff479bffCUI:|r Add |cff%s%s|r to Kill on Sight", classColorHex, name)
+		rootDescription:CreateButton(characterLabel, function()
+			CUI:AddKillOnSightEntry(characterName, "character")
+		end)
+	end
+	if hasGuild then
+		rootDescription:CreateButton("|cff479bffCUI:|r Add Guild to Kill on Sight", function()
+			CUI:AddKillOnSightEntry(guild, "guild")
+		end)
+	end
+end
+
+local function RegisterKillOnSightMenu()
+	if Menu and Menu.ModifyMenu then
+		for _, menuTag in ipairs({ "MENU_UNIT_TARGET", "MENU_UNIT_ENEMY_PLAYER" }) do
+			Menu.ModifyMenu(menuTag, AddKillOnSightMenuItems)
+		end
+	end
+end
 
 local function BuildKillOnSightMessage(entry, label, reasonOnNewLine)
 	local settings = CUI.db.profile.killOnSight.alert
@@ -123,7 +199,7 @@ local function PlayKillOnSightSound()
 	end
 end
 
-local function IsReadable(value)
+IsReadable = function(value)
 	return value ~= nil and type(value) == "string" and (not issecretvalue or not issecretvalue(value))
 end
 
@@ -141,7 +217,7 @@ local function FindMatch(value, entryType)
 	return nil
 end
 
-local function GetUnitName(unit)
+GetUnitName = function(unit)
 	if type(UnitName) ~= "function" then
 		return nil
 	end
@@ -151,7 +227,7 @@ local function GetUnitName(unit)
 	end
 end
 
-local function GetUnitGuild(unit)
+GetUnitGuild = function(unit)
 	if type(GetGuildInfo) ~= "function" then
 		return nil
 	end
@@ -161,7 +237,7 @@ local function GetUnitGuild(unit)
 	end
 end
 
-local function IsOpposingUnit(unit)
+IsOpposingUnit = function(unit)
 	if type(UnitIsPlayer) ~= "function" then
 		return false
 	end
@@ -278,3 +354,5 @@ function CUI:UpdateKillOnSightMonitor()
 	CheckNameplate("focus")
 	CheckNameplate("mouseover")
 end
+
+RegisterKillOnSightMenu()
