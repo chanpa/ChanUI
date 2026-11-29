@@ -1,23 +1,36 @@
 # Chan UI
-A customizable friendlist and guildlist addon.
 
-Open the standalone settings window with `/cui` or `/chanui`. Settings are grouped into **Socials**, **Tweaks**, **Kill on Sight**, and **Profiles** tabs.
-All main features are off by default; enable only the ones you want to use.
+Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality of life tools.
 
+Open the standalone settings window with `/cui` or `/chanui`. Settings are organized into **Socials**, **Tweaks**, **Kill on Sight**, and **Profiles**. Features are off by default; turn on only the ones you want.
 
-## Friendlist & Guildlist
-A highly customizable friendlist and guildlist where you can invite, whisper and set notes with a click of the mouse.\
-Uses SharedMedia to find fonts/textures/borders etc.\
-<img src="images/friendlist_clean.png" width="500" />\
-<img src="images/guildlist_clean.png" width="500" />\
-<img src="images/friendlist_parchment.png" width="500" />\
-<img src="images/guildlist_parchment.png" width="500" />\
+## Social lists
 
-## Gossip autoclick
-Under **Tweaks → Gossip**, you can opt to select the first gossip option for every NPC, and limit it to instances with **Only in instances**. Current WoW clients hide NPC names and IDs from addon code, so per-NPC matching is unavailable.
+Enable Friendlist and Guildlist separately under **Socials**. Their appearance, sorting, and positioning can be configured independently. You can also choose to copy and keep the appearance settings of one list in sync with the other. Position and anchor settings remain independent when appearance is linked.
 
-## Static popup autoclick
-Configure this under **Tweaks → Static Popups**. It is off by default and includes trade skill replacement and instance reset dialogs as suggested entries. Turn it on and enter one StaticPopup dialog name per line to control which dialogs are automatically accepted.
+The Friendlist supports whispering with a left click, inviting with Ctrl+left click, and setting a note with a right click. The Guildlist supports whispering with a left click and inviting with Ctrl+left click. Both lists can be styled with fonts, textures, borders, colors, and positions; SharedMedia provides additional media choices.
 
-## Kill on Sight list
-Under **Kill on Sight**, add character or guild names with a reason. Entries are saved to the current profile; adding an existing name of the same type updates its reason. Enable nearby alerts to check opposing player nameplates, your target, focus, and mouseover. Matching names print to chat by default. The Alerts settings let you choose a SharedMedia sound, set separate label and name colors, and configure the center-screen message's font, size, and position.
+<img src="images/friendlist_clean.png" width="500" alt="Friendlist with a clean backdrop" />
+<img src="images/guildlist_clean.png" width="500" alt="Guildlist with a clean backdrop" />
+<img src="images/friendlist_parchment.png" width="500" alt="Friendlist with a parchment backdrop" />
+<img src="images/guildlist_parchment.png" width="500" alt="Guildlist with a parchment backdrop" />
+
+## Tweaks
+
+### Gossip
+
+Automatically select the first gossip option for any NPC. **Only in instances** limits automatic selection to instances. Current WoW clients hide NPC names and IDs from addon code, so selection cannot be restricted to specific NPCs.
+
+### Static Popups
+
+Automatically click **Accept** for the dialog names you list, one per line. The defaults include trade skill replacement and instance reset dialogs, but automatic acceptance is off until enabled.
+
+## Kill on Sight
+
+Maintain character and guild entries with a reason. The list is saved with the current profile. When nearby alerts are enabled, Chan UI checks opposing player nameplates, your target, focus, and mouseover for matches. Unreadable names are skipped.
+
+Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
+
+## Profiles
+
+Create and switch profiles, copy another profile into the current one, or reset and delete profiles. Social list settings, tweaks, and Kill on Sight entries are stored with the profile.

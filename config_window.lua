@@ -246,7 +246,11 @@ local function AddDisabledOverlay(parent, width, top, height, groupName)
 end
 
 local function ControlRowHeight(option)
-	if option.multiline then return 260 end
+	if option.multiline then
+		local controlTop = option.hideName and 10 or (option.desc and 52 or 31)
+		local lineCount = type(option.multiline) == "number" and option.multiline or 4
+		return controlTop + (lineCount * 12) + 12
+	end
 	if option.desc then return option.type == "select" and 98 or 86 end
 	if option.type == "select" then return 74 end
 	if option.type == "toggle" and option.hideName then return 44 end
@@ -375,21 +379,91 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			state:SetTextColor(unpack(MUTED))
 		end
 	elseif option.type == "input" then
-		local edit = CreateFrame("EditBox", nil, row, "BackdropTemplate")
-		edit:SetPoint("TOPLEFT", 12, -controlTop)
-		edit:SetPoint("TOPRIGHT", -12, -controlTop)
-		edit:SetHeight(option.multiline and (row:GetHeight() - controlTop - 12) or 26)
+		local scrollFrame
+		local editParent = row
+		local scrollContent
+		if option.multiline then
+			scrollFrame = CreateFrame("ScrollFrame", nil, row, "BackdropTemplate")
+			scrollFrame:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -controlTop)
+			scrollFrame:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -12, 12)
+			scrollFrame:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
+			scrollFrame:SetBackdropColor(0.035, 0.045, 0.06, 1)
+			scrollFrame:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
+			scrollFrame:EnableMouseWheel(true)
+			scrollFrame:SetClipsChildren(true)
+			scrollContent = CreateFrame("Frame", nil, scrollFrame)
+			scrollContent:SetSize(math.max(scrollFrame:GetWidth(), 1), math.max(scrollFrame:GetHeight(), 1))
+			scrollFrame:SetScrollChild(scrollContent)
+			editParent = scrollContent
+		end
+		local edit = CreateFrame("EditBox", nil, editParent, "BackdropTemplate")
+		if option.multiline then
+			edit:SetMultiLine(true)
+			edit:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 8, -4)
+			edit:SetPoint("BOTTOMRIGHT", scrollContent, "BOTTOMRIGHT", -8, 4)
+			edit:SetWidth(math.max(scrollFrame:GetWidth() - 16, 1))
+			scrollFrame:SetScript("OnSizeChanged", function(frame)
+				scrollContent:SetWidth(math.max(frame:GetWidth(), 1))
+				edit:SetWidth(math.max(frame:GetWidth() - 16, 1))
+			end)
+		else
+			edit:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -controlTop)
+			edit:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
+			edit:SetHeight(26)
+			edit:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
+			edit:SetBackdropColor(0.035, 0.045, 0.06, 1)
+			edit:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
+		end
 		edit:SetAutoFocus(false)
 		if isDisabled then edit:Disable() else edit:Enable() end
 		edit:SetFont(OPTIONS_FONT, 12, "")
 		edit:SetTextColor(unpack(TEXT))
 		edit:SetTextInsets(8, 8, 5, 5)
-		edit:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
-		edit:SetBackdropColor(0.035, 0.045, 0.06, 1)
-		edit:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
 		if option.multiline then
-			edit:SetMultiLine(true)
 			edit:SetTextInsets(8, 8, 6, 6)
+			local lineHeight = 16
+			local function UpdateScrollContent()
+				local _, newlineCount = (edit:GetText() or ""):gsub("\n", "")
+				local requiredHeight = (newlineCount + 1) * lineHeight + 20
+				local contentHeight = math.max(scrollFrame:GetHeight(), math.ceil(requiredHeight / lineHeight) * lineHeight)
+				if math.abs(scrollContent:GetHeight() - contentHeight) > 0.5 then
+					scrollContent:SetHeight(contentHeight)
+				end
+				scrollFrame:UpdateScrollChildRect()
+			end
+			edit:SetScript("OnTextChanged", UpdateScrollContent)
+			edit:SetScript("OnCursorChanged", function(box, _, y, _, height)
+				local previousY = box.lastCursorY
+				if previousY and math.abs(y - previousY) > 1 and math.abs(y - previousY) < 40 then
+					lineHeight = math.abs(y - previousY)
+					UpdateScrollContent()
+				end
+				box.lastCursorY = y
+				box.cursorOffset = 4 - y
+				box.cursorHeight = height
+			end)
+			scrollFrame:SetScript("OnUpdate", function(frame)
+				if not edit:HasFocus() or not edit.cursorOffset then return end
+				local scroll = frame:GetVerticalScroll()
+				local cursorTop = edit.cursorOffset
+				local cursorBottom = cursorTop + (edit.cursorHeight or 0)
+				if cursorTop < scroll then
+					frame:SetVerticalScroll(math.max(math.floor(cursorTop / lineHeight) * lineHeight, 0))
+				elseif cursorBottom > scroll + frame:GetHeight() then
+					local nextScroll = math.ceil((cursorBottom - frame:GetHeight()) / lineHeight) * lineHeight
+					local maxScroll = math.floor(frame:GetVerticalScrollRange() / lineHeight) * lineHeight
+					frame:SetVerticalScroll(math.min(nextScroll, maxScroll))
+				end
+				edit.cursorOffset = nil
+			end)
+			scrollFrame:SetScript("OnMouseWheel", function(frame, delta)
+				local nextScroll = frame:GetVerticalScroll() - (delta * 32)
+				frame:SetVerticalScroll(math.max(0, math.min(nextScroll, frame:GetVerticalScrollRange())))
+			end)
+			edit:EnableMouseWheel(true)
+			edit:SetScript("OnMouseWheel", function(_, delta)
+				scrollFrame:GetScript("OnMouseWheel")(scrollFrame, delta)
+			end)
 		else
 			edit:SetScript("OnEnterPressed", function(box) Set(box:GetText()); box:ClearFocus() end)
 		end
@@ -668,28 +742,32 @@ function CUI:RefreshOptionsWindow()
 		local current = db:GetCurrentProfile()
 		local toolbar = CreateFrame("Frame", nil, content)
 		toolbar:SetPoint("TOPLEFT", 0, 0)
-		toolbar:SetSize(width, 54)
+		toolbar:SetSize(width, 64)
 		Fill(toolbar, SURFACE)
 		local active = Font(toolbar, 13, TEXT)
-		active:SetPoint("LEFT", 14, 0)
-		active:SetText("Active profile: " .. current)
-		local reset = MakeButton(toolbar, "Reset current", 140, 32, function()
-			StaticPopup_Show("CONFIRM_RESET_SETTINGS")
-		end)
-		reset:SetPoint("RIGHT", toolbar, "RIGHT", -12, 0)
-		local create = MakeButton(toolbar, "New profile", 126, 32, function()
-			StaticPopup_Show("CHANUI_NEW_PROFILE")
-		end)
-		create:SetPoint("RIGHT", reset, "LEFT", -8, 0)
-		local profiles = db:GetProfiles({})
-		table.sort(profiles)
+		active:SetPoint("LEFT", toolbar, "LEFT", 14, 0)
+		active:SetJustifyH("LEFT")
+		active:SetText("Active profile: |cff66dd88" .. current .. "|r")
 		local function StyleProfileAction(button, base, hover)
 			button.bg:SetColorTexture(unpack(base))
 			button.text:SetTextColor(0.94, 0.96, 1)
 			button:SetScript("OnEnter", function() button.bg:SetColorTexture(unpack(hover)) end)
 			button:SetScript("OnLeave", function() button.bg:SetColorTexture(unpack(base)) end)
 		end
-		local yProfile = 64
+		local reset = MakeButton(toolbar, "Reset current", 140, 32, function()
+			StaticPopup_Show("CONFIRM_RESET_SETTINGS")
+		end)
+		reset:SetPoint("RIGHT", toolbar, "RIGHT", -12, 0)
+		StyleProfileAction(reset, { 0.16, 0.19, 0.25, 1 }, { 0.23, 0.29, 0.38, 1 })
+		local create = MakeButton(toolbar, "New profile", 126, 32, function()
+			StaticPopup_Show("CHANUI_NEW_PROFILE")
+		end)
+		create:SetPoint("RIGHT", reset, "LEFT", -8, 0)
+		StyleProfileAction(create, { 0.10, 0.21, 0.35, 1 }, { 0.16, 0.32, 0.5, 1 })
+		active:SetPoint("RIGHT", create, "LEFT", -12, 0)
+		local profiles = db:GetProfiles({})
+		table.sort(profiles)
+		local yProfile = 74
 		for _, name in ipairs(profiles) do
 			local row = CreateFrame("Frame", nil, content)
 			row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -yProfile)

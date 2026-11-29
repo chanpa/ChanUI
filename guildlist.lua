@@ -36,7 +36,23 @@ local function GetGuildSorting()
 	return sorting
 end
 
+local function EnsureSortArrowReleaseHook(cell)
+	if cell.SortArrowReleaseHooked then return end
+	local onRelease = cell.OnRelease
+	cell.OnRelease = function(self, ...)
+		if onRelease then onRelease(self, ...) end
+		if self.SortArrowTexture then
+			self.SortArrowTexture:Hide()
+			self.SortArrowTexture:ClearAllPoints()
+		end
+		self:SetRightPadding(0)
+		self:SetMinWidth(nil)
+	end
+	cell.SortArrowReleaseHooked = true
+end
+
 local function SetSortIndicator(cell, priority, direction)
+	EnsureSortArrowReleaseHook(cell)
 	if cell.SortArrowTexture then
 		cell.SortArrowTexture:Hide()
 	end
