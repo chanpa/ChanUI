@@ -9,6 +9,9 @@
 
 embeds.xml
 core.lua
+static_popup.lua
+gossip.lua
+kill_on_sight.lua
 list_utils.lua
 social_list.lua
 social_strings.lua

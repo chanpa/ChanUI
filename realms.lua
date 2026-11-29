@@ -233,14 +233,10 @@ function CUI:GetRealmName(gameAccountInfo, locale)
     if locale == nil then locale = "en_GB" end
     local realmID = gameAccountInfo.realmID
     local region = regions[gameAccountInfo.regionID]
-    local realmInfo = realms[region][realmID]
+    local realmInfo = region and realms[region] and realms[region][realmID]
     if realmInfo and realmInfo.names then
-        return realmInfo.names[locale]
+        return realmInfo.names[locale] or realmInfo.names.en_GB or "Unknown"
     end
 
-    self:Print("realmid: "..realmID)
-    self:Print("region: ".. region)
-    self:Print("locale: "..locale)
-    DevTools_Dump(realmInfo)
     return "Unknown"
 end

@@ -27,13 +27,13 @@ local function GetGuildSorting()
 	if not IsWowForever() then
 		return sorting
 	end
-	local visibleSorting = {}
-	for _, sort in ipairs(sorting) do
-		if sort.column ~= "realm" then
-			table.insert(visibleSorting, sort)
+	for index = #sorting, 1, -1 do
+		local sort = sorting[index]
+		if sort.column == "realm" then
+			table.remove(sorting, index)
 		end
 	end
-	return visibleSorting
+	return sorting
 end
 
 local function SetSortIndicator(cell, priority, direction)
@@ -173,6 +173,37 @@ local function ParseGuildMemberName(fullName)
 	return characterName or fullName, realmName
 end
 
+local function DumpDebugValue(value)
+	if not DevTools_Dump then
+		if C_AddOns and C_AddOns.LoadAddOn then
+			C_AddOns.LoadAddOn("Blizzard_DebugTools")
+		elseif LoadAddOn then
+			LoadAddOn("Blizzard_DebugTools")
+		end
+	end
+	if DevTools_Dump then
+		DevTools_Dump(value)
+		return
+	end
+
+	local function formatValue(item, depth, seen)
+		if type(item) ~= "table" then
+			return tostring(item)
+		end
+		if seen[item] then
+			return "<recursive table>"
+		end
+		seen[item] = true
+		local parts = {}
+		for key, child in pairs(item) do
+			table.insert(parts, string.rep("  ", depth + 1) .. tostring(key) .. " = " .. formatValue(child, depth + 1, seen))
+		end
+		seen[item] = nil
+		return "{\n" .. table.concat(parts, "\n") .. "\n" .. string.rep("  ", depth) .. "}"
+	end
+	CUI:Print(formatValue(value, 0, {}))
+end
+
 local function ClickOnGuildie(button, guildie, guildIndex)
 	local fullName = IsWowForever() and guildie.name or (guildie.name .. "-" .. (guildie.realm or ""))
 	if IsControlKeyDown() then
@@ -183,10 +214,9 @@ local function ClickOnGuildie(button, guildie, guildIndex)
 				return { n = select("#", ...), ... }
 			end
 			CUI:Print("--- Guildie entry ---")
-			DevTools_Dump(guildie)
-			print(" ")
+			DumpDebugValue(guildie)
 			CUI:Print("--- GetGuildRosterInfo ---")
-			DevTools_Dump(pck(GetGuildRosterInfo(guildIndex)))
+			DumpDebugValue(pck(GetGuildRosterInfo(guildIndex)))
 		end
 	else
 		if button == "LeftButton" then

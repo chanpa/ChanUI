@@ -391,12 +391,251 @@ local function GetSocialOptions()
 	}
 end
 
+local function GetGossipOptions()
+	return {
+		selectForAllNPCs = {
+			type = "toggle",
+			name = "Automatically select first option for any NPC",
+			desc = "Current WoW clients hide NPC names and IDs from addon code, so selective matching is unavailable.",
+			order = 1,
+			get = function()
+				return CUI.db.profile.gossip.selectForAllNPCs
+			end,
+			set = function(_, value)
+				CUI.db.profile.gossip.selectForAllNPCs = value
+			end,
+		},
+		instancesOnly = {
+			type = "toggle",
+			name = "Only in instances",
+			desc = "Automatically select gossip options only while inside an instance.",
+			order = 2,
+			get = function()
+				return CUI.db.profile.gossip.instancesOnly
+			end,
+			set = function(_, value)
+				CUI.db.profile.gossip.instancesOnly = value
+			end,
+		},
+	}
+end
+
+local function GetStaticPopupOptions()
+	return {
+		enabled = {
+			type = "toggle",
+			name = "Automatically accept selected dialogs",
+			desc = "Click Accept for static popups whose dialog names are listed below.",
+			order = 1,
+			get = function()
+				return CUI.db.profile.staticPopup.enabled
+			end,
+			set = function(_, value)
+				CUI.db.profile.staticPopup.enabled = value
+			end,
+		},
+		dialogs = {
+			type = "input",
+			name = "Dialog names",
+			desc = "Enter one StaticPopup dialog name per line, such as CONFIRM_RESET_INSTANCES.",
+			multiline = 8,
+			width = "full",
+			order = 2,
+			get = function()
+				return CUI.db.profile.staticPopup.dialogs
+			end,
+			set = function(_, value)
+				CUI.db.profile.staticPopup.dialogs = value
+			end,
+		},
+	}
+end
+
+local GetKillOnSightOptions
+
+local function RefreshKillOnSightOptions()
+	if CUI.configOptions then
+		CUI.configOptions.args.killOnSight.args = GetKillOnSightOptions()
+	end
+	LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+end
+
+GetKillOnSightOptions = function()
+	local alertSettings = CUI.db.profile.killOnSight.alert
+	local sounds = LSM:HashTable("sound")
+	sounds[""] = "None"
+	local args = {
+		monitoring = {
+			type = "group",
+			name = "Nearby alerts",
+			inline = true,
+			order = 0,
+			args = {
+				enabled = {
+					type = "toggle",
+					name = "Alert for nearby list matches",
+					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped.",
+					order = 1,
+					get = function() return CUI.db.profile.killOnSight.enabled end,
+					set = function(_, value)
+						CUI.db.profile.killOnSight.enabled = value
+						CUI:UpdateKillOnSightMonitor()
+					end,
+				},
+			},
+		},
+		targetType = {
+			type = "select",
+			name = "Entry type",
+			order = 1,
+			values = { character = "Character", guild = "Guild" },
+			get = function() return CUI.killOnSightType or "character" end,
+			set = function(_, value) CUI.killOnSightType = value end,
+		},
+		name = {
+			type = "input",
+			name = "Name",
+			desc = "Character or guild name to add.",
+			order = 2,
+			get = function() return CUI.killOnSightName or "" end,
+			set = function(_, value) CUI.killOnSightName = value end,
+		},
+		reason = {
+			type = "input",
+			name = "Reason",
+			desc = "Why this character is on your list.",
+			order = 3,
+			get = function() return CUI.killOnSightReason or "" end,
+			set = function(_, value) CUI.killOnSightReason = value end,
+		},
+		add = {
+			type = "execute",
+			name = "Add to list",
+			order = 4,
+			disabled = function() return (CUI.killOnSightName or ""):match("^%s*$") ~= nil end,
+			func = function()
+				local name = (CUI.killOnSightName or ""):match("^%s*(.-)%s*$")
+				local reason = (CUI.killOnSightReason or ""):match("^%s*(.-)%s*$")
+				local entryType = CUI.killOnSightType or "character"
+				local entries = CUI.db.profile.killOnSight.entries
+				for _, entry in ipairs(entries) do
+					if entry.type == entryType and entry.name:lower() == name:lower() then
+						entry.reason = reason
+						CUI.killOnSightName, CUI.killOnSightReason = "", ""
+						CUI:UpdateKillOnSightMonitor()
+						RefreshKillOnSightOptions()
+						return
+					end
+				end
+				table.insert(entries, { type = entryType, name = name, reason = reason })
+				CUI.killOnSightName, CUI.killOnSightReason = "", ""
+				CUI:UpdateKillOnSightMonitor()
+				RefreshKillOnSightOptions()
+			end,
+		},
+		alerts = {
+			type = "group",
+			name = "Alerts",
+			order = 5,
+			args = {
+				chat = {
+					type = "toggle",
+					name = "Print match in chat",
+					desc = "Enabled by default when Kill on Sight alerts are turned on.",
+					order = 1,
+					get = function() return alertSettings.chat end,
+					set = function(_, value) alertSettings.chat = value end,
+				},
+				screen = {
+					type = "toggle",
+					name = "Show center-screen text alert",
+					order = 2,
+					get = function() return alertSettings.screen.enabled end,
+					set = function(_, value) alertSettings.screen.enabled = value end,
+				},
+				sound = {
+					type = "select",
+					name = "Alert sound",
+					desc = "Choose a SharedMedia sound, or None to disable sound alerts.",
+					width = "full",
+					dialogControl = "LSM30_Sound",
+					values = sounds,
+					order = 3,
+					get = function() return alertSettings.sound end,
+					set = function(_, value) alertSettings.sound = value end,
+				},
+				font = GetFontWidget(alertSettings.font, function()
+					CUI:UpdateKillOnSightAlertStyle()
+				end),
+				labelColor = {
+					type = "color",
+					name = "Label color",
+					desc = "Color for Character/Guild Kill on Sight and the reason text.",
+					order = 4,
+					get = function() return unpack(alertSettings.labelColor) end,
+					set = function(_, r, g, b)
+						alertSettings.labelColor = { r, g, b }
+						CUI:UpdateKillOnSightAlertColors()
+					end,
+				},
+				nameColor = {
+					type = "color",
+					name = "Name color",
+					desc = "Color used to highlight the matched character or guild.",
+					order = 5,
+					get = function() return unpack(alertSettings.nameColor) end,
+					set = function(_, r, g, b)
+						alertSettings.nameColor = { r, g, b }
+						CUI:UpdateKillOnSightAlertColors()
+					end,
+				},
+				positioning = GetPositionWidget(alertSettings.positioning, function()
+					CUI:UpdateKillOnSightAlertPosition()
+				end, "Position"),
+			},
+		},
+	}
+	local entries = CUI.db.profile.killOnSight.entries
+	for i, entry in ipairs(entries) do
+		local index = i
+		args["entry" .. i] = {
+			type = "group",
+			name = (entry.type == "guild" and "Guild: " or "Character: ") .. entry.name,
+			inline = true,
+			order = 10 + i,
+			args = {
+				details = { type = "description", name = entry.reason ~= "" and entry.reason or "(no reason provided)", order = 1, width = "double" },
+				remove = {
+					type = "execute",
+					name = "Remove",
+					order = 2,
+					func = function()
+						table.remove(CUI.db.profile.killOnSight.entries, index)
+						RefreshKillOnSightOptions()
+					end,
+				},
+			},
+		}
+	end
+	return args
+end
+
 local function DefaultPosition(frameAnchor, relY)
 	return {
 		anchor = "TOP",
 		frameAnchor = frameAnchor,
 		relX = 0,
 		relY = relY,
+	}
+end
+
+local function DefaultKillOnSightAlertPosition()
+	local screenHeight = UIParent and UIParent:GetHeight() or 768
+	return {
+		anchor = "CENTER",
+		frameAnchor = "CENTER",
+		relX = 0,
+		relY = math.floor(screenHeight * 0.25 + 0.5),
 	}
 end
 
@@ -426,6 +665,27 @@ end
 
 local defaultOptions = {
 	profile = {
+		killOnSight = {
+			enabled = false,
+			entries = {},
+			alert = {
+				chat = true,
+				sound = "",
+				labelColor = { 1, 1, 1 },
+				nameColor = { 1, 0.15, 0.15 },
+				screen = { enabled = true },
+				font = DefaultFont(32),
+				positioning = DefaultKillOnSightAlertPosition(),
+			},
+		},
+		staticPopup = {
+			enabled = true,
+			dialogs = "REPLACE_TRADESKILL_ENCHANT\nCONFIRM_RESET_INSTANCES",
+		},
+		gossip = {
+			selectForAllNPCs = false,
+			instancesOnly = false,
+		},
 		socials = {
 			enableFriendlist = true,
 			enableGuildlist = true,
@@ -499,18 +759,35 @@ function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
 
 	-- config
-	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", {
+	self.configOptions = {
 		name = "Chan UI",
 		handler = CUI,
 		type = "group",
 		args = {
+			staticPopup = {
+				type = "group",
+				name = "Static Popups",
+				args = GetStaticPopupOptions(),
+			},
+			gossip = {
+				type = "group",
+				name = "Gossip",
+				args = GetGossipOptions(),
+			},
+			killOnSight = {
+				type = "group",
+				name = "Kill on Sight",
+				desc = "Keep a personal list of characters and why they are on it.",
+				args = GetKillOnSightOptions(),
+			},
 			socials = {
 				type = "group",
 				name = "Socials",
 				args = GetSocialOptions(),
 			},
 		},
-	})
+	}
+	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", self.configOptions)
 	_, self.categoryID = LibStub("AceConfigDialog-3.0"):AddToBlizOptions("ChanUI", "Chan UI")
 	self:RegisterChatCommand("cui", "SlashCommand")
 	self:RegisterChatCommand("chanui", "SlashCommand")
@@ -528,6 +805,8 @@ end
 function CUI:ProfileChanged()
 	self:UpdateFriendlist()
 	self:UpdateGuildlist()
+	self:UpdateKillOnSightMonitor()
+	RefreshKillOnSightOptions()
 end
 
 function CUI:SlashCommand(msg)

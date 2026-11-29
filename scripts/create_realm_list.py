@@ -50,15 +50,10 @@ def _create_realm_file(realm_info):
             '    if locale == nil then locale = "en_GB" end\n'
             "    local realmID = gameAccountInfo.realmID\n"
             "    local region = regions[gameAccountInfo.regionID]\n"
-            "    local realmInfo = realms[region][realmID]\n"
+            "    local realmInfo = region and realms[region] and realms[region][realmID]\n"
             "    if realmInfo and realmInfo.names then\n"
-            "        return realmInfo.names[locale]\n"
+            '        return realmInfo.names[locale] or realmInfo.names.en_GB or "Unknown"\n'
             "    end\n"
-            "\n"
-            '    self:Print("realmid: "..realmID)\n'
-            '    self:Print("region: ".. region)\n'
-            '    self:Print("locale: "..locale)\n'
-            "    DevTools_Dump(realmInfo)\n"
             '    return "Unknown"\n'
             "end"
         )

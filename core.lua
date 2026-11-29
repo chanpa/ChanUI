@@ -8,6 +8,9 @@ end
 function CUI:OnEnable()
 	self:EnableFriendlist()
 	self:EnableGuildlist()
+	self:EnableGossipAutoclick()
+	self:EnableStaticPopupAutoAccept()
+	self:UpdateKillOnSightMonitor()
 end
 
 ---@param fs FontString

@@ -208,6 +208,37 @@ local function GetWowFriendZone(gameAccountInfo)
 	return gameAccountInfo.zoneName
 end
 
+local function DumpDebugValue(value)
+	if not DevTools_Dump then
+		if C_AddOns and C_AddOns.LoadAddOn then
+			C_AddOns.LoadAddOn("Blizzard_DebugTools")
+		elseif LoadAddOn then
+			LoadAddOn("Blizzard_DebugTools")
+		end
+	end
+	if DevTools_Dump then
+		DevTools_Dump(value)
+		return
+	end
+
+	local function formatValue(item, depth, seen)
+		if type(item) ~= "table" then
+			return tostring(item)
+		end
+		if seen[item] then
+			return "<recursive table>"
+		end
+		seen[item] = true
+		local parts = {}
+		for key, child in pairs(item) do
+			table.insert(parts, string.rep("  ", depth + 1) .. tostring(key) .. " = " .. formatValue(child, depth + 1, seen))
+		end
+		seen[item] = nil
+		return "{\n" .. table.concat(parts, "\n") .. "\n" .. string.rep("  ", depth) .. "}"
+	end
+	CUI:Print(formatValue(value, 0, {}))
+end
+
 local function ClickOnFriend(button, friend)
 	if IsControlKeyDown() then
 		if button == "LeftButton" then
@@ -220,11 +251,14 @@ local function ClickOnFriend(button, friend)
 				C_PartyInfo.InviteUnit(friend.characterName .. "-" .. friend.realmName)
 			end
 		elseif button == "RightButton" then
+			local pack = function(...)
+				return { n = select("#", ...), ... }
+			end
+			local accountInfo = pack(C_BattleNet.GetFriendAccountInfo(friend.bnetIndex))
 			CUI:Print("--- Friend entry ---")
-			DevTools_Dump(friend)
-			print(" ")
+			DumpDebugValue(friend)
 			CUI:Print("--- GetFriendAccountInfo ---")
-			DevTools_Dump(C_BattleNet.GetFriendAccountInfo(friend.bnetIndex))
+			DumpDebugValue(accountInfo)
 		end
 	else
 		if button == "LeftButton" then
