@@ -126,6 +126,7 @@ do
 				row.removeHit:Hide()
 				row.editHit:ClearAllPoints()
 				row.editHit:SetAllPoints(row)
+				row.editHit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 				row.editHit:Show()
 				row.editHit:SetScript("OnEnter", function()
 					if isGuild then
@@ -135,7 +136,20 @@ do
 					end
 				end)
 				row.editHit:SetScript("OnLeave", function() row.bg:SetColorTexture(baseR, baseG, baseB, 0.96) end)
-				row.editHit:SetScript("OnClick", function()
+				row.editHit:SetScript("OnClick", function(owner, button)
+					if button == "RightButton" then
+						if MenuUtil and MenuUtil.CreateContextMenu then
+							MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
+								local label = isGuild and "Remove Guild from Kill on Sight" or "Remove Character from Kill on Sight"
+								rootDescription:CreateButton(label, function()
+									table.remove(CUI.db.profile.killOnSight.entries, index)
+									CUI.killOnSightExpandedEntry = nil
+									RefreshOptions()
+								end)
+							end)
+						end
+						return
+					end
 					if expanded then
 						CUI.killOnSightExpandedEntry = nil
 					else
