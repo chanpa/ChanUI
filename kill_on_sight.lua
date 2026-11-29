@@ -5,8 +5,10 @@ local alertedUnits = {}
 local alertFrame
 local alertText
 local alertGeneration = 0
+local alertTimer
 local activeAlertEntry
 local activeAlertLabel
+local previewActive = false
 
 local function BuildKillOnSightMessage(entry, label, reasonOnNewLine)
 	local settings = CUI.db.profile.killOnSight.alert
@@ -64,6 +66,26 @@ function CUI:UpdateKillOnSightAlertPosition()
 	alertFrame:SetPoint(position.frameAnchor, UIParent, position.anchor, position.relX, position.relY)
 end
 
+function CUI:SetKillOnSightPreview(enabled)
+	local settings = self.db.profile.killOnSight.alert
+	previewActive = enabled and settings.screen.enabled or false
+	if not previewActive then
+		alertGeneration = alertGeneration + 1
+		if alertTimer then alertTimer:Cancel(); alertTimer = nil end
+		if alertFrame then alertFrame:Hide() end
+		return
+	end
+
+	EnsureAlertFrame()
+	activeAlertEntry = { name = "Example Character", reason = "Example reason" }
+	activeAlertLabel = "Character"
+	self:UpdateKillOnSightAlertStyle()
+	self:UpdateKillOnSightAlertPosition()
+	alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true))
+	alertGeneration = alertGeneration + 1
+	alertFrame:Show()
+end
+
 local function ShowKillOnSightAlert(entry, label)
 	local settings = CUI.db.profile.killOnSight.alert
 	if not settings.screen.enabled then
@@ -77,9 +99,15 @@ local function ShowKillOnSightAlert(entry, label)
 	alertGeneration = alertGeneration + 1
 	local generation = alertGeneration
 	alertFrame:Show()
-	C_Timer.After(5, function()
+	if alertTimer then alertTimer:Cancel() end
+	alertTimer = C_Timer.NewTimer(5, function()
+		alertTimer = nil
 		if alertGeneration == generation and alertFrame then
-			alertFrame:Hide()
+			if previewActive then
+				CUI:SetKillOnSightPreview(true)
+			else
+				alertFrame:Hide()
+			end
 		end
 	end)
 end
@@ -196,6 +224,22 @@ local function ScanVisibleNameplates()
 end
 
 function CUI:UpdateKillOnSightMonitor()
+	if not self.db.profile.killOnSight.enabled then
+		if monitor then
+			monitor:UnregisterAllEvents()
+			monitor:SetScript("OnEvent", nil)
+			monitor:Hide()
+			monitor = nil
+		end
+		wipe(alertedUnits)
+		alertGeneration = alertGeneration + 1
+		if alertTimer then alertTimer:Cancel(); alertTimer = nil end
+		if not previewActive then
+			if alertFrame then alertFrame:Hide() end
+		end
+		return
+	end
+
 	if not monitor then
 		monitor = CreateFrame("Frame")
 		monitor:SetScript("OnEvent", function(_, event, unit)
@@ -221,20 +265,16 @@ function CUI:UpdateKillOnSightMonitor()
 	end
 
 	monitor:UnregisterAllEvents()
-	if self.db.profile.killOnSight.enabled then
-		monitor:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-		monitor:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-		monitor:RegisterEvent("UNIT_NAME_UPDATE")
-		monitor:RegisterEvent("PLAYER_GUILD_UPDATE")
-		monitor:RegisterEvent("PLAYER_TARGET_CHANGED")
-		monitor:RegisterEvent("PLAYER_FOCUS_CHANGED")
-		monitor:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-		wipe(alertedUnits)
-		ScanVisibleNameplates()
-		CheckNameplate("target")
-		CheckNameplate("focus")
-		CheckNameplate("mouseover")
-	else
-		wipe(alertedUnits)
-	end
+	monitor:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+	monitor:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+	monitor:RegisterEvent("UNIT_NAME_UPDATE")
+	monitor:RegisterEvent("PLAYER_GUILD_UPDATE")
+	monitor:RegisterEvent("PLAYER_TARGET_CHANGED")
+	monitor:RegisterEvent("PLAYER_FOCUS_CHANGED")
+	monitor:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+	wipe(alertedUnits)
+	ScanVisibleNameplates()
+	CheckNameplate("target")
+	CheckNameplate("focus")
+	CheckNameplate("mouseover")
 end

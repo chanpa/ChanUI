@@ -7,6 +7,7 @@ do
 	if not AceGUI:GetWidgetVersion(widgetType) then
 		local function RefreshOptions()
 			LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+			if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
 		end
 
 		local function Constructor()
@@ -249,6 +250,7 @@ local function GetFontWidget(dbentry, updater)
 	local settings = {
 		type = "group",
 		name = "Font Settings",
+		section = true,
 		args = {},
 	}
 
@@ -319,6 +321,7 @@ local function GetBorderWidget(dbentry, updater)
 	local settings = {
 		type = "group",
 		name = "Border",
+		section = true,
 		args = {},
 	}
 
@@ -379,7 +382,7 @@ local function GetBorderWidget(dbentry, updater)
 		hasAlpha = true,
 		order = 4,
 		get = function()
-			return unpack(dbentry.color)
+			return unpack(dbentry.color or { 0, 0, 0, 1 })
 		end,
 		set = function(_, r, g, b, a)
 			dbentry.color = { r, g, b, a }
@@ -394,6 +397,7 @@ local function GetTextureWidget(dbentry, updater)
 	return {
 		type = "group",
 		name = "Backdrop Settings",
+		section = true,
 		args = {
 			texture = {
 				type = "select",
@@ -417,7 +421,7 @@ local function GetTextureWidget(dbentry, updater)
 				hasAlpha = true,
 				order = 2,
 				get = function()
-					return unpack(dbentry.color)
+					return unpack(dbentry.color or { 0, 0, 0, 1 })
 				end,
 				set = function(_, r, g, b, a)
 					dbentry.color = { r, g, b, a }
@@ -428,10 +432,12 @@ local function GetTextureWidget(dbentry, updater)
 	}
 end
 
-local function GetPositionWidget(dbentry, updater, name)
+local function GetPositionWidget(dbentry, updater, name, order)
 	return {
 		type = "group",
 		name = name or "Positioning",
+		order = order,
+		section = true,
 		args = {
 			anchor = {
 				type = "select",
@@ -503,73 +509,126 @@ local function GetPositionWidget(dbentry, updater, name)
 	}
 end
 
+local function CopyInto(target, source, excludedKey)
+	for key in pairs(target) do
+		if key ~= excludedKey and source[key] == nil then target[key] = nil end
+	end
+	for key, value in pairs(source) do
+		if key ~= excludedKey and type(value) == "table" then
+			if type(target[key]) ~= "table" then target[key] = {} end
+			CopyInto(target[key], value, excludedKey)
+		elseif key ~= excludedKey then
+			target[key] = value
+		end
+	end
+end
+
+function CUI:SyncSocialAppearance(sourceList)
+	local socials = self.db.profile.socials
+	if socials.appearanceSource ~= sourceList then return end
+	local targetList = sourceList == "friendlist" and "guildlist" or "friendlist"
+	for _, section in ipairs({ "header", "list" }) do
+		CopyInto(socials[targetList][section], socials[sourceList][section], "positioning")
+	end
+	if targetList == "friendlist" and socials.enableFriendlist then
+		self:RefreshFriendlistAppearance()
+	elseif targetList == "guildlist" and socials.enableGuildlist then
+		self:RefreshGuildlistAppearance()
+	end
+end
+
+local function AppearanceSync(listKey, updater)
+	return function()
+		CUI:SyncSocialAppearance(listKey)
+		updater()
+	end
+end
+
 local function GetGuildlistOptions()
+	local linkedFromFriendlist = function() return CUI.db.profile.socials.appearanceSource == "friendlist" end
 	return {
+		positioning = GetPositionWidget(
+			CUI.db.profile.socials.guildlist.header.positioning,
+			function() CUI:SetGuildiesRootPosition() end,
+			nil,
+			1
+		),
 		header = {
 			type = "group",
 			name = "Header settings",
+			order = 2,
+			inline = true,
+			disabled = linkedFromFriendlist,
 			args = {
-				font = GetFontWidget(CUI.db.profile.socials.guildlist.header.font, function()
+				font = GetFontWidget(CUI.db.profile.socials.guildlist.header.font, AppearanceSync("guildlist", function()
 					CUI:SetGuildiesFont()
 					CUI:SetGuildiesText()
-				end),
-				border = GetBorderWidget(CUI.db.profile.socials.guildlist.header.border, function()
+				end)),
+				border = GetBorderWidget(CUI.db.profile.socials.guildlist.header.border, AppearanceSync("guildlist", function()
 					CUI:SetGuildiesRootStyle()
 					CUI:SetGuildiesText()
-				end),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.guildlist.header.backdrop, CUI.SetGuildiesRootStyle),
-				positioning = GetPositionWidget(
-					CUI.db.profile.socials.guildlist.header.positioning,
-					CUI.SetGuildiesRootPosition
-				),
+				end)),
+				backdrop = GetTextureWidget(CUI.db.profile.socials.guildlist.header.backdrop, AppearanceSync("guildlist", function() CUI:SetGuildiesRootStyle() end)),
 			},
 		},
 		list = {
 			type = "group",
 			name = "List settings",
+			order = 3,
+			inline = true,
+			disabled = linkedFromFriendlist,
 			args = {
-				font = GetFontWidget(CUI.db.profile.socials.guildlist.list.font, CUI.SetGuildlistFont),
-				border = GetBorderWidget(CUI.db.profile.socials.guildlist.list.border, function()
+				font = GetFontWidget(CUI.db.profile.socials.guildlist.list.font, AppearanceSync("guildlist", function() CUI:SetGuildlistFont() end)),
+				border = GetBorderWidget(CUI.db.profile.socials.guildlist.list.border, AppearanceSync("guildlist", function()
 					CUI:SetGuildiesRootStyle()
 					CUI:SetGuildiesText()
-				end),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.guildlist.list.backdrop, CUI.SetGuildiesRootStyle),
+				end)),
+				backdrop = GetTextureWidget(CUI.db.profile.socials.guildlist.list.backdrop, AppearanceSync("guildlist", function() CUI:SetGuildiesRootStyle() end)),
 			},
 		},
 	}
 end
 
 local function GetFriendlistOptions()
+	local linkedFromGuildlist = function() return CUI.db.profile.socials.appearanceSource == "guildlist" end
 	return {
+		positioning = GetPositionWidget(
+			CUI.db.profile.socials.friendlist.header.positioning,
+			function() CUI:SetFriendsRootPosition() end,
+			nil,
+			1
+		),
 		header = {
 			type = "group",
 			name = "Header settings",
+			order = 2,
+			inline = true,
+			disabled = linkedFromGuildlist,
 			args = {
-				font = GetFontWidget(CUI.db.profile.socials.friendlist.header.font, function()
+				font = GetFontWidget(CUI.db.profile.socials.friendlist.header.font, AppearanceSync("friendlist", function()
 					CUI:SetFriendsFont()
 					CUI:SetFriendsText()
-				end),
-				border = GetBorderWidget(CUI.db.profile.socials.friendlist.header.border, function()
+				end)),
+				border = GetBorderWidget(CUI.db.profile.socials.friendlist.header.border, AppearanceSync("friendlist", function()
 					CUI:SetFriendsRootStyle()
 					CUI:SetFriendsText()
-				end),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.friendlist.header.backdrop, CUI.SetFriendsRootStyle),
-				positioning = GetPositionWidget(
-					CUI.db.profile.socials.friendlist.header.positioning,
-					CUI.SetFriendsRootPosition
-				),
+				end)),
+				backdrop = GetTextureWidget(CUI.db.profile.socials.friendlist.header.backdrop, AppearanceSync("friendlist", function() CUI:SetFriendsRootStyle() end)),
 			},
 		},
 		list = {
 			type = "group",
 			name = "List settings",
+			order = 3,
+			inline = true,
+			disabled = linkedFromGuildlist,
 			args = {
-				font = GetFontWidget(CUI.db.profile.socials.friendlist.list.font, CUI.SetFriendlistFont),
-				border = GetBorderWidget(CUI.db.profile.socials.friendlist.list.border, function()
+				font = GetFontWidget(CUI.db.profile.socials.friendlist.list.font, AppearanceSync("friendlist", function() CUI:SetFriendlistFont() end)),
+				border = GetBorderWidget(CUI.db.profile.socials.friendlist.list.border, AppearanceSync("friendlist", function()
 					CUI:SetFriendsRootStyle()
 					CUI:SetFriendsText()
-				end),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.friendlist.list.backdrop, CUI.SetFriendsRootStyle),
+				end)),
+				backdrop = GetTextureWidget(CUI.db.profile.socials.friendlist.list.backdrop, AppearanceSync("friendlist", function() CUI:SetFriendsRootStyle() end)),
 			},
 		},
 	}
@@ -577,35 +636,51 @@ end
 
 local function GetSocialOptions()
 	return {
+		appearanceSource = {
+			type = "select",
+			name = "Shared appearance settings",
+			desc = "Choose whether one list copies and stays in sync with the other list's header and list appearance. Sorting stays independent.",
+			values = {
+				[""] = "Keep Friendlist and Guildlist independent",
+				friendlist = "Copy Friendlist appearance to Guildlist",
+				guildlist = "Copy Guildlist appearance to Friendlist",
+			},
+			width = "full",
+			order = 0,
+			get = function() return CUI.db.profile.socials.appearanceSource or "" end,
+			set = function(_, value)
+				CUI.db.profile.socials.appearanceSource = value
+				if value ~= "" then CUI:SyncSocialAppearance(value) end
+			end,
+		},
 		enableFriendlist = {
 			type = "toggle",
-			name = "Enable  Friendlist",
+			name = "Enable Friendlist",
+			hideName = true,
 			get = function()
 				return CUI.db.profile.socials.enableFriendlist
 			end,
 			set = function(_, value)
 				CUI.db.profile.socials.enableFriendlist = value
-				if value then
-					CUI:ShowFriends()
-				else
-					CUI:HideFriends()
-				end
+				if value then CUI:EnableFriendlist() else CUI:DisableFriendlist() end
 			end,
 		},
 		enableGuildlist = {
 			type = "toggle",
-			name = "Enable  Guildlist",
+			name = "Enable Guildlist",
+			hideName = true,
 			get = function()
 				return CUI.db.profile.socials.enableGuildlist
 			end,
 			set = function(_, value)
 				CUI.db.profile.socials.enableGuildlist = value
+				if value then CUI:EnableGuildlist() else CUI:DisableGuildlist() end
 			end,
 		},
 		friendlist = {
 			type = "group",
 			name = "Friendlist",
-			childGroups = "tab",
+			inline = true,
 			disabled = function()
 				return not CUI.db.profile.socials.enableFriendlist
 			end,
@@ -614,7 +689,7 @@ local function GetSocialOptions()
 		guildlist = {
 			type = "group",
 			name = "Guildlist",
-			childGroups = "tab",
+			inline = true,
 			disabled = function()
 				return not CUI.db.profile.socials.enableGuildlist
 			end,
@@ -629,19 +704,26 @@ local function GetGossipOptions()
 			type = "toggle",
 			name = "Automatically select first option for any NPC",
 			desc = "Current WoW clients hide NPC names and IDs from addon code, so selective matching is unavailable.",
+			width = "full",
 			order = 1,
 			get = function()
 				return CUI.db.profile.gossip.selectForAllNPCs
 			end,
 			set = function(_, value)
 				CUI.db.profile.gossip.selectForAllNPCs = value
+				CUI:UpdateGossipAutoclick()
 			end,
 		},
 		instancesOnly = {
 			type = "toggle",
 			name = "Only in instances",
-			desc = "Automatically select gossip options only while inside an instance.",
+			desc = "Automatically select gossip options only while inside an instance. Enable automatic gossip selection above to use this setting.",
+			width = "full",
 			order = 2,
+			disabledReason = "automatic gossip selection",
+			disabled = function()
+				return not CUI.db.profile.gossip.selectForAllNPCs
+			end,
 			get = function()
 				return CUI.db.profile.gossip.instancesOnly
 			end,
@@ -658,12 +740,14 @@ local function GetStaticPopupOptions()
 			type = "toggle",
 			name = "Automatically accept selected dialogs",
 			desc = "Click Accept for static popups whose dialog names are listed below.",
+			width = "full",
 			order = 1,
 			get = function()
 				return CUI.db.profile.staticPopup.enabled
 			end,
 			set = function(_, value)
 				CUI.db.profile.staticPopup.enabled = value
+				CUI:EnableStaticPopupAutoAccept()
 			end,
 		},
 		dialogs = {
@@ -683,6 +767,27 @@ local function GetStaticPopupOptions()
 	}
 end
 
+local function GetTweaksOptions()
+	return {
+		gossip = {
+			type = "group",
+			name = "Gossip",
+			section = true,
+			inline = true,
+			order = 1,
+			args = GetGossipOptions(),
+		},
+		staticPopup = {
+			type = "group",
+			name = "Static Popups",
+			section = true,
+			inline = true,
+			order = 2,
+			args = GetStaticPopupOptions(),
+		},
+	}
+end
+
 local GetKillOnSightOptions
 
 local function RefreshKillOnSightOptions()
@@ -690,16 +795,65 @@ local function RefreshKillOnSightOptions()
 		CUI.configOptions.args.killOnSight.args = GetKillOnSightOptions()
 	end
 	LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+	if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
 end
 
 GetKillOnSightOptions = function()
 	local alertSettings = CUI.db.profile.killOnSight.alert
 	local sounds = LSM:HashTable("sound")
 	sounds[""] = "None"
+	local function AddEntry(kind)
+		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
+		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
+		local name = (CUI[nameKey] or ""):match("^%s*(.-)%s*$")
+		local reason = (CUI[reasonKey] or ""):match("^%s*(.-)%s*$")
+		local entries = CUI.db.profile.killOnSight.entries
+		for _, entry in ipairs(entries) do
+			if (entry.type or "character") == kind and entry.name:lower() == name:lower() then
+				entry.reason = reason
+				CUI[nameKey], CUI[reasonKey] = "", ""
+				CUI:UpdateKillOnSightMonitor()
+				RefreshKillOnSightOptions()
+				return
+			end
+		end
+		table.insert(entries, { type = kind, name = name, reason = reason })
+		CUI[nameKey], CUI[reasonKey] = "", ""
+		CUI:UpdateKillOnSightMonitor()
+		RefreshKillOnSightOptions()
+	end
+	local function EntryForm(kind, label, order)
+		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
+		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
+		return {
+			type = "group",
+			name = "Add " .. label,
+			section = true,
+			order = order,
+			args = {
+				name = {
+					type = "input", name = label .. " name", desc = "Name of the " .. kind .. " to add.", order = 1,
+					get = function() return CUI[nameKey] or "" end,
+					set = function(_, value) CUI[nameKey] = value end,
+				},
+				reason = {
+					type = "input", name = "Reason", desc = "Why this " .. kind .. " is on your list.", order = 2,
+					get = function() return CUI[reasonKey] or "" end,
+					set = function(_, value) CUI[reasonKey] = value end,
+				},
+				add = {
+					type = "execute", name = "Add " .. label, order = 3,
+					disabled = function() return (CUI[nameKey] or ""):match("^%s*$") ~= nil end,
+					func = function() AddEntry(kind) end,
+				},
+			},
+		}
+	end
 	local args = {
 		monitoring = {
 			type = "group",
 			name = "Nearby alerts",
+			section = true,
 			inline = true,
 			order = 0,
 			args = {
@@ -716,59 +870,13 @@ GetKillOnSightOptions = function()
 				},
 			},
 		},
-		targetType = {
-			type = "select",
-			name = "Entry type",
-			order = 1,
-			values = { character = "Character", guild = "Guild" },
-			get = function() return CUI.killOnSightType or "character" end,
-			set = function(_, value) CUI.killOnSightType = value end,
-		},
-		name = {
-			type = "input",
-			name = "Name",
-			desc = "Character or guild name to add.",
-			order = 2,
-			get = function() return CUI.killOnSightName or "" end,
-			set = function(_, value) CUI.killOnSightName = value end,
-		},
-		reason = {
-			type = "input",
-			name = "Reason",
-			desc = "Why this character is on your list.",
-			order = 3,
-			get = function() return CUI.killOnSightReason or "" end,
-			set = function(_, value) CUI.killOnSightReason = value end,
-		},
-		add = {
-			type = "execute",
-			name = "Add to list",
-			order = 4,
-			disabled = function() return (CUI.killOnSightName or ""):match("^%s*$") ~= nil end,
-			func = function()
-				local name = (CUI.killOnSightName or ""):match("^%s*(.-)%s*$")
-				local reason = (CUI.killOnSightReason or ""):match("^%s*(.-)%s*$")
-				local entryType = CUI.killOnSightType or "character"
-				local entries = CUI.db.profile.killOnSight.entries
-				for _, entry in ipairs(entries) do
-					if entry.type == entryType and entry.name:lower() == name:lower() then
-						entry.reason = reason
-						CUI.killOnSightName, CUI.killOnSightReason = "", ""
-						CUI:UpdateKillOnSightMonitor()
-						RefreshKillOnSightOptions()
-						return
-					end
-				end
-				table.insert(entries, { type = entryType, name = name, reason = reason })
-				CUI.killOnSightName, CUI.killOnSightReason = "", ""
-				CUI:UpdateKillOnSightMonitor()
-				RefreshKillOnSightOptions()
-			end,
-		},
+		characterEntry = EntryForm("character", "Character", 1),
+		guildEntry = EntryForm("guild", "Guild", 2),
 		alerts = {
 			type = "group",
 			name = "Alerts",
-			order = 7,
+			section = true,
+			order = 4,
 			args = {
 				chat = {
 					type = "toggle",
@@ -832,7 +940,7 @@ GetKillOnSightOptions = function()
 		name = " ",
 		dialogControl = "ChanUIKillOnSightTable",
 		width = "full",
-		order = 6,
+		order = 3,
 	}
 	return args
 end
@@ -896,7 +1004,7 @@ local defaultOptions = {
 			},
 		},
 		staticPopup = {
-			enabled = true,
+			enabled = false,
 			dialogs = "REPLACE_TRADESKILL_ENCHANT\nCONFIRM_RESET_INSTANCES",
 		},
 		gossip = {
@@ -904,8 +1012,9 @@ local defaultOptions = {
 			instancesOnly = false,
 		},
 		socials = {
-			enableFriendlist = true,
-			enableGuildlist = true,
+			appearanceSource = "",
+			enableFriendlist = false,
+			enableGuildlist = false,
 			friendlist = {
 				sorting = {
 					wow_retail = {
@@ -974,45 +1083,51 @@ local defaultOptions = {
 
 function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
+	local profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db, true)
 
 	-- config
 	self.configOptions = {
 		name = "Chan UI",
 		handler = CUI,
 		type = "group",
+		childGroups = "tab",
 		args = {
-			staticPopup = {
-				type = "group",
-				name = "Static Popups",
-				args = GetStaticPopupOptions(),
-			},
-			gossip = {
-				type = "group",
-				name = "Gossip",
-				args = GetGossipOptions(),
-			},
 			killOnSight = {
 				type = "group",
 				name = "Kill on Sight",
 				desc = "Keep a personal list of characters and why they are on it.",
+				order = 3,
 				args = GetKillOnSightOptions(),
 			},
 			socials = {
 				type = "group",
 				name = "Socials",
+				order = 1,
 				args = GetSocialOptions(),
+			},
+			tweaks = {
+				type = "group",
+				name = "Tweaks",
+				order = 2,
+				args = GetTweaksOptions(),
+			},
+			profiles = {
+				type = "group",
+				name = "Profiles",
+				handler = profiles.handler,
+				order = 4,
+				args = profiles.args,
 			},
 		},
 	}
 	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", self.configOptions)
-	_, self.categoryID = LibStub("AceConfigDialog-3.0"):AddToBlizOptions("ChanUI", "Chan UI")
 	self:RegisterChatCommand("cui", "SlashCommand")
 	self:RegisterChatCommand("chanui", "SlashCommand")
 
-	-- profiles
-	local profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db, true)
-	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUIProfiles", profiles)
-	LibStub("AceConfigDialog-3.0"):AddToBlizOptions("ChanUIProfiles", "Profiles", "Chan UI")
+	local dialog = LibStub("AceConfigDialog-3.0")
+	local status = dialog:GetStatusTable("ChanUI")
+	status.width = status.width or 900
+	status.height = status.height or 700
 
 	self.db.RegisterCallback(self, "OnProfileChanged", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileCopied", "ProfileChanged")
@@ -1020,14 +1135,28 @@ function CUI:InitializeAce()
 end
 
 function CUI:ProfileChanged()
-	self:UpdateFriendlist()
-	self:UpdateGuildlist()
+	self:DisableFriendlist()
+	self:DisableGuildlist()
+	local appearanceSource = self.db.profile.socials.appearanceSource
+	if appearanceSource and appearanceSource ~= "" then
+		self:SyncSocialAppearance(appearanceSource)
+	end
+	self:EnableFriendlist()
+	self:EnableGuildlist()
+	self:UpdateGossipAutoclick()
+	self:EnableStaticPopupAutoAccept()
 	self:UpdateKillOnSightMonitor()
+	self.configOptions.args.socials.args = GetSocialOptions()
+	self.configOptions.args.tweaks.args = GetTweaksOptions()
 	RefreshKillOnSightOptions()
 end
 
 function CUI:SlashCommand(msg)
 	if msg == nil or msg:trim() == "" then
-		Settings.OpenToCategory(self.categoryID)
+		self:OpenOptions()
 	end
+end
+
+function CUI:OpenOptions()
+	self:CreateOptionsWindow()
 end

@@ -68,14 +68,6 @@ local function SetSortIndicator(cell, priority, direction)
 		arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
 		arrow:SetSize(9, 8)
 	end
-	if not cell.SortArrowHideHooked then
-		cell.SortArrowHideHooked = true
-		cell:HookScript("OnHide", function(hiddenCell)
-			if hiddenCell.SortArrowTexture then
-				hiddenCell.SortArrowTexture:Hide()
-			end
-		end)
-	end
 	arrow:ClearAllPoints()
 	local justification = cell:GetJustifyH()
 	if justification == "LEFT" then
@@ -400,7 +392,7 @@ local function CreateFriendsRoot()
 		ShowFriendlist,
 		function()
 			friendsList:Hide()
-			Settings.OpenToCategory(CUI.categoryID)
+			CUI:OpenOptions()
 		end
 	)
 end
@@ -410,7 +402,11 @@ local function CreateFriendsOnlineFontString()
 		CreateFriendsRoot()
 	end
 
-	friendsFontString = friendsRoot:CreateFontString(nil, "OVERLAY")
+	friendsFontString = friendsRoot.ChanUIHeaderText
+	if not friendsFontString then
+		friendsFontString = friendsRoot:CreateFontString(nil, "OVERLAY")
+		friendsRoot.ChanUIHeaderText = friendsFontString
+	end
 	CUI:SetFriendsFont()
 	CUI:SetFriendsRootPosition()
 end
@@ -530,9 +526,27 @@ function CUI:UpdateFriendlist()
 	self:SetFriendsRootPosition()
 end
 
+function CUI:RefreshFriendlistAppearance()
+	if not friendsRoot then return end
+	if friendsList then
+		friendsList:Hide()
+		friendsList:Release()
+		friendsList = nil
+	end
+	self:SetFriendlistFont()
+	self:UpdateFriendlist()
+end
+
 function CUI:DisableFriendlist()
+	if friendsList then
+		friendsList:Hide()
+		friendsList:Release()
+		friendsList = nil
+	end
 	if friendsRoot then
-		friendsRoot:Release()
+		friendsRoot:Hide()
+		friendsRoot:SetScript("OnEnter", nil)
+		friendsRoot:SetScript("OnMouseDown", nil)
 		friendsRoot = nil
 	end
 	if friendsFontString then
@@ -560,8 +574,10 @@ end
 
 function CUI:EnableFriendlist()
 	if not self.db.profile.socials.enableFriendlist then
+		self:DisableFriendlist()
 		return
 	end
+	if friendsRoot then return end
 
 	self:RegisterEvent("FRIENDLIST_UPDATE", UpdateFriendsRootText)
 	self:RegisterEvent("BN_FRIEND_ACCOUNT_ONLINE", UpdateFriendsRootText)

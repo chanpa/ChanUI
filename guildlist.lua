@@ -60,14 +60,6 @@ local function SetSortIndicator(cell, priority, direction)
 		arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
 		arrow:SetSize(9, 8)
 	end
-	if not cell.SortArrowHideHooked then
-		cell.SortArrowHideHooked = true
-		cell:HookScript("OnHide", function(hiddenCell)
-			if hiddenCell.SortArrowTexture then
-				hiddenCell.SortArrowTexture:Hide()
-			end
-		end)
-	end
 	arrow:ClearAllPoints()
 	local justification = cell:GetJustifyH()
 	if justification == "LEFT" then
@@ -333,7 +325,7 @@ local function CreateGuildiesRoot()
 		ShowGuildlist,
 		function()
 			guildiesList:Hide()
-			Settings.OpenToCategory(CUI.categoryID)
+			CUI:OpenOptions()
 		end
 	)
 end
@@ -343,7 +335,11 @@ function CreateGuildiesOnlineFontString()
 		CreateGuildiesRoot()
 	end
 
-	guildiesFontString = guildiesRoot:CreateFontString(nil, "OVERLAY")
+	guildiesFontString = guildiesRoot.ChanUIHeaderText
+	if not guildiesFontString then
+		guildiesFontString = guildiesRoot:CreateFontString(nil, "OVERLAY")
+		guildiesRoot.ChanUIHeaderText = guildiesFontString
+	end
 	CUI:SetGuildiesFont()
 	CUI:SetGuildiesRootPosition()
 end
@@ -424,9 +420,27 @@ function CUI:UpdateGuildlist()
 	self:SetGuildiesRootPosition()
 end
 
+function CUI:RefreshGuildlistAppearance()
+	if not guildiesRoot then return end
+	if guildiesList then
+		guildiesList:Hide()
+		guildiesList:Release()
+		guildiesList = nil
+	end
+	self:SetGuildlistFont()
+	self:UpdateGuildlist()
+end
+
 function CUI:DisableGuildlist()
+	if guildiesList then
+		guildiesList:Hide()
+		guildiesList:Release()
+		guildiesList = nil
+	end
 	if guildiesRoot then
-		guildiesRoot:Release()
+		guildiesRoot:Hide()
+		guildiesRoot:SetScript("OnEnter", nil)
+		guildiesRoot:SetScript("OnMouseDown", nil)
 		guildiesRoot = nil
 	end
 	if guildiesFontString then
@@ -438,7 +452,10 @@ function CUI:DisableGuildlist()
 	CUI.normalGuildiesFont = nil
 	CUI.headerGuildiesFont = nil
 	CUI.headlineGuildiesFont = nil
-	updateTicker:Cancel()
+	if updateTicker then
+		updateTicker:Cancel()
+		updateTicker = nil
+	end
 	self:UnregisterEvent("GUILD_ROSTER_UPDATE")
 	self:UnregisterEvent("PLAYER_GUILD_UPDATE")
 end
@@ -452,8 +469,10 @@ end
 
 function CUI:EnableGuildlist()
 	if not self.db.profile.socials.enableGuildlist then
+		self:DisableGuildlist()
 		return
 	end
+	if guildiesRoot then return end
 
 	C_GuildInfo.GuildRoster()
 	self:RegisterEvent("GUILD_ROSTER_UPDATE", UpdateGuildiesRootText)

@@ -6,6 +6,10 @@ function CUI:OnInitialize()
 end
 
 function CUI:OnEnable()
+	local appearanceSource = self.db.profile.socials.appearanceSource
+	if appearanceSource and appearanceSource ~= "" then
+		self:SyncSocialAppearance(appearanceSource)
+	end
 	self:EnableFriendlist()
 	self:EnableGuildlist()
 	self:EnableGossipAutoclick()

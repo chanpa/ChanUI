@@ -2,7 +2,9 @@ local CUI = CUI
 local LSM = LibStub("LibSharedMedia-3.0")
 
 function CUI:CreateSocialRoot(frameName, headerSettings, onEnter, onRightClick)
-	local root = CreateFrame("Frame", frameName, UIParent, "BackdropTemplate")
+	local root = _G[frameName] or CreateFrame("Frame", frameName, UIParent, "BackdropTemplate")
+	root:SetParent(UIParent)
+	root:ClearAllPoints()
 	local border = headerSettings.border
 	local backdrop = headerSettings.backdrop
 
@@ -31,6 +33,7 @@ function CUI:CreateSocialRoot(frameName, headerSettings, onEnter, onRightClick)
 			onRightClick()
 		end
 	end)
+	root:Show()
 
 	return root
 end
