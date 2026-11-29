@@ -1,6 +1,238 @@
 local CUI = CUI
 local LSM = LibStub("LibSharedMedia-3.0")
 
+local AceGUI = LibStub("AceGUI-3.0")
+do
+	local widgetType = "ChanUIKillOnSightTable"
+	if not AceGUI:GetWidgetVersion(widgetType) then
+		local function RefreshOptions()
+			LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+		end
+
+		local function Constructor()
+			local frame = CreateFrame("Frame", nil, UIParent)
+			frame:Hide()
+			local widget = { frame = frame, type = widgetType, rows = {} }
+			widget.OnAcquire = function(self)
+				self:Render()
+			end
+			widget.SetText = function() end
+			widget.SetFontObject = function() end
+			widget.SetDisabled = function() end
+			widget.OnWidthSet = function(self, width)
+				self.frame:SetWidth(width)
+				self:Render()
+			end
+			widget.Render = function(self)
+				local entries = CUI.db.profile.killOnSight.entries
+				local width = math.max(self.frame:GetWidth(), 300)
+				local y = 0
+				local x = 0
+				local columnWidth = (width - 12) / 2
+				local columnHeights = {}
+				local rowIndex = 0
+				local function GetRow(index)
+					local row = self.rows[index]
+					if row then return row end
+					row = CreateFrame("Frame", nil, self.frame)
+					row.bg = row:CreateTexture(nil, "BACKGROUND")
+					row.bg:SetAllPoints()
+					row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+					row.reason = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+					row.disclosure = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+					row.accent = row:CreateTexture(nil, "OVERLAY")
+					row.input = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
+					row.input:SetAutoFocus(false)
+					row.input:SetHeight(22)
+					row.remove = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+					row.editHit = CreateFrame("Button", nil, row)
+					row.removeHit = CreateFrame("Button", nil, row)
+					self.rows[index] = row
+					return row
+				end
+			local function AddHeader(label, kind)
+				local header = GetRow(rowIndex + 1)
+				rowIndex = rowIndex + 1
+				local isGuild = kind == "guild"
+				header:ClearAllPoints()
+				header:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
+				header:SetSize(columnWidth, 30)
+				header.bg:SetColorTexture(isGuild and 0.17 or 0.20, isGuild and 0.28 or 0.26, isGuild and 0.20 or 0.37, 1)
+				header.accent:ClearAllPoints()
+				header.accent:SetPoint("TOPLEFT")
+				header.accent:SetPoint("BOTTOMLEFT")
+				header.accent:SetWidth(3)
+				header.accent:SetColorTexture(isGuild and 0.42 or 0.45, isGuild and 0.95 or 0.78, isGuild and 0.52 or 1, 1)
+				header.accent:Show()
+				header.name:ClearAllPoints()
+				header.name:SetPoint("LEFT", 10, 0)
+				header.name:SetWidth(columnWidth * 0.48)
+				header.name:SetJustifyH("LEFT")
+				local headerFont, headerFontSize = GameFontNormalLarge:GetFont()
+				header.name:SetFont(headerFont, headerFontSize + 1, "OUTLINE")
+				header.name:SetText(label)
+				header.name:SetTextColor(isGuild and 0.82 or 0.84, isGuild and 1 or 0.94, isGuild and 0.84 or 1)
+				header.name:Show()
+				header.reason:ClearAllPoints()
+				header.reason:SetPoint("LEFT", header, "LEFT", columnWidth * 0.48 + 18, 0)
+				header.reason:SetPoint("RIGHT", header, "RIGHT", -28, 0)
+				header.reason:SetFontObject(GameFontDisableSmall)
+				header.reason:SetJustifyH("LEFT")
+				header.reason:SetText("REASON")
+				header.reason:Show()
+				header.disclosure:Hide()
+				header.input:Hide()
+				header.editHit:Hide()
+				header.remove:Hide()
+				header.removeHit:Hide()
+				y = y + 32
+			end
+			local function AddEntry(index, entry, kind, stripeIndex)
+				local row = GetRow(rowIndex + 1)
+				rowIndex = rowIndex + 1
+				local expanded = CUI.killOnSightExpandedEntry == index
+				row:ClearAllPoints()
+				row.accent:Hide()
+				row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
+				row:SetSize(columnWidth, 32)
+				local isGuild = kind == "guild"
+				local baseR = expanded and (isGuild and 0.15 or 0.20) or (stripeIndex % 2 == 0 and (isGuild and 0.09 or 0.10) or (isGuild and 0.12 or 0.13))
+				local baseG = expanded and (isGuild and 0.27 or 0.25) or (isGuild and 0.15 or 0.12)
+				local baseB = expanded and (isGuild and 0.19 or 0.32) or (isGuild and 0.13 or 0.16)
+				row.bg:SetColorTexture(baseR, baseG, baseB, 0.96)
+				row.name:ClearAllPoints()
+				row.name:SetPoint("LEFT", 10, 0)
+				row.name:SetFontObject(GameFontHighlight)
+				row.name:SetWidth(columnWidth * 0.48)
+				row.name:SetJustifyH("LEFT")
+				row.name:SetText(entry.name)
+				row.name:SetTextColor(0.94, 0.94, 0.98)
+				row.name:Show()
+				row.reason:ClearAllPoints()
+				row.reason:SetFontObject(GameFontHighlightSmall)
+				row.reason:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+				row.reason:SetPoint("RIGHT", row, "RIGHT", -28, 0)
+				row.reason:SetJustifyH("LEFT")
+				row.reason:SetText(entry.reason or "")
+				row.reason:SetTextColor(0.65, 0.68, 0.74)
+				row.reason:Show()
+				row.disclosure:ClearAllPoints()
+				row.disclosure:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+				row.disclosure:SetText(expanded and "−" or "+")
+				row.disclosure:Show()
+				row.input:Hide()
+				row.remove:Hide()
+				row.removeHit:Hide()
+				row.editHit:ClearAllPoints()
+				row.editHit:SetAllPoints(row)
+				row.editHit:Show()
+				row.editHit:SetScript("OnEnter", function()
+					if isGuild then
+						row.bg:SetColorTexture(0.15, 0.27, 0.19, 1)
+					else
+						row.bg:SetColorTexture(0.18, 0.22, 0.29, 1)
+					end
+				end)
+				row.editHit:SetScript("OnLeave", function() row.bg:SetColorTexture(baseR, baseG, baseB, 0.96) end)
+				row.editHit:SetScript("OnClick", function()
+					if expanded then
+						CUI.killOnSightExpandedEntry = nil
+					else
+						CUI.killOnSightExpandedEntry = index
+					end
+					RefreshOptions()
+				end)
+				y = y + 34
+				if expanded then
+					rowIndex = rowIndex + 1
+					local detail = GetRow(rowIndex)
+					detail:ClearAllPoints()
+				detail:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
+				detail:SetSize(columnWidth, 48)
+					detail.bg:SetColorTexture(isGuild and 0.13 or 0.16, isGuild and 0.21 or 0.18, isGuild and 0.16 or 0.23, 0.96)
+					detail.name:Hide()
+					detail.reason:Hide()
+					detail.disclosure:Hide()
+					detail.accent:Hide()
+					detail.editHit:Hide()
+					detail.input:ClearAllPoints()
+					detail.input:SetPoint("LEFT", detail, "LEFT", 12, 0)
+				detail.input:SetWidth(columnWidth * 0.62)
+					detail.input:SetText(entry.reason or "")
+					detail.input:SetScript("OnEnterPressed", function(input)
+						entry.reason = input:GetText()
+						input:ClearFocus()
+						RefreshOptions()
+					end)
+					detail.input:SetScript("OnEditFocusLost", function(input)
+						if input:GetText() ~= (entry.reason or "") then
+							entry.reason = input:GetText()
+							RefreshOptions()
+						end
+					end)
+					detail.input:Show()
+					detail.remove:ClearAllPoints()
+					detail.remove:SetPoint("RIGHT", detail, "RIGHT", -14, 0)
+					detail.remove:SetText("Remove")
+					detail.remove:SetTextColor(1, 0.38, 0.38)
+					detail.remove:Show()
+					detail.removeHit:ClearAllPoints()
+					detail.removeHit:SetAllPoints(detail.remove)
+					detail.removeHit:SetScript("OnClick", function()
+						table.remove(CUI.db.profile.killOnSight.entries, index)
+						CUI.killOnSightExpandedEntry = nil
+						RefreshOptions()
+					end)
+					detail.removeHit:Show()
+					y = y + 50
+				end
+			end
+			for _, kind in ipairs({ "character", "guild" }) do
+				y = 8
+				x = kind == "character" and 0 or (columnWidth + 12)
+				AddHeader(kind == "character" and "Characters" or "Guilds", kind)
+				local count = 0
+				local stripeIndex = 0
+				for index, entry in ipairs(entries) do
+					if (entry.type or "character") == kind then
+						stripeIndex = stripeIndex + 1
+						AddEntry(index, entry, kind, stripeIndex)
+						count = count + 1
+					end
+				end
+				if count == 0 then
+					local empty = GetRow(rowIndex + 1)
+					rowIndex = rowIndex + 1
+					empty:ClearAllPoints()
+					empty.accent:Hide()
+						empty:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
+						empty:SetSize(columnWidth, 28)
+					empty.bg:SetColorTexture(0.10, 0.11, 0.14, 0.75)
+					empty.name:SetPoint("LEFT", empty, "LEFT", 10, 0)
+					empty.name:SetFontObject(GameFontHighlightSmall)
+					empty.name:SetText("No " .. kind .. " entries")
+					empty.name:SetTextColor(0.52, 0.54, 0.60)
+					empty.name:Show()
+					empty.reason:Hide()
+					empty.disclosure:Hide()
+					empty.input:Hide()
+					empty.editHit:Hide()
+					empty.remove:Hide()
+					empty.removeHit:Hide()
+					y = y + 30
+				end
+				columnHeights[kind] = y
+			end
+			for index = rowIndex + 1, #self.rows do self.rows[index]:Hide() end
+			for index = 1, rowIndex do self.rows[index]:Show() end
+			self.frame:SetHeight(math.max(columnHeights.character or 0, columnHeights.guild or 0, 1))
+		end
+		return AceGUI:RegisterAsWidget(widget)
+	end
+	AceGUI:RegisterWidgetType(widgetType, Constructor, 1)
+end
+end
+
 local POSITION_ANCHORS = {
 	["TOP"] = "TOP",
 	["RIGHT"] = "RIGHT",
@@ -536,7 +768,7 @@ GetKillOnSightOptions = function()
 		alerts = {
 			type = "group",
 			name = "Alerts",
-			order = 5,
+			order = 7,
 			args = {
 				chat = {
 					type = "toggle",
@@ -595,28 +827,13 @@ GetKillOnSightOptions = function()
 			},
 		},
 	}
-	local entries = CUI.db.profile.killOnSight.entries
-	for i, entry in ipairs(entries) do
-		local index = i
-		args["entry" .. i] = {
-			type = "group",
-			name = (entry.type == "guild" and "Guild: " or "Character: ") .. entry.name,
-			inline = true,
-			order = 10 + i,
-			args = {
-				details = { type = "description", name = entry.reason ~= "" and entry.reason or "(no reason provided)", order = 1, width = "double" },
-				remove = {
-					type = "execute",
-					name = "Remove",
-					order = 2,
-					func = function()
-						table.remove(CUI.db.profile.killOnSight.entries, index)
-						RefreshKillOnSightOptions()
-					end,
-				},
-			},
-		}
-	end
+	args.entriesTable = {
+		type = "description",
+		name = " ",
+		dialogControl = "ChanUIKillOnSightTable",
+		width = "full",
+		order = 6,
+	}
 	return args
 end
 
