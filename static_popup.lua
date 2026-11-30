@@ -1,9 +1,12 @@
 local function IsStaticPopupAllowed(which)
-	for line in CUI.db.profile.staticPopup.dialogs:gmatch("[^\r\n]+") do
-		if line:match("^%s*(.-)%s*$") == which then
-			return true
-		end
+	local dialogs = CUI.db.profile.staticPopup.dialogs or {}
+	if type(dialogs) == "string" then
+		local migrated = {}
+		for line in dialogs:gmatch("[^\r\n]+") do migrated[#migrated + 1] = line:match("^%s*(.-)%s*$") end
+		dialogs = migrated
+		CUI.db.profile.staticPopup.dialogs = migrated
 	end
+	for _, line in ipairs(dialogs) do if line == which then return true end end
 	return false
 end
 

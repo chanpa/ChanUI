@@ -140,16 +140,52 @@ do
 				row.editHit:SetScript("OnLeave", function() row.bg:SetColorTexture(baseR, baseG, baseB, 0.96) end)
 				row.editHit:SetScript("OnClick", function(owner, button)
 					if button == "RightButton" then
-						if MenuUtil and MenuUtil.CreateContextMenu then
-							MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
-								local label = isGuild and "Remove Guild from Kill on Sight" or "Remove Character from Kill on Sight"
-								rootDescription:CreateButton(label, function()
-									table.remove(CUI.db.profile.killOnSight.entries, index)
-									CUI.killOnSightExpandedEntry = nil
-									RefreshOptions()
-								end)
-							end)
+						if CUI.killOnSightContextMenu then CUI.killOnSightContextMenu:Hide() end
+						local menu = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
+						CUI.killOnSightContextMenu = menu
+						menu:SetSize(180, 40)
+						menu:SetFrameStrata("TOOLTIP")
+						menu:SetClampedToScreen(true)
+						menu:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
+						menu:SetBackdropColor(0.045, 0.055, 0.075, 1)
+						menu:SetBackdropBorderColor(0.32, 0.15, 0.17, 1)
+						local cursorX, cursorY = GetCursorPosition()
+						local scale = UIParent:GetEffectiveScale()
+						local menuWidth, menuHeight = menu:GetSize()
+						local left = math.max(0, math.min(cursorX / scale + 8, UIParent:GetWidth() - menuWidth))
+						local cursorBottom = cursorY / scale
+						if cursorBottom + menuHeight + 8 <= UIParent:GetHeight() then
+							menu:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, cursorBottom + 8)
+						else
+							local top = math.max(menuHeight, math.min(cursorBottom - 8, UIParent:GetHeight()))
+							menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 						end
+						local text = menu:CreateFontString(nil, "OVERLAY")
+						text:SetPoint("CENTER", menu, "CENTER", 0, 0)
+						text:SetFont(KOS_FONT, 12, "")
+						text:SetJustifyH("CENTER")
+						text:SetText("Remove entry")
+						text:SetTextColor(0.96, 0.92, 0.92)
+						menu:SetScript("OnEnter", function(frame) frame:SetBackdropColor(0.24, 0.10, 0.12, 1) end)
+						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.045, 0.055, 0.075, 1) end)
+						menu:SetScript("OnClick", function(frame)
+							table.remove(CUI.db.profile.killOnSight.entries, index)
+							CUI.killOnSightExpandedEntry = nil
+							frame:Hide()
+							RefreshOptions()
+						end)
+						menu:SetScript("OnUpdate", function(frame, elapsed)
+							if frame:IsMouseOver() or owner:IsMouseOver() then
+								frame.outsideTime = 0
+							else
+								frame.outsideTime = (frame.outsideTime or 0) + elapsed
+								if frame.outsideTime > 0.18 then frame:Hide() end
+							end
+						end)
+						menu:SetScript("OnHide", function(frame)
+							if CUI.killOnSightContextMenu == frame then CUI.killOnSightContextMenu = nil end
+						end)
+						menu:Show()
 						return
 					end
 					if expanded then
@@ -654,21 +690,29 @@ end
 local function GetSocialOptions()
 	return {
 		appearanceSource = {
-			type = "select",
-			name = "Shared appearance settings",
-			desc = "Choose whether one list copies and stays in sync with the other list's header and list appearance. Sorting stays independent.",
-			values = {
-				[""] = "Keep Friendlist and Guildlist independent",
-				friendlist = "Copy Friendlist appearance to Guildlist",
-				guildlist = "Copy Guildlist appearance to Friendlist",
-			},
-			width = "full",
+			type = "group",
+			name = "Shared appearance",
+			section = true,
 			order = 0,
-			get = function() return CUI.db.profile.socials.appearanceSource or "" end,
-			set = function(_, value)
-				CUI.db.profile.socials.appearanceSource = value
-				if value ~= "" then CUI:SyncSocialAppearance(value) end
-			end,
+			args = {
+				source = {
+					type = "select",
+					name = "Appearance source",
+					desc = "Choose whether one list copies and stays in sync with the other list's header and list appearance. Sorting stays independent.",
+					values = {
+						[""] = "Keep Friendlist and Guildlist independent",
+						friendlist = "Copy " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.82, 0.70), "Friendlist") .. " appearance to " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.72, 0.43), "Guildlist"),
+						guildlist = "Copy " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.72, 0.43), "Guildlist") .. " appearance to " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.82, 0.70), "Friendlist"),
+					},
+					width = "full",
+					order = 1,
+					get = function() return CUI.db.profile.socials.appearanceSource or "" end,
+					set = function(_, value)
+						CUI.db.profile.socials.appearanceSource = value
+						if value ~= "" then CUI:SyncSocialAppearance(value) end
+					end,
+				},
+			},
 		},
 		enableFriendlist = {
 			type = "toggle",
@@ -767,19 +811,36 @@ local function GetStaticPopupOptions()
 				CUI:EnableStaticPopupAutoAccept()
 			end,
 		},
-		dialogs = {
+		dialogInput = {
 			type = "input",
-			name = "Dialog names",
-			desc = "Enter one StaticPopup dialog name per line, such as CONFIRM_RESET_INSTANCES.",
-			multiline = 8,
-			width = "full",
+			name = "Dialog name",
+			desc = "Enter one StaticPopup dialog name, such as CONFIRM_RESET_INSTANCES.",
+			width = 0.75,
 			order = 2,
-			get = function()
-				return CUI.db.profile.staticPopup.dialogs
+			get = function() return CUI.staticPopupDialogInput or "" end,
+			set = function(_, value) CUI.staticPopupDialogInput = value end,
+			addAction = function()
+				local value = (CUI.staticPopupDialogInput or ""):match("^%s*(.-)%s*$")
+				if value == "" then return end
+				local dialogs = CUI.db.profile.staticPopup.dialogs
+				if type(dialogs) ~= "table" then
+					local old = dialogs or ""
+					dialogs = {}
+					for line in old:gmatch("[^\r\n]+") do dialogs[#dialogs + 1] = line:match("^%s*(.-)%s*$") end
+					CUI.db.profile.staticPopup.dialogs = dialogs
+				end
+				for _, dialog in ipairs(dialogs) do if dialog:upper() == value:upper() then return end end
+				dialogs[#dialogs + 1] = value
+				CUI.staticPopupDialogInput = ""
+				CUI:RefreshOptionsWindow()
 			end,
-			set = function(_, value)
-				CUI.db.profile.staticPopup.dialogs = value
-			end,
+		},
+		dialogList = {
+			type = "description",
+			name = " ",
+			dialogControl = "ChanUIStaticPopupList",
+			width = "full",
+			order = 3,
 		},
 	}
 end
@@ -824,6 +885,7 @@ GetKillOnSightOptions = function()
 		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
 		local name = (CUI[nameKey] or ""):match("^%s*(.-)%s*$")
 		local reason = (CUI[reasonKey] or ""):match("^%s*(.-)%s*$")
+		if name == "" then return end
 		local entries = CUI.db.profile.killOnSight.entries
 		for _, entry in ipairs(entries) do
 			if (entry.type or "character") == kind and entry.name:lower() == name:lower() then
@@ -860,7 +922,6 @@ GetKillOnSightOptions = function()
 				},
 				add = {
 					type = "execute", name = "Add " .. label, order = 3,
-					disabled = function() return (CUI[nameKey] or ""):match("^%s*$") ~= nil end,
 					func = function() AddEntry(kind) end,
 				},
 			},
@@ -869,16 +930,29 @@ GetKillOnSightOptions = function()
 	local args = {
 		monitoring = {
 			type = "group",
-			name = "Nearby alerts",
+			name = "Kill on Sight",
 			section = true,
 			inline = true,
 			order = 0,
 			args = {
+				active = {
+					type = "toggle",
+					name = "Enable Kill on Sight",
+					desc = "Turn off to hide the enemy-player KOS menu actions and stop nearby-match alerts.",
+					order = 1,
+					get = function() return CUI.db.profile.killOnSight.active end,
+					set = function(_, value)
+						CUI.db.profile.killOnSight.active = value
+						CUI:UpdateKillOnSightMonitor()
+					end,
+				},
 				enabled = {
 					type = "toggle",
 					name = "Alert for nearby list matches",
-					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped.",
-					order = 1,
+					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped. Requires Kill on Sight to be enabled above.",
+					order = 2,
+					disabled = function() return not CUI.db.profile.killOnSight.active end,
+					disabledReason = "Kill on Sight",
 					get = function() return CUI.db.profile.killOnSight.enabled end,
 					set = function(_, value)
 						CUI.db.profile.killOnSight.enabled = value
@@ -1008,6 +1082,7 @@ end
 local defaultOptions = {
 	profile = {
 		killOnSight = {
+			active = false,
 			enabled = false,
 			entries = {},
 			alert = {
@@ -1022,7 +1097,7 @@ local defaultOptions = {
 		},
 		staticPopup = {
 			enabled = false,
-			dialogs = "REPLACE_TRADESKILL_ENCHANT\nCONFIRM_RESET_INSTANCES",
+			dialogs = { "REPLACE_TRADESKILL_ENCHANT", "CONFIRM_RESET_INSTANCES" },
 		},
 		gossip = {
 			selectForAllNPCs = false,

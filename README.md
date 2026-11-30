@@ -8,7 +8,7 @@ Open the standalone settings window with `/cui` or `/chanui`. Settings are organ
 
 Enable Friendlist and Guildlist separately under **Socials**. Their appearance, sorting, and positioning can be configured independently. You can also choose to copy and keep the appearance settings of one list in sync with the other. Position and anchor settings remain independent when appearance is linked.
 
-The Friendlist supports whispering with a left click, inviting with Ctrl+left click, and setting a note with a right click. The Guildlist supports whispering with a left click and inviting with Ctrl+left click. Both lists can be styled with fonts, textures, borders, colors, and positions; SharedMedia provides additional media choices.
+The Friendlist shows online Battle.net friends grouped by game, and the Guildlist shows online guild members. Click supported column headings to sort each list. The Friendlist supports whispering with a left click, inviting with Ctrl+left click, and setting a note with a right click. The Guildlist supports whispering with a left click and inviting with Ctrl+left click. Both lists can be styled with fonts, textures, borders, colors, and positions; SharedMedia provides additional media choices.
 
 <img src="images/friendlist_clean.png" width="500" alt="Friendlist with a clean backdrop" />
 <img src="images/guildlist_clean.png" width="500" alt="Guildlist with a clean backdrop" />
@@ -23,14 +23,16 @@ Automatically select the first gossip option for any NPC. **Only in instances** 
 
 ### Static Popups
 
-Automatically click **Accept** for the dialog names you list, one per line. The defaults include trade skill replacement and instance reset dialogs, but automatic acceptance is off until enabled.
+Automatically click **Accept** for selected dialog names. Enter each StaticPopup dialog name and add it to the list. The defaults include trade skill replacement and instance reset dialogs, but automatic acceptance is off until enabled.
 
 ## Kill on Sight
 
 Maintain character and guild entries with a reason. The list is saved with the current profile. When nearby alerts are enabled, Chan UI checks opposing player nameplates, your target, focus, and mouseover for matches. Unreadable names are skipped.
 
+When Kill on Sight is enabled, an opposing player's context menu can add their character or guild to the list. Nearby-match alerts have a separate setting, so you can use the context-menu actions without monitoring nearby players.
+
 Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
 
 ## Profiles
 
-Create and switch profiles, copy another profile into the current one, or reset and delete profiles. Social list settings, tweaks, and Kill on Sight entries are stored with the profile.
+Enter a name to create and switch to a profile. From each profile row, switch to it, copy it into the current profile, reset it to defaults, or delete it. Social list settings, tweaks, and Kill on Sight entries are stored with the profile.

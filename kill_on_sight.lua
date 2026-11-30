@@ -36,6 +36,9 @@ function CUI:AddKillOnSightEntry(name, entryType)
 end
 
 local function AddKillOnSightMenuItems(_, rootDescription, contextData)
+	if not CUI.db.profile.killOnSight.active then
+		return
+	end
 	local unit = contextData and (contextData.unit or contextData.unitToken) or "target"
 	if type(unit) ~= "string" or not IsOpposingUnit or not IsOpposingUnit(unit) then
 		return
@@ -144,11 +147,15 @@ end
 
 function CUI:SetKillOnSightPreview(enabled)
 	local settings = self.db.profile.killOnSight.alert
-	previewActive = enabled and settings.screen.enabled or false
+	previewActive = enabled and self.db.profile.killOnSight.active and settings.screen.enabled or false
+	-- A real alert may have started its five-second timer while the options
+	-- preview was visible. Own the timer here so it cannot resurrect a preview
+	-- after the options window has closed.
+	alertGeneration = alertGeneration + 1
+	if alertTimer then alertTimer:Cancel(); alertTimer = nil end
 	if not previewActive then
-		alertGeneration = alertGeneration + 1
-		if alertTimer then alertTimer:Cancel(); alertTimer = nil end
 		if alertFrame then alertFrame:Hide() end
+		activeAlertEntry, activeAlertLabel = nil, nil
 		return
 	end
 
@@ -158,7 +165,6 @@ function CUI:SetKillOnSightPreview(enabled)
 	self:UpdateKillOnSightAlertStyle()
 	self:UpdateKillOnSightAlertPosition()
 	alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true))
-	alertGeneration = alertGeneration + 1
 	alertFrame:Show()
 end
 
@@ -257,6 +263,11 @@ IsOpposingUnit = function(unit)
 end
 
 local function CheckNameplate(unit)
+	local settings = CUI.db.profile.killOnSight
+	if not settings.active or not settings.enabled then
+		alertedUnits[unit] = nil
+		return
+	end
 	if not IsOpposingUnit(unit) then
 		alertedUnits[unit] = nil
 		return
@@ -300,7 +311,8 @@ local function ScanVisibleNameplates()
 end
 
 function CUI:UpdateKillOnSightMonitor()
-	if not self.db.profile.killOnSight.enabled then
+	local settings = self.db.profile.killOnSight
+	if not settings.active or not settings.enabled then
 		if monitor then
 			monitor:UnregisterAllEvents()
 			monitor:SetScript("OnEvent", nil)
@@ -308,6 +320,9 @@ function CUI:UpdateKillOnSightMonitor()
 			monitor = nil
 		end
 		wipe(alertedUnits)
+		if not settings.active then
+			previewActive = false
+		end
 		alertGeneration = alertGeneration + 1
 		if alertTimer then alertTimer:Cancel(); alertTimer = nil end
 		if not previewActive then

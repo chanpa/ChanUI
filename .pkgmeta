@@ -18,6 +18,10 @@ externals:
     url: https://github.com/Torhal/LibQTip-2.0.git
 
 ignore:
+  - .github
+  - .release
+  - .vscode
+  - AGENTS.md
   - scripts
   - images
   - README.md

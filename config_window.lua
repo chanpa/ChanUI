@@ -1,11 +1,19 @@
 local CUI = CUI
 local AceGUI = LibStub("AceGUI-3.0")
 
-local ACCENT = { 0.28, 0.62, 1 }
-local PANEL = { 0.075, 0.09, 0.12, 0.98 }
-local SURFACE = { 0.10, 0.12, 0.16, 0.96 }
-local MUTED = { 0.58, 0.63, 0.71 }
-local TEXT = { 0.91, 0.93, 0.96 }
+local ACCENT = { 0.30, 0.68, 1 }
+local TAB_ACCENTS = {
+	socials = { 0.28, 0.82, 0.70 },
+	tweaks = { 0.98, 0.70, 0.34 },
+	killOnSight = { 1, 0.43, 0.39 },
+	profiles = { 0.69, 0.55, 1 },
+}
+local PANEL = { 0.075, 0.09, 0.13, 0.98 }
+local SURFACE = { 0.105, 0.13, 0.18, 0.98 }
+local MUTED = { 0.64, 0.70, 0.79 }
+local TEXT = { 0.94, 0.96, 1 }
+local SECTION_BOTTOM_PADDING = 10
+local SECTION_GAP = 14
 local OPTIONS_FONT = "Interface\\AddOns\\ChanUI\\media\\font\\Expressway.ttf"
 
 local function Font(parent, size, color, layer)
@@ -33,6 +41,55 @@ local function MakeButton(parent, label, width, height, onClick)
 	button:SetScript("OnLeave", function() button.bg:SetColorTexture(unpack(SURFACE)) end)
 	button:SetScript("OnClick", onClick)
 	return button
+end
+
+local LIST_ROW_COLORS = {
+	{ 0.14, 0.17, 0.23, 1 },
+	{ 0.09, 0.12, 0.18, 1 },
+}
+
+local function AddListRow(parent, width, index, options)
+	local height = options.height or 36
+	local row = CreateFrame("Frame", nil, parent)
+	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(options.y or 0))
+	row:SetSize(width, height)
+	local active = options.active == true
+	local colors = options.rowColors or LIST_ROW_COLORS
+	local background = active and options.activeBackground or colors[((index - 1) % #colors) + 1]
+	Fill(row, background)
+	if active and options.accent then
+		local marker = row:CreateTexture(nil, "OVERLAY")
+		marker:SetPoint("TOPLEFT")
+		marker:SetPoint("BOTTOMLEFT")
+		marker:SetWidth(options.accentWidth or 4)
+		marker:SetColorTexture(options.accent[1], options.accent[2], options.accent[3], 1)
+	end
+	local label = Font(row, options.fontSize or 12, active and (options.activeTextColor or TEXT) or (options.textColor or TEXT))
+	if active and options.activeFontSize then label:SetFont(OPTIONS_FONT, options.activeFontSize, options.activeFontFlags or "OUTLINE") end
+	label:SetPoint("LEFT", row, "LEFT", active and options.accent and 12 or 10, 0)
+	label:SetJustifyH("LEFT")
+	label:SetWordWrap(false)
+	label:SetText(options.text or "")
+	local actions = options.actions or {}
+	local totalActionWidth = 0
+	for index, action in ipairs(actions) do
+		totalActionWidth = totalActionWidth + (action.width or 84)
+		if index > 1 then totalActionWidth = totalActionWidth + (action.gap or 8) end
+	end
+	label:SetPoint("RIGHT", row, "RIGHT", -(totalActionWidth > 0 and totalActionWidth + 18 or 8), 0)
+	local rightOffset = 6
+	for _, action in ipairs(actions) do
+		local button = MakeButton(row, action.label, action.width or 84, action.height or 26, action.onClick)
+		button:SetPoint("RIGHT", row, "RIGHT", -rightOffset, 0)
+		rightOffset = rightOffset + (action.width or 84) + (action.gap or 8)
+		if action.baseColor then
+			button.bg:SetColorTexture(unpack(action.baseColor))
+			button:SetScript("OnEnter", function() button.bg:SetColorTexture(unpack(action.hoverColor or action.baseColor)) end)
+			button:SetScript("OnLeave", function() button.bg:SetColorTexture(unpack(action.baseColor)) end)
+		end
+		if action.disabled then button:SetEnabled(false) end
+	end
+	return row
 end
 
 local function SetCurrentProfile(db, name)
@@ -106,6 +163,15 @@ local function MakeInfo(key, option)
 	}
 end
 
+local function HideOptionsDropdown()
+	local window = CUI.optionsWindow
+	if window and window.openDropdown then
+		local menu = window.openDropdown
+		window.openDropdown = nil
+		menu:Hide()
+	end
+end
+
 function CUI:CreateOptionsWindow()
 	if self.optionsWindow then
 		self.optionsWindow:Show()
@@ -151,7 +217,12 @@ function CUI:CreateOptionsWindow()
 	header:SetPoint("TOPLEFT", 1, -1)
 	header:SetPoint("TOPRIGHT", -1, -1)
 	header:SetHeight(62)
-	Fill(header, { 0.065, 0.08, 0.11, 1 })
+	Fill(header, { 0.075, 0.105, 0.16, 1 })
+	local headerAccent = header:CreateTexture(nil, "OVERLAY")
+	headerAccent:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
+	headerAccent:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 0)
+	headerAccent:SetHeight(2)
+	headerAccent:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.9)
 	local title = Font(header, 19, TEXT)
 	title:SetPoint("LEFT", 24, 0)
 	title:SetText("ChanUI")
@@ -201,7 +272,9 @@ function CUI:CreateOptionsWindow()
 			self:SelectOptionsTab(tab.key)
 		end)
 		button.activeMark = button:CreateTexture(nil, "OVERLAY")
-		button.activeMark:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+		local tabAccent = TAB_ACCENTS[tab.key] or ACCENT
+		button.tabAccent = tabAccent
+		button.activeMark:SetColorTexture(tabAccent[1], tabAccent[2], tabAccent[3], 1)
 		button.activeMark:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
 		button.activeMark:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
 		button.activeMark:SetHeight(3)
@@ -209,13 +282,28 @@ function CUI:CreateOptionsWindow()
 		button:SetPoint("LEFT", nav, "LEFT", 16 + ((index - 1) * 180), 0)
 		button.tabKey = tab.key
 		button.tabDesc = tab.desc
+		button:SetScript("OnEnter", function(owner)
+			local accent = owner.tabAccent
+			if window.activeTab == owner.tabKey then
+				owner.bg:SetColorTexture(accent[1] * 0.20, accent[2] * 0.20, accent[3] * 0.20, 1)
+			else
+				owner.bg:SetColorTexture(0.16, 0.23, 0.33, 1)
+			end
+		end)
+		button:SetScript("OnLeave", function(owner)
+			local active = window.activeTab == owner.tabKey
+			local accent = owner.tabAccent
+			owner.bg:SetColorTexture(active and accent[1] * 0.20 or 0.10, active and accent[2] * 0.20 or 0.12, active and accent[3] * 0.20 or 0.16, 1)
+			owner.text:SetTextColor(active and math.min(accent[1] + 0.24, 1) or TEXT[1], active and math.min(accent[2] + 0.19, 1) or TEXT[2], active and math.min(accent[3] + 0.12, 1) or TEXT[3])
+		end)
 		window.navButtons[tab.key] = button
 	end
 
 	window:SetScript("OnShow", function() self:RefreshOptionsWindow() end)
-	window:SetScript("OnHide", function()
-		if self.SetKillOnSightPreview then self:SetKillOnSightPreview(false) end
-	end)
+		window:SetScript("OnHide", function()
+			HideOptionsDropdown()
+			if self.SetKillOnSightPreview then self:SetKillOnSightPreview(false) end
+		end)
 	self:SelectOptionsTab("socials")
 	window:Show()
 	scroll:SetScript("OnSizeChanged", function() self:RefreshOptionsWindow() end)
@@ -263,7 +351,8 @@ local function CreateSectionPanel(parent, width, top, padding, accent)
 	panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -top)
 	panel:SetWidth(width)
 	panel:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
-	panel:SetBackdropColor(unpack(PANEL))
+	local surfaceAccent = accent or { 0, 0, 0 }
+	panel:SetBackdropColor(PANEL[1] + surfaceAccent[1] * 0.025, PANEL[2] + surfaceAccent[2] * 0.025, PANEL[3] + surfaceAccent[3] * 0.025, PANEL[4])
 	local border = accent or { 0.18, 0.23, 0.31 }
 	panel:SetBackdropBorderColor(border[1] * (accent and 0.45 or 1), border[2] * (accent and 0.45 or 1), border[3] * (accent and 0.45 or 1), 1)
 	panel.uiAccent = accent
@@ -328,7 +417,11 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 	end
 	local function Set(value, ...)
 		if type(option.set) == "function" then option.set(info, value, ...) end
-		CUI:RefreshOptionsWindow()
+		-- Committing an edit box on focus loss happens before the clicked control
+		-- receives its click. Rebuilding the window here destroys that click target.
+		-- Text inputs do not change option structure or layout, so refresh other
+		-- controls immediately and let input actions refresh when they need it.
+		if option.type ~= "input" then CUI:RefreshOptionsWindow() end
 	end
 	local controlTop = option.hideName and 10 or (option.desc and 52 or 31)
 	if option.type == "toggle" then
@@ -373,8 +466,9 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		end)
 		if isDisabled then
 			toggle:Disable()
-			toggle:SetBackdropColor(checked and 0.09 or 0.035, checked and 0.1 or 0.045, checked and 0.12 or 0.06, 1)
-			toggle:SetBackdropBorderColor(0.28, 0.3, 0.34, 1)
+			toggle:SetBackdropColor(checked and accent[1] * 0.10 or 0.035, checked and accent[2] * 0.10 or 0.045, checked and accent[3] * 0.10 or 0.06, 1)
+			toggle:SetBackdropBorderColor(accent[1] * 0.52, accent[2] * 0.52, accent[3] * 0.52, 0.72)
+			if checked then toggle.mark:SetVertexColor(accent[1] * 0.62 + 0.18, accent[2] * 0.62 + 0.18, accent[3] * 0.62 + 0.18) end
 			if label then label:SetTextColor(unpack(MUTED)) end
 			state:SetTextColor(unpack(MUTED))
 		end
@@ -408,7 +502,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			end)
 		else
 			edit:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -controlTop)
-			edit:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
+			edit:SetPoint("TOPRIGHT", row, "TOPRIGHT", option.addAction and -104 or -12, -controlTop)
 			edit:SetHeight(26)
 			edit:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
 			edit:SetBackdropColor(0.035, 0.045, 0.06, 1)
@@ -467,7 +561,15 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		else
 			edit:SetScript("OnEnterPressed", function(box) Set(box:GetText()); box:ClearFocus() end)
 		end
+		if option.addAction then
+			local add = MakeButton(row, "Add", 82, 26, option.addAction)
+			add:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
+			add:SetEnabled(not isDisabled)
+		end
 		edit:SetText(Get() or "")
+		edit:SetScript("OnTextChanged", function(box, userInput)
+			if userInput and type(option.set) == "function" then option.set(info, box:GetText()) end
+		end)
 		edit:SetScript("OnEditFocusLost", function(box)
 			if box:GetText() ~= tostring(Get() or "") then Set(box:GetText()) end
 		end)
@@ -490,6 +592,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		button:SetEnabled(not isDisabled)
 		if isDisabled then button.text:SetTextColor(unpack(MUTED)) end
 		local values = option.values or {}
+		local optionsWindow = CUI.optionsWindow
 		local current = Get()
 		button.text:ClearAllPoints()
 		button.text:SetPoint("LEFT", button, "LEFT", 12, 0)
@@ -507,8 +610,23 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		arrow:SetText("v")
 		button:SetScript("OnClick", function()
 			if row.menu then row.menu:Hide(); row.menu = nil; return end
+			HideOptionsDropdown()
 			local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
 			row.menu = menu
+			optionsWindow.openDropdown = menu
+			menu:EnableMouse(true)
+			menu:SetScript("OnHide", function(frame)
+				if row.menu == frame then row.menu = nil end
+				if optionsWindow.openDropdown == frame then optionsWindow.openDropdown = nil end
+			end)
+			menu:SetScript("OnUpdate", function(frame)
+				local mouseDown = IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton") or IsMouseButtonDown("MiddleButton")
+				if not mouseDown then
+					frame.outsideClickArmed = true
+				elseif frame.outsideClickArmed and not frame:IsMouseOver() then
+					frame:Hide()
+				end
+			end)
 			menu:SetFrameStrata("TOOLTIP")
 			local menuWidth = math.min(math.max(width - 24, 480), UIParent:GetWidth() - 40)
 			menu:SetWidth(menuWidth)
@@ -528,7 +646,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			choiceContent:SetSize(choiceWidth, math.max(#choices * 34, 1))
 			choiceScroll:SetScrollChild(choiceContent)
 			for index, choice in ipairs(choices) do
-				local item = MakeButton(choiceContent, tostring(choice.text ~= "" and choice.text or "None"), choiceWidth - 4, 30, function()
+				local choiceText = choice.text ~= "" and choice.text or "None"
+				local item = MakeButton(choiceContent, tostring(choiceText), choiceWidth - 4, 30, function()
 					if type(option.set) == "function" then option.set(info, choice.value) end
 					menu:Hide()
 					CUI:RefreshOptionsWindow()
@@ -617,7 +736,12 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		swatch:SetPoint("TOPLEFT", 12, -controlTop)
 		swatch:SetEnabled(not isDisabled)
 		local r, g, b = Get()
-		swatch.bg:SetColorTexture(r or 1, g or 1, b or 1, 1)
+		local swatchColor = { r or 1, g or 1, b or 1, 1 }
+		swatch.bg:SetColorTexture(unpack(swatchColor))
+		-- MakeButton's standard hover treatment replaces its background. For a
+		-- color control that background is the actual color sample, so preserve it.
+		swatch:SetScript("OnEnter", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
+		swatch:SetScript("OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" then
 		label:SetText(option.name or "")
 		row:SetHeight(40)
@@ -627,13 +751,15 @@ end
 
 function CUI:SelectOptionsTab(key)
 	if not self.optionsWindow then return end
+	HideOptionsDropdown()
 	local window = self.optionsWindow
 	window.scroll:SetVerticalScroll(0)
 	window.activeTab = key
 	for tabKey, button in pairs(window.navButtons) do
 		local active = tabKey == key
-		button.bg:SetColorTexture(active and 0.12 or 0.10, active and 0.18 or 0.12, active and 0.27 or 0.16, 1)
-		button.text:SetTextColor(active and 0.72 or TEXT[1], active and 0.86 or TEXT[2], active and 1 or TEXT[3])
+		local accent = button.tabAccent or ACCENT
+		button.bg:SetColorTexture(active and accent[1] * 0.20 or 0.10, active and accent[2] * 0.20 or 0.12, active and accent[3] * 0.20 or 0.16, 1)
+		button.text:SetTextColor(active and math.min(accent[1] + 0.24, 1) or TEXT[1], active and math.min(accent[2] + 0.19, 1) or TEXT[2], active and math.min(accent[3] + 0.12, 1) or TEXT[3])
 		button.activeMark:SetShown(active)
 	end
 	local option = self.configOptions.args[key]
@@ -645,6 +771,7 @@ end
 function CUI:RefreshOptionsWindow()
 	local window = self.optionsWindow
 	if not window or not self.configOptions then return end
+	HideOptionsDropdown()
 	local scrollOffset = window.scroll:GetVerticalScroll()
 	local old = window.content
 	if old then
@@ -653,6 +780,7 @@ function CUI:RefreshOptionsWindow()
 	end
 	local content = CreateFrame("Frame", nil, window.scroll)
 	window.content = content
+	content.uiAccent = TAB_ACCENTS[window.activeTab] or ACCENT
 	local width = math.max(window.scroll:GetWidth() - 4, 720)
 	content:SetWidth(width)
 	content:SetPoint("TOPLEFT")
@@ -663,9 +791,8 @@ function CUI:RefreshOptionsWindow()
 	end
 	local RenderGroup
 	local function RenderSection(group, depth, inheritedDisabled, context)
-		-- Legends overlap the panel's top border, so keep the first panel below
-		-- the scroll viewport edge where the overlap would otherwise be clipped.
-		local sectionTop = math.max(context.y, 10)
+		local sectionTop = context.y
+		if context.parent == content and context.y == 0 then sectionTop = 10 end
 		local card, body = CreateSectionPanel(context.parent, context.width, sectionTop, 0)
 		local innerTop = 18
 		body:ClearAllPoints()
@@ -674,9 +801,9 @@ function CUI:RefreshOptionsWindow()
 		local inner = NewContext(body, context.width - 24, 0)
 		RenderGroup(group, depth, inheritedDisabled, inner, true)
 		body:SetHeight(math.max(inner.y, 1))
-		-- RenderGroup leaves a 6 px gap after each row; omit the last row's gap
-		-- so the section ends at the multiline editor's 12 px bottom inset.
-		card:SetHeight(math.max(inner.y + innerTop - 6, innerTop))
+		-- Keep section sizing and spacing consistent across generic and custom layouts.
+		local cardHeight = math.max(inner.y + innerTop + SECTION_BOTTOM_PADDING, innerTop)
+		card:SetHeight(cardHeight)
 		local legend = CreateFrame("Frame", nil, card, "BackdropTemplate")
 		legend:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8" })
 		legend:SetBackdropColor(unpack(PANEL))
@@ -686,7 +813,7 @@ function CUI:RefreshOptionsWindow()
 		title:SetText((group.name or "") .. (inheritedDisabled and " · Disabled" or ""))
 		legend:SetSize(title:GetStringWidth() + 14, 20)
 		legend:SetPoint("TOPLEFT", card, "TOPLEFT", 10, 9)
-		context.y = sectionTop + inner.y + innerTop + 12
+		context.y = sectionTop + cardHeight + SECTION_GAP
 	end
 	RenderGroup = function(group, depth, inheritedDisabled, context, omitHeading)
 		local startY = context.y
@@ -709,6 +836,40 @@ function CUI:RefreshOptionsWindow()
 					if childDisabled and not groupDisabled then
 						AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
 					end
+				elseif item.type == "description" and item.dialogControl == "ChanUIStaticPopupList" then
+					local dialogs = CUI.db.profile.staticPopup.dialogs or {}
+					if type(dialogs) == "string" then
+						local migrated = {}
+						for line in dialogs:gmatch("[^\r\n]+") do migrated[#migrated + 1] = line:match("^%s*(.-)%s*$") end
+						dialogs = migrated
+						CUI.db.profile.staticPopup.dialogs = migrated
+					end
+					local title = Font(context.parent, 11, MUTED)
+					title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
+					title:SetText("DIALOGS")
+					context.y = context.y + 24
+					for index, value in ipairs(dialogs) do
+						local dialogIndex = index
+						local dialogName = value
+						local listWidth = math.min(context.width * 0.68, 760)
+						AddListRow(context.parent, listWidth, index, {
+							y = context.y,
+							height = 32,
+							text = dialogName,
+							actions = { {
+								label = "Remove",
+								width = 84,
+								baseColor = { 0.30, 0.09, 0.12, 1 },
+								hoverColor = { 0.48, 0.12, 0.16, 1 },
+								onClick = function()
+									table.remove(CUI.db.profile.staticPopup.dialogs, dialogIndex)
+									CUI:RefreshOptionsWindow()
+								end,
+							} },
+						})
+						context.y = context.y + 36
+					end
+					if #dialogs == 0 then context.y = context.y + 8 end
 				elseif item.type == "description" and item.dialogControl == "ChanUIKillOnSightTable" then
 					local widget = self.killOnSightTableWidget or AceGUI:Create("ChanUIKillOnSightTable")
 					if widget and widget.frame then
@@ -740,88 +901,126 @@ function CUI:RefreshOptionsWindow()
 	if window.activeTab == "profiles" then
 		local db = self.db
 		local current = db:GetCurrentProfile()
-		local toolbar = CreateFrame("Frame", nil, content)
-		toolbar:SetPoint("TOPLEFT", 0, 0)
-		toolbar:SetSize(width, 64)
-		Fill(toolbar, SURFACE)
-		local active = Font(toolbar, 13, TEXT)
-		active:SetPoint("LEFT", toolbar, "LEFT", 14, 0)
-		active:SetJustifyH("LEFT")
-		active:SetText("Active profile: |cff66dd88" .. current .. "|r")
-		local function StyleProfileAction(button, base, hover)
-			button.bg:SetColorTexture(unpack(base))
-			button.text:SetTextColor(0.94, 0.96, 1)
-			button:SetScript("OnEnter", function() button.bg:SetColorTexture(unpack(hover)) end)
-			button:SetScript("OnLeave", function() button.bg:SetColorTexture(unpack(base)) end)
-		end
-		local reset = MakeButton(toolbar, "Reset current", 140, 32, function()
-			StaticPopup_Show("CONFIRM_RESET_SETTINGS")
+		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
+		controlsBody:ClearAllPoints()
+		controlsBody:SetPoint("TOPLEFT", controlsPanel, "TOPLEFT", 12, -18)
+		controlsBody:SetWidth(controlsPanel:GetWidth() - 24)
+		AddPanelLegend(controlsPanel, "Controls", content.uiAccent)
+		local toolbar = CreateFrame("Frame", nil, controlsBody)
+		toolbar:SetPoint("TOPLEFT")
+		toolbar:SetSize(controlsPanel:GetWidth() - 24, 44)
+		local nameInput = CreateFrame("EditBox", nil, toolbar, "BackdropTemplate")
+		nameInput:SetSize(260, 30)
+		nameInput:SetPoint("LEFT", toolbar, "LEFT", 12, 0)
+		nameInput:SetAutoFocus(false)
+		nameInput:SetFont(OPTIONS_FONT, 12, "")
+		nameInput:SetTextColor(unpack(TEXT))
+		nameInput:SetTextInsets(8, 8, 5, 5)
+		nameInput:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
+		nameInput:SetBackdropColor(0.035, 0.045, 0.06, 1)
+		nameInput:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
+		nameInput:SetText(CUI.profileNameInput or "")
+		nameInput:SetScript("OnTextChanged", function(box, userInput)
+			if userInput then CUI.profileNameInput = box:GetText() end
+			if nameInput.placeholder then nameInput.placeholder:SetShown((box:GetText() or ""):match("^%s*$") ~= nil) end
 		end)
-		reset:SetPoint("RIGHT", toolbar, "RIGHT", -12, 0)
-		StyleProfileAction(reset, { 0.16, 0.19, 0.25, 1 }, { 0.23, 0.29, 0.38, 1 })
+		nameInput:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
+		nameInput.placeholder = Font(nameInput, 11, MUTED)
+		nameInput.placeholder:SetPoint("LEFT", nameInput, "LEFT", 8, 0)
+		nameInput.placeholder:SetText("New profile name")
+		nameInput.placeholder:SetShown((nameInput:GetText() or ""):match("^%s*$") ~= nil)
 		local create = MakeButton(toolbar, "New profile", 126, 32, function()
-			StaticPopup_Show("CHANUI_NEW_PROFILE")
+			local name = (CUI.profileNameInput or ""):match("^%s*(.-)%s*$")
+			if name == "" then return end
+			for _, existing in ipairs(db:GetProfiles({})) do
+				if existing == name then return end
+			end
+			CUI.profileNameInput = ""
+			SetCurrentProfile(db, name)
 		end)
-		create:SetPoint("RIGHT", reset, "LEFT", -8, 0)
-		StyleProfileAction(create, { 0.10, 0.21, 0.35, 1 }, { 0.16, 0.32, 0.5, 1 })
-		active:SetPoint("RIGHT", create, "LEFT", -12, 0)
+		create:SetPoint("LEFT", nameInput, "RIGHT", 8, 0)
+		local controlsPanelHeight = 18 + toolbar:GetHeight() + SECTION_BOTTOM_PADDING
+		controlsPanel:SetHeight(controlsPanelHeight)
+		controlsBody:SetHeight(toolbar:GetHeight())
 		local profiles = db:GetProfiles({})
 		table.sort(profiles)
-		local yProfile = 74
-		for _, name in ipairs(profiles) do
-			local row = CreateFrame("Frame", nil, content)
-			row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -yProfile)
-			row:SetSize(width, 44)
-			Fill(row, name == current and { 0.08, 0.12, 0.18, 1 } or { 0.055, 0.067, 0.09, 1 })
-			local nameLabel = Font(row, 13, name == current and ACCENT or TEXT)
-			nameLabel:SetPoint("LEFT", row, "LEFT", 14, 0)
-			nameLabel:SetText(name)
-			local delete = MakeButton(row, "Delete", 92, 30, function()
-				local popup = StaticPopup_Show("CHANUI_DELETE_PROFILE", name)
-				if popup then popup.profileName = name end
-			end)
-			delete:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-			StyleProfileAction(delete, { 0.30, 0.10, 0.12, 1 }, { 0.48, 0.14, 0.16, 1 })
-			local copy = MakeButton(row, "Copy into current", 154, 30, function()
-				db:CopyProfile(name)
-			end)
-			copy:SetPoint("RIGHT", delete, "LEFT", -8, 0)
-			StyleProfileAction(copy, { 0.16, 0.19, 0.25, 1 }, { 0.23, 0.29, 0.38, 1 })
-			local select = MakeButton(row, name == current and "Current" or "Make current", 130, 30, function()
-				SetCurrentProfile(db, name)
-			end)
-			select:SetPoint("RIGHT", copy, "LEFT", -8, 0)
-			StyleProfileAction(select,
-				name == current and { 0.09, 0.25, 0.18, 1 } or { 0.10, 0.21, 0.35, 1 },
-				name == current and { 0.09, 0.25, 0.18, 1 } or { 0.16, 0.32, 0.5, 1 })
-			if name == current then
-				select:SetEnabled(false)
-				copy:SetEnabled(false)
-				delete:SetEnabled(false)
-			end
+		local profilesTop = 10 + controlsPanelHeight + SECTION_GAP
+		local profilesPanel, profilesBody = CreateSectionPanel(content, width, profilesTop, 0)
+		profilesBody:ClearAllPoints()
+		profilesBody:SetPoint("TOPLEFT", profilesPanel, "TOPLEFT", 12, -18)
+		profilesBody:SetWidth(width - 24)
+		AddPanelLegend(profilesPanel, "Profiles", content.uiAccent)
+		local yProfile = 0
+		local activeBackground = {
+			0.10 + content.uiAccent[1] * 0.22,
+			0.10 + content.uiAccent[2] * 0.22,
+			0.12 + content.uiAccent[3] * 0.22,
+			1,
+		}
+		for index, name in ipairs(profiles) do
+			local profileName = name
+			local isCurrent = profileName == current
+			AddListRow(profilesBody, math.min((width - 24) * 0.90, 1000), index, {
+				y = yProfile,
+				height = 44,
+				fontSize = 13,
+				activeFontSize = 15,
+				text = profileName,
+				active = isCurrent,
+				activeBackground = activeBackground,
+				activeTextColor = content.uiAccent,
+				accent = content.uiAccent,
+				actions = {
+					{
+						label = "Delete", width = 92,
+						baseColor = { 0.30, 0.10, 0.12, 1 }, hoverColor = { 0.48, 0.14, 0.16, 1 },
+						disabled = isCurrent,
+						onClick = function()
+							local popup = StaticPopup_Show("CHANUI_DELETE_PROFILE", profileName)
+							if popup then popup.profileName = profileName end
+						end,
+					},
+					{
+						label = "Reset", width = 82,
+						baseColor = { 0.22, 0.16, 0.12, 1 }, hoverColor = { 0.34, 0.23, 0.14, 1 },
+						onClick = function()
+							local popup = StaticPopup_Show("CHANUI_RESET_PROFILE", profileName)
+							if popup then popup.profileName = profileName end
+						end,
+					},
+					{
+						label = "Copy into current", width = 154,
+						baseColor = { 0.16, 0.19, 0.25, 1 }, hoverColor = { 0.23, 0.29, 0.38, 1 },
+						disabled = isCurrent,
+						onClick = function() db:CopyProfile(profileName) end,
+					},
+					{
+						label = isCurrent and "Current" or "Make current", width = 130,
+						baseColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.10, 0.21, 0.35, 1 },
+						hoverColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.16, 0.32, 0.5, 1 },
+						disabled = isCurrent,
+						onClick = function() SetCurrentProfile(db, profileName) end,
+					},
+				},
+			})
 			yProfile = yProfile + 50
 		end
-		content:SetHeight(yProfile + 4)
+		profilesBody:SetHeight(math.max(yProfile - 6, 44))
+		local profilesPanelHeight = 18 + profilesBody:GetHeight() + SECTION_BOTTOM_PADDING
+		profilesPanel:SetHeight(profilesPanelHeight)
+		content:SetHeight(profilesTop + profilesPanelHeight + 10)
 		if not self.profileDialogsCreated then
-			StaticPopupDialogs.CHANUI_NEW_PROFILE = {
-				text = "Enter a name for the new ChanUI profile.", button1 = ACCEPT, button2 = CANCEL,
-				hasEditBox = true, maxLetters = 48, whileDead = true, hideOnEscape = true,
-				OnAccept = function(popup)
-					local name = popup.EditBox:GetText():trim()
-					if name ~= "" then SetCurrentProfile(db, name) end
-				end,
-				EditBoxOnEnterPressed = function(editBox)
-					local popup = editBox:GetParent()
-					local name = editBox:GetText():trim()
-					if name ~= "" then SetCurrentProfile(db, name) end
-					popup:Hide()
-				end,
-				timeout = 0,
-			}
-			StaticPopupDialogs.CONFIRM_RESET_SETTINGS = {
-				text = "Reset the current ChanUI profile to its defaults?", button1 = ACCEPT, button2 = CANCEL,
+			StaticPopupDialogs.CHANUI_RESET_PROFILE = {
+				text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function() db:ResetProfile() end,
+				OnAccept = function(popup)
+					local profileName = popup.profileName
+					if not profileName then return end
+					local current = db:GetCurrentProfile()
+					if profileName ~= current then db:SetProfile(profileName) end
+					db:ResetProfile()
+					if profileName ~= current then SetCurrentProfile(db, current) end
+				end,
 			}
 			StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
 				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
@@ -838,9 +1037,9 @@ function CUI:RefreshOptionsWindow()
 		local columnWidth = (width - columnGap) / 2
 		local appearanceContext = NewContext(content, width, 0)
 		RenderGroup({ args = { appearanceSource = page.args.appearanceSource } }, 0, false, appearanceContext)
-		local columnsTop = appearanceContext.y + 10
+		local columnsTop = appearanceContext.y
 		local columns = {
-			{ toggle = "enableFriendlist", group = "friendlist", x = 0, accent = ACCENT },
+		{ toggle = "enableFriendlist", group = "friendlist", x = 0, accent = TAB_ACCENTS.socials },
 			{ toggle = "enableGuildlist", group = "guildlist", x = columnWidth + columnGap, accent = { 0.28, 0.72, 0.43 } },
 		}
 		local tallest = 0
@@ -864,7 +1063,7 @@ function CUI:RefreshOptionsWindow()
 		local alertsContext = NewContext(content, width, 0)
 		RenderGroup({ args = { monitoring = page.args.monitoring } }, 1, false, alertsContext)
 
-		local formTop = alertsContext.y + 2
+		local formTop = alertsContext.y
 		local gap = 16
 		local columnWidth = (width - gap) / 2
 		local forms = {
