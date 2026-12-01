@@ -2,12 +2,14 @@ local CUI = CUI
 
 local monitor
 local alertedUnits = {}
+local alertedIdentityCounts = {}
 local alertFrame
 local alertText
 local alertGeneration = 0
 local alertTimer
 local activeAlertEntry
 local activeAlertLabel
+local activeAlertCharacterName
 local previewActive = false
 local IsReadable, GetUnitName, GetUnitGuild, IsOpposingUnit
 
@@ -83,19 +85,28 @@ end
 
 local function RegisterKillOnSightMenu()
 	if Menu and Menu.ModifyMenu then
-		for _, menuTag in ipairs({ "MENU_UNIT_TARGET", "MENU_UNIT_ENEMY_PLAYER" }) do
+		for _, menuTag in ipairs({ "MENU_UNIT_TARGET", "MENU_UNIT_ENEMY_PLAYER", "MENU_UNIT_PLAYER" }) do
 			Menu.ModifyMenu(menuTag, AddKillOnSightMenuItems)
 		end
 	end
 end
 
-local function BuildKillOnSightMessage(entry, label, reasonOnNewLine)
+local function BuildKillOnSightMessage(entry, label, reasonOnNewLine, characterName)
 	local settings = CUI.db.profile.killOnSight.alert
 	local labelHex = CUI:RGBPercToHex(unpack(settings.labelColor))
 	local nameHex = CUI:RGBPercToHex(unpack(settings.nameColor))
-	local message = string.format("|cff%s%s Kill on Sight:|r |cff%s%s|r", labelHex, label, nameHex, entry.name)
+	local message
+	if entry.type == "guild" and IsReadable(characterName) and characterName ~= "" then
+		local separator = reasonOnNewLine and "\n" or " "
+		message = string.format(
+			"|cff%sKill on Sight:|r |cff%s%s|r%s|cff%sIn guild:|r |cff%s%s|r",
+			labelHex, nameHex, characterName, separator, labelHex, nameHex, entry.name
+		)
+	else
+		message = string.format("|cff%s%s Kill on Sight:|r |cff%s%s|r", labelHex, label, nameHex, entry.name)
+	end
 	if entry.reason and entry.reason ~= "" then
-		if reasonOnNewLine then
+		if reasonOnNewLine and entry.type ~= "guild" then
 			message = message .. "\n|cff" .. labelHex .. entry.reason .. "|r"
 		else
 			message = message .. " |cff" .. labelHex .. "(" .. entry.reason .. ")|r"
@@ -132,7 +143,7 @@ end
 
 function CUI:UpdateKillOnSightAlertColors()
 	if alertText and activeAlertEntry and activeAlertLabel and alertFrame:IsShown() then
-		alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true))
+		alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true, activeAlertCharacterName))
 	end
 end
 
@@ -155,20 +166,21 @@ function CUI:SetKillOnSightPreview(enabled)
 	if alertTimer then alertTimer:Cancel(); alertTimer = nil end
 	if not previewActive then
 		if alertFrame then alertFrame:Hide() end
-		activeAlertEntry, activeAlertLabel = nil, nil
+		activeAlertEntry, activeAlertLabel, activeAlertCharacterName = nil, nil, nil
 		return
 	end
 
 	EnsureAlertFrame()
 	activeAlertEntry = { name = "Example Character", reason = "Example reason" }
 	activeAlertLabel = "Character"
+	activeAlertCharacterName = nil
 	self:UpdateKillOnSightAlertStyle()
 	self:UpdateKillOnSightAlertPosition()
 	alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true))
 	alertFrame:Show()
 end
 
-local function ShowKillOnSightAlert(entry, label)
+local function ShowKillOnSightAlert(entry, label, characterName)
 	local settings = CUI.db.profile.killOnSight.alert
 	if not settings.screen.enabled then
 		return
@@ -176,8 +188,8 @@ local function ShowKillOnSightAlert(entry, label)
 	EnsureAlertFrame()
 	CUI:UpdateKillOnSightAlertStyle()
 	CUI:UpdateKillOnSightAlertPosition()
-	activeAlertEntry, activeAlertLabel = entry, label
-	alertText:SetText(BuildKillOnSightMessage(entry, label, true))
+	activeAlertEntry, activeAlertLabel, activeAlertCharacterName = entry, label, characterName
+	alertText:SetText(BuildKillOnSightMessage(entry, label, true, characterName))
 	alertGeneration = alertGeneration + 1
 	local generation = alertGeneration
 	alertFrame:Show()
@@ -262,19 +274,35 @@ IsOpposingUnit = function(unit)
 	return PredicateIsTrue(UnitIsEnemy) or PredicateIsTrue(UnitCanAttack)
 end
 
+local function ClearUnitAlert(unit)
+	local identity = alertedUnits[unit]
+	if not identity then return end
+	alertedUnits[unit] = nil
+	local count = (alertedIdentityCounts[identity] or 1) - 1
+	if count <= 0 then
+		alertedIdentityCounts[identity] = nil
+	else
+		alertedIdentityCounts[identity] = count
+	end
+end
+
 local function CheckNameplate(unit)
 	local settings = CUI.db.profile.killOnSight
 	if not settings.active or not settings.enabled then
-		alertedUnits[unit] = nil
+		ClearUnitAlert(unit)
 		return
 	end
 	if not IsOpposingUnit(unit) then
-		alertedUnits[unit] = nil
+		ClearUnitAlert(unit)
 		return
 	end
 
 	local name, surname = GetUnitName(unit)
 	local guild = GetUnitGuild(unit)
+	local characterName = name
+	if IsReadable(name) and IsReadable(surname) and Trim(surname) ~= "" then
+		characterName = name .. " " .. surname
+	end
 	local entry = FindMatch(name, "character")
 	if not entry and IsReadable(name) and IsReadable(surname) and surname ~= "" then
 		entry = FindMatch(name .. " " .. surname, "character")
@@ -283,18 +311,36 @@ local function CheckNameplate(unit)
 		entry = FindMatch(guild, "guild")
 	end
 	if entry then
-		if not alertedUnits[unit] then
-			alertedUnits[unit] = true
-			local label = entry.type == "guild" and "Guild" or "Character"
-			local message = BuildKillOnSightMessage(entry, label, false)
-			if CUI.db.profile.killOnSight.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-				DEFAULT_CHAT_FRAME:AddMessage(message)
+		local identity
+		if type(UnitGUID) == "function" then
+			local ok, guid = pcall(UnitGUID, unit)
+			if ok and IsReadable(guid) then identity = "guid:" .. guid end
+		end
+		if not identity and IsReadable(name) then
+			local realm = IsReadable(surname) and surname or ""
+			identity = "name:" .. name:lower() .. "-" .. realm:lower()
+		end
+		if not identity then
+			ClearUnitAlert(unit)
+			return
+		end
+
+		if alertedUnits[unit] ~= identity then
+			ClearUnitAlert(unit)
+			alertedUnits[unit] = identity
+			alertedIdentityCounts[identity] = (alertedIdentityCounts[identity] or 0) + 1
+			if alertedIdentityCounts[identity] == 1 then
+				local label = entry.type == "guild" and "Guild" or "Character"
+				local message = BuildKillOnSightMessage(entry, label, false, characterName)
+				if CUI.db.profile.killOnSight.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+					DEFAULT_CHAT_FRAME:AddMessage(message)
+				end
+				ShowKillOnSightAlert(entry, label, characterName)
+				PlayKillOnSightSound()
 			end
-			ShowKillOnSightAlert(entry, label)
-			PlayKillOnSightSound()
 		end
 	else
-		alertedUnits[unit] = nil
+		ClearUnitAlert(unit)
 	end
 end
 
@@ -320,6 +366,7 @@ function CUI:UpdateKillOnSightMonitor()
 			monitor = nil
 		end
 		wipe(alertedUnits)
+		wipe(alertedIdentityCounts)
 		if not settings.active then
 			previewActive = false
 		end
@@ -337,7 +384,7 @@ function CUI:UpdateKillOnSightMonitor()
 			if event == "NAME_PLATE_UNIT_ADDED" then
 				CheckNameplate(unit)
 			elseif event == "NAME_PLATE_UNIT_REMOVED" then
-				alertedUnits[unit] = nil
+				ClearUnitAlert(unit)
 			elseif event == "PLAYER_GUILD_UPDATE" then
 				ScanVisibleNameplates()
 				CheckNameplate("target")
@@ -364,6 +411,7 @@ function CUI:UpdateKillOnSightMonitor()
 	monitor:RegisterEvent("PLAYER_FOCUS_CHANGED")
 	monitor:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 	wipe(alertedUnits)
+	wipe(alertedIdentityCounts)
 	ScanVisibleNameplates()
 	CheckNameplate("target")
 	CheckNameplate("focus")

@@ -10,10 +10,10 @@ Enable Friendlist and Guildlist separately under **Socials**. Their appearance, 
 
 The Friendlist shows online Battle.net friends grouped by game, and the Guildlist shows online guild members. Click supported column headings to sort each list. The Friendlist supports whispering with a left click, inviting with Ctrl+left click, and setting a note with a right click. The Guildlist supports whispering with a left click and inviting with Ctrl+left click. Both lists can be styled with fonts, textures, borders, colors, and positions; SharedMedia provides additional media choices.
 
-<img src="images/friendlist_clean.png" width="500" alt="Friendlist with a clean backdrop" />
-<img src="images/guildlist_clean.png" width="500" alt="Guildlist with a clean backdrop" />
-<img src="images/friendlist_parchment.png" width="500" alt="Friendlist with a parchment backdrop" />
-<img src="images/guildlist_parchment.png" width="500" alt="Guildlist with a parchment backdrop" />
+![](https://github.com/chanpa/ChanUI/blob/main/images/friendlist_clean.png?raw=true)
+![](https://github.com/chanpa/ChanUI/blob/main/images/guildlist_clean.png?raw=true)
+![](https://github.com/chanpa/ChanUI/blob/main/images/friendlist_parchment.png?raw=true)
+![](https://github.com/chanpa/ChanUI/blob/main/images/guildlist_parchment.png?raw=true)
 
 ## Tweaks
 
