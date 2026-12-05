@@ -1,6 +1,14 @@
 local CUI = CUI
 local LSM = LibStub("LibSharedMedia-3.0")
-local KOS_FONT = "Interface\\AddOns\\ChanUI\\media\\font\\Expressway.ttf"
+local UI = CUI.OptionsUI
+local KOS_ROW_COLORS = {
+	character = { { 0.13, 0.12, 0.16, 0.96 }, { 0.10, 0.12, 0.16, 0.96 } },
+	guild = { { 0.12, 0.15, 0.13, 0.96 }, { 0.09, 0.15, 0.13, 0.96 } },
+}
+local KOS_EXPANDED_COLORS = {
+	character = { 0.20, 0.25, 0.32, 0.96 },
+	guild = { 0.15, 0.27, 0.19, 0.96 },
+}
 
 local AceGUI = LibStub("AceGUI-3.0")
 do
@@ -26,6 +34,14 @@ do
 				self:Render()
 			end
 			widget.Render = function(self)
+				for _, row in ipairs(self.rows) do
+					row.input:ClearFocus()
+					row.input:SetScript("OnEnterPressed", nil)
+					row.input:SetScript("OnEditFocusLost", nil)
+					row.input:SetText("")
+					UI.BindAction(row.editHit, nil, false)
+					UI.BindAction(row.remove, nil, false)
+				end
 				local entries = CUI:GetKillOnSightEntries()
 				local width = math.max(self.frame:GetWidth(), 300)
 				local y = 0
@@ -36,21 +52,18 @@ do
 				local function GetRow(index)
 					local row = self.rows[index]
 					if row then return row end
-					row = CreateFrame("Frame", nil, self.frame)
-					row.bg = row:CreateTexture(nil, "BACKGROUND")
-					row.bg:SetAllPoints()
-					row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-					row.attribution = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-					row.reason = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-					row.disclosure = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+					row = UI.CreateRow(self.frame)
+					row.name = UI.Font(row)
+					row.attribution = UI.Font(row)
+					row.reason = UI.Font(row)
+					row.disclosure = UI.Font(row)
 					row.accent = row:CreateTexture(nil, "OVERLAY")
-					row.input = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
-					row.input:SetAutoFocus(false)
+					row.input = UI.CreateTextInput(row, true)
 					row.input:SetHeight(22)
-					row.input:SetFont(KOS_FONT, 12, "")
-					row.remove = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+					row.remove = UI.MakeButton(row, "Remove", 72, 24)
+					row.remove.text:SetTextColor(1, 0.38, 0.38)
+					row.remove:SetPoint("RIGHT", -10, 0)
 					row.editHit = CreateFrame("Button", nil, row)
-					row.removeHit = CreateFrame("Button", nil, row)
 					self.rows[index] = row
 					return row
 				end
@@ -72,7 +85,7 @@ do
 				header.name:SetPoint("LEFT", 10, 0)
 				header.name:SetWidth(columnWidth * 0.48)
 				header.name:SetJustifyH("LEFT")
-				header.name:SetFont(KOS_FONT, 18, "OUTLINE")
+				UI.StyleFont(header.name, 18, nil, "OUTLINE")
 				header.name:SetText(label)
 				header.name:SetTextColor(isGuild and 0.82 or 0.84, isGuild and 1 or 0.94, isGuild and 0.84 or 1)
 				header.name:Show()
@@ -80,7 +93,8 @@ do
 				header.reason:ClearAllPoints()
 				header.reason:SetPoint("LEFT", header, "LEFT", columnWidth * 0.48 + 18, 0)
 				header.reason:SetPoint("RIGHT", header, "RIGHT", -28, 0)
-				header.reason:SetFont(KOS_FONT, 12, "")
+				UI.StyleFont(header.reason, 12)
+				header.reason:SetWordWrap(false)
 				header.reason:SetJustifyH("LEFT")
 				header.reason:SetText("REASON")
 				header.reason:Show()
@@ -88,7 +102,6 @@ do
 				header.input:Hide()
 				header.editHit:Hide()
 				header.remove:Hide()
-				header.removeHit:Hide()
 				y = y + 32
 			end
 			local function AddEntry(entry, kind, stripeIndex)
@@ -101,13 +114,12 @@ do
 				row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 				row:SetSize(columnWidth, 32)
 				local isGuild = kind == "guild"
-				local baseR = expanded and (isGuild and 0.15 or 0.20) or (stripeIndex % 2 == 0 and (isGuild and 0.09 or 0.10) or (isGuild and 0.12 or 0.13))
-				local baseG = expanded and (isGuild and 0.27 or 0.25) or (isGuild and 0.15 or 0.12)
-				local baseB = expanded and (isGuild and 0.19 or 0.32) or (isGuild and 0.13 or 0.16)
-				row.bg:SetColorTexture(baseR, baseG, baseB, 0.96)
+				local stripes = KOS_ROW_COLORS[kind]
+				local activeColor = expanded and KOS_EXPANDED_COLORS[kind]
+				UI.SetRowColor(row, stripeIndex, stripes, activeColor)
 				row.name:ClearAllPoints()
 				row.name:SetPoint("TOPLEFT", 10, -8)
-				row.name:SetFont(KOS_FONT, 14, "")
+				UI.StyleFont(row.name, 14)
 				row.name:SetWidth(columnWidth * 0.48)
 				row.name:SetJustifyH("LEFT")
 				row.name:SetText(entry.name)
@@ -118,28 +130,28 @@ do
 				row.attribution:SetWidth(columnWidth - 38)
 				row.attribution:SetJustifyH("LEFT")
 				row.attribution:SetWordWrap(true)
-				row.attribution:SetFont(KOS_FONT, 11, "")
+				UI.StyleFont(row.attribution, 11)
 				row.attribution:SetTextColor(0.65, 0.68, 0.74)
 				row.attribution:SetText(entry.attribution)
 				row.attribution:Show()
 				local rowHeight = math.max(38, row.attribution:GetStringHeight() + 37)
 				row:SetHeight(rowHeight)
 				row.reason:ClearAllPoints()
-				row.reason:SetFont(KOS_FONT, 12, "")
+				UI.StyleFont(row.reason, 12)
 				row.reason:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
 				row.reason:SetPoint("RIGHT", row, "RIGHT", -28, 0)
+				row.reason:SetWordWrap(false)
 				row.reason:SetJustifyH("LEFT")
 				row.reason:SetText(entry.reason or "")
 				row.reason:SetTextColor(0.65, 0.68, 0.74)
 				row.reason:Show()
 				row.disclosure:ClearAllPoints()
 				row.disclosure:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-				row.disclosure:SetFont(KOS_FONT, 16, "")
+				UI.StyleFont(row.disclosure, 16)
 				row.disclosure:SetText(expanded and "−" or "+")
 				row.disclosure:Show()
 				row.input:Hide()
 				row.remove:Hide()
-				row.removeHit:Hide()
 				row.editHit:ClearAllPoints()
 				row.editHit:SetAllPoints(row)
 				row.editHit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -151,8 +163,8 @@ do
 						row.bg:SetColorTexture(0.18, 0.22, 0.29, 1)
 					end
 				end)
-				row.editHit:SetScript("OnLeave", function() row.bg:SetColorTexture(baseR, baseG, baseB, 0.96) end)
-				row.editHit:SetScript("OnClick", function(owner, button)
+				row.editHit:SetScript("OnLeave", function() UI.SetRowColor(row, stripeIndex, stripes, activeColor) end)
+				UI.BindAction(row.editHit, function(owner, button)
 					if button == "RightButton" then
 						if not personal then return end
 						if CUI.killOnSightContextMenu then CUI.killOnSightContextMenu:Hide() end
@@ -175,12 +187,11 @@ do
 							local top = math.max(menuHeight, math.min(cursorBottom - 8, UIParent:GetHeight()))
 							menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 						end
-						local text = menu:CreateFontString(nil, "OVERLAY")
+						local text = UI.Font(menu, 12, { 0.96, 0.92, 0.92 })
 						text:SetPoint("CENTER", menu, "CENTER", 0, 0)
-						text:SetFont(KOS_FONT, 12, "")
+
 						text:SetJustifyH("CENTER")
 						text:SetText("Remove entry")
-						text:SetTextColor(0.96, 0.92, 0.92)
 						menu:SetScript("OnEnter", function(frame) frame:SetBackdropColor(0.24, 0.10, 0.12, 1) end)
 						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.045, 0.055, 0.075, 1) end)
 						menu:SetScript("OnClick", function(frame)
@@ -226,7 +237,7 @@ do
 					detail.editHit:Hide()
 					detail.input:ClearAllPoints()
 					detail.input:SetPoint("LEFT", detail, "LEFT", 12, 0)
-				detail.input:SetWidth(columnWidth * 0.62)
+				detail.input:SetWidth(math.min(columnWidth * 0.62, columnWidth - 102))
 					detail.input:SetText(personal and personal.reason or "")
 					detail.input:SetScript("OnEnterPressed", function(input)
 						CUI:SetKillOnSightEntryReason(personal, input:GetText())
@@ -237,20 +248,12 @@ do
 						if personal then CUI:SetKillOnSightEntryReason(personal, input:GetText()) end
 					end)
 					detail.input:SetShown(personal ~= nil)
-					detail.remove:ClearAllPoints()
-					detail.remove:SetPoint("RIGHT", detail, "RIGHT", -14, 0)
-					detail.remove:SetFont(KOS_FONT, 12, "")
-					detail.remove:SetText("Remove")
-					detail.remove:SetTextColor(1, 0.38, 0.38)
-					detail.remove:SetShown(personal ~= nil)
-					detail.removeHit:ClearAllPoints()
-					detail.removeHit:SetAllPoints(detail.remove)
-					detail.removeHit:SetScript("OnClick", function()
+					UI.BindAction(detail.remove, function()
 						CUI:RemoveKillOnSightEntry(personal)
 						CUI.killOnSightExpandedEntry = nil
 						RefreshOptions()
-					end)
-					detail.removeHit:SetShown(personal ~= nil)
+					end, personal ~= nil)
+					detail.remove:SetShown(personal ~= nil)
 					detail.reason:ClearAllPoints()
 					detail.reason:SetPoint("TOPLEFT", detail, "TOPLEFT", 12, personal and -40 or -10)
 					detail.reason:SetWidth(columnWidth - 24)
@@ -283,8 +286,10 @@ do
 						empty:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 						empty:SetSize(columnWidth, 28)
 					empty.bg:SetColorTexture(0.10, 0.11, 0.14, 0.75)
+					empty.name:ClearAllPoints()
 					empty.name:SetPoint("LEFT", empty, "LEFT", 10, 0)
-					empty.name:SetFont(KOS_FONT, 12, "")
+					empty.name:SetWidth(columnWidth - 20)
+					UI.StyleFont(empty.name, 12)
 					empty.attribution:Hide()
 					empty.name:SetText("No " .. kind .. " entries")
 					empty.name:SetTextColor(0.52, 0.54, 0.60)
@@ -294,7 +299,6 @@ do
 					empty.input:Hide()
 					empty.editHit:Hide()
 					empty.remove:Hide()
-					empty.removeHit:Hide()
 					y = y + 30
 				end
 				columnHeights[kind] = y

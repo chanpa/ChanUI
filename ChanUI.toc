@@ -17,6 +17,7 @@ list_utils.lua
 social_list.lua
 social_strings.lua
 realms.lua
+options_ui.lua
 options.lua
 config_window.lua
 friendlist.lua

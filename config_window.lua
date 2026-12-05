@@ -14,49 +14,17 @@ local MUTED = { 0.64, 0.70, 0.79 }
 local TEXT = { 0.94, 0.96, 1 }
 local SECTION_BOTTOM_PADDING = 10
 local SECTION_GAP = 14
-local OPTIONS_FONT = "Interface\\AddOns\\ChanUI\\media\\font\\Expressway.ttf"
-
-local function Font(parent, size, color, layer)
-	local fs = parent:CreateFontString(nil, layer or "OVERLAY", "GameFontHighlightSmall")
-	fs:SetFont(OPTIONS_FONT, size or 13, "")
-	fs:SetTextColor(unpack(color or TEXT))
-	return fs
-end
-
-local function Fill(frame, color)
-	local texture = frame:CreateTexture(nil, "BACKGROUND")
-	texture:SetAllPoints()
-	texture:SetColorTexture(unpack(color))
-	return texture
-end
-
-local function MakeButton(parent, label, width, height, onClick)
-	local button = CreateFrame("Button", nil, parent)
-	button:SetSize(width, height)
-	button.bg = Fill(button, SURFACE)
-	button.text = Font(button, 13, TEXT)
-	button.text:SetPoint("CENTER")
-	button.text:SetText(label)
-	button:SetScript("OnEnter", function() button.bg:SetColorTexture(0.16, 0.23, 0.33, 1) end)
-	button:SetScript("OnLeave", function() button.bg:SetColorTexture(unpack(SURFACE)) end)
-	button:SetScript("OnClick", onClick)
-	return button
-end
-
-local LIST_ROW_COLORS = {
-	{ 0.14, 0.17, 0.23, 1 },
-	{ 0.09, 0.12, 0.18, 1 },
-}
+local UI = CUI.OptionsUI
+local OPTIONS_FONT = UI.font
+local Font, Fill, MakeButton = UI.Font, UI.Fill, UI.MakeButton
 
 local function AddListRow(parent, width, index, options)
 	local height = options.height or 36
-	local row = CreateFrame("Frame", nil, parent)
+	local row = UI.CreateRow(parent)
 	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(options.y or 0))
 	row:SetSize(width, height)
 	local active = options.active == true
-	local colors = options.rowColors or LIST_ROW_COLORS
-	local background = active and options.activeBackground or colors[((index - 1) % #colors) + 1]
-	Fill(row, background)
+	UI.SetRowColor(row, index, options.rowColors, active and options.activeBackground)
 	if active and options.accent then
 		local marker = row:CreateTexture(nil, "OVERLAY")
 		marker:SetPoint("TOPLEFT")
@@ -487,7 +455,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 	elseif option.type == "input" then
 		local scrollFrame
 		local editParent = row
-		local scrollContent
+		local scrollContent, updateScrollContent
 		if option.multiline then
 			scrollFrame = CreateFrame("ScrollFrame", nil, row, "BackdropTemplate")
 			scrollFrame:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -controlTop)
@@ -502,7 +470,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			scrollFrame:SetScrollChild(scrollContent)
 			editParent = scrollContent
 		end
-		local edit = CreateFrame("EditBox", nil, editParent, "BackdropTemplate")
+		local edit = UI.CreateTextInput(editParent, not option.multiline)
 		if option.multiline then
 			edit:SetMultiLine(true)
 			edit:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 8, -4)
@@ -516,19 +484,12 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			edit:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -controlTop)
 			edit:SetPoint("TOPRIGHT", row, "TOPRIGHT", option.addAction and -104 or -12, -controlTop)
 			edit:SetHeight(26)
-			edit:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
-			edit:SetBackdropColor(0.035, 0.045, 0.06, 1)
-			edit:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
 		end
-		edit:SetAutoFocus(false)
 		if isDisabled then edit:Disable() else edit:Enable() end
-		edit:SetFont(OPTIONS_FONT, 12, "")
-		edit:SetTextColor(unpack(TEXT))
-		edit:SetTextInsets(8, 8, 5, 5)
 		if option.multiline then
 			edit:SetTextInsets(8, 8, 6, 6)
 			local lineHeight = 16
-			local function UpdateScrollContent()
+			updateScrollContent = function()
 				local _, newlineCount = (edit:GetText() or ""):gsub("\n", "")
 				local requiredHeight = (newlineCount + 1) * lineHeight + 20
 				local contentHeight = math.max(scrollFrame:GetHeight(), math.ceil(requiredHeight / lineHeight) * lineHeight)
@@ -537,12 +498,11 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 				end
 				scrollFrame:UpdateScrollChildRect()
 			end
-			edit:SetScript("OnTextChanged", UpdateScrollContent)
 			edit:SetScript("OnCursorChanged", function(box, _, y, _, height)
 				local previousY = box.lastCursorY
 				if previousY and math.abs(y - previousY) > 1 and math.abs(y - previousY) < 40 then
 					lineHeight = math.abs(y - previousY)
-					UpdateScrollContent()
+					updateScrollContent()
 				end
 				box.lastCursorY = y
 				box.cursorOffset = 4 - y
@@ -578,10 +538,11 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			add:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 			add:SetEnabled(not isDisabled)
 		end
-		edit:SetText(Get() or "")
 		edit:SetScript("OnTextChanged", function(box, userInput)
+			if updateScrollContent then updateScrollContent() end
 			if userInput and type(option.set) == "function" then option.set(info, box:GetText()) end
 		end)
+		edit:SetText(Get() or "")
 		edit:SetScript("OnEditFocusLost", function(box)
 			if box:GetText() ~= tostring(Get() or "") then Set(box:GetText()) end
 		end)
@@ -917,16 +878,9 @@ function CUI:RefreshOptionsWindow()
 		local toolbar = CreateFrame("Frame", nil, controlsBody)
 		toolbar:SetPoint("TOPLEFT")
 		toolbar:SetSize(controlsPanel:GetWidth() - 24, 44)
-		local nameInput = CreateFrame("EditBox", nil, toolbar, "BackdropTemplate")
+		local nameInput = UI.CreateTextInput(toolbar, true)
 		nameInput:SetSize(260, 30)
 		nameInput:SetPoint("LEFT", toolbar, "LEFT", 12, 0)
-		nameInput:SetAutoFocus(false)
-		nameInput:SetFont(OPTIONS_FONT, 12, "")
-		nameInput:SetTextColor(unpack(TEXT))
-		nameInput:SetTextInsets(8, 8, 5, 5)
-		nameInput:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
-		nameInput:SetBackdropColor(0.035, 0.045, 0.06, 1)
-		nameInput:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
 		nameInput:SetText(CUI.profileNameInput or "")
 		nameInput:SetScript("OnTextChanged", function(box, userInput)
 			if userInput then CUI.profileNameInput = box:GetText() end

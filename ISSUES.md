@@ -13,7 +13,6 @@ Source audit, 5 December 2026. These are existing discrepancies to address when 
 
 | Area               | Finding and repair direction                                                                                                                                                                                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Inputs and tables  | The Profiles toolbar constructs its own text field. The KOS widget in `options.lua` implements fonts, striped rows, edit boxes, and action hit areas separately from the standalone controls. Share the field and row primitives while preserving profile draft text, KOS inline editing, and recycled rows. |
 | Frame lifetime     | `RefreshOptionsWindow` hides and detaches the old content tree and allocates another on each refresh. WoW frames persist for the session. Reuse page frames or pool controls on this path, and exercise repeated tab switches, setting edits, and profile switches.                                          |
 
 ## Major Features
