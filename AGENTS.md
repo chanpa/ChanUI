@@ -2,9 +2,19 @@
 
 Use this guide when adding or changing ChanUI features. Keep new work consistent with the existing addon architecture, settings UI, and lifecycle.
 
+## Developing for WoW: Forever
+
+Research baseline, 5 December 2026. Forever 1.60.1 uses Interface `16001` and shares Mainline UI architecture with Midnight. ChanUI declares both families in one TOC. A numeric test such as `interface >= 100000` would send Forever down the wrong path for a modern API. Prefer checking the specific function or supported game feature. For example, an API can exist on Forever while its War Mode feature is disabled. [Forever API change notes](https://warcraft.wiki.gg/wiki/Patch_1.60.1/API_changes/notes) · [TOC format and game types](https://warcraft.wiki.gg/wiki/TOC_format)
+
+- **Look up the contract before coding.** Search the Forever build's `Blizzard_APIDocumentationGenerated` for the function or event. Check argument order, return structure, nilability, payload fields, and restrictions. Then find a Blizzard UI caller on the same branch to see when the data becomes available. For shared code, check the other target build too. Record the build or source revision when a fix depends on a signature. [Forever UI source](https://github.com/Gethe/wow-ui-source/tree/forever/Interface/AddOns) · [Forever API inventory](https://github.com/Ketho/BlizzardInterfaceResources/tree/forever)
+- **Handle restricted data at the point of use.** Forever inherits Midnight's secret values. For KOS, check whether a returned name or GUID is secret before any comparison, formatting, table lookup, or logging. Skip the match when the identity is unreadable. A successful `pcall` only tells you the call returned. For display-only features, use a widget setter documented to accept that secret value. [Blizzard's combat API design](https://worldofwarcraft.blizzard.com/en-us/news/24246290/) · [Forever security changes](https://warcraft.wiki.gg/wiki/Patch_1.60.1/API_changes/notes)
+- **Check protected UI operations separately.** When changing a protected frame or secure action attribute, check combat lockdown. If the operation must wait, apply the current desired state on `PLAYER_REGEN_ENABLED` and discard superseded work on disable or profile change. Hardware-event requirements still apply to actions initiated by menus or timers. [Combat lockdown](https://warcraft.wiki.gg/wiki/API_InCombatLockdown) · [Forever action restrictions](https://warcraft.wiki.gg/wiki/Patch_1.60.1/API_changes/notes)
+- **Verify on the target build.** In Forever, capture `/dump GetBuildInfo()` for the patch, build, and interface number. Enable Lua errors with `/console scriptErrors 1`, then `/reload`. Exercise the changed feature with ChanUI and its embedded libraries. For unit-data changes, include an encounter and a missing or changing target. For protected UI changes, test entering and leaving combat while a change is pending. Record the client build and observed result, or identify the scenarios that still need a client. [GetBuildInfo return values](https://warcraft.wiki.gg/wiki/API_GetBuildInfo)
+- **Recheck compatibility when updating the TOC or libraries.** Match the interface number to the installed build, inspect the packaged `ChanUI/ChanUI.toc` and the library paths loaded by `embeds.xml`, and exercise that package on each affected client. The release workflow resolves externals through `.pkgmeta`, so a working development checkout alone cannot verify the shipped library versions. [BigWigs packager](https://github.com/BigWigsMods/packager)
+
 ## Addon structure
 
-- `ChanUI.toc` is the load order. Add a new Lua file there when introducing a module, and put shared helpers before files that use them.
+- Check every new file against the release manifests. List addon Lua and XML entry points in `ChanUI.toc` in dependency order, with shared helpers before their callers. Files loaded by an existing XML include already have a load path. Keep runtime assets referenced by path in the package. For documentation, screenshots, tooling, and other development-only files, verify that the `ignore` list in `.pkgmeta` covers the file or its parent directory.
 - `core.lua` creates the AceAddon singleton as global `CUI` and provides shared methods such as `CUI:SetFont`, `CUI:ColorText`, and `CUI:RGBPercToHex`.
 - Feature modules use `local CUI = CUI`, keep implementation helpers local, and expose only methods other files need as `function CUI:MethodName(...)`.
 - `CUI:OnEnable` starts the feature modules. Prefer a feature-specific `Update...` method that enables, refreshes, or tears down its resources according to current settings. Disable paths should unregister events, cancel timers, hide frames, and clear stale state.
@@ -22,13 +32,26 @@ Settings have two cooperating layers. These are not two competing options files:
 
 The current standalone renderer understands `group`, `toggle`, `input`, `execute`, `select`, `range`, `color`, and `description`. It has custom layouts for Socials, Kill on Sight, and Profiles. A new option type needs both an option schema and an explicit renderer implementation in `config_window.lua`; do not assume AceConfigDialog will render it in this window.
 
+### One source of truth
+
+Give each rule one owner. Feature modules implement runtime behavior and validation. Option definitions bind profile values and feature actions to controls. Renderers receive labels, values, and callbacks and own presentation and transient interaction state. For example, `ChanUIRemovableList` gets its rows from `getItems` and delegates removal to `removeItem`. The same renderer can serve another list without knowing its profile key.
+
+### Reusable options UI
+
+Every options UI element must have one reusable implementation, including elements first introduced for a single page. A custom page owns composition, ordering, and the data it passes to each component. The component owns its frames, dimensions, typography, focus and commit behavior, and visual states. For example, a profile row can supply its name, active flag, and AceDB actions to a shared row without teaching the row about profiles.
+
+- Reuse the smallest existing component that fits. Extend it for a meaningful variation such as an editable cell, a destructive action, or a disabled legend. Put shared style defaults in the component or palette. Pass feature-specific labels, data, and callbacks from the caller.
+- Allow a feature-specific AceGUI adapter for its data model and widget lifecycle. Share the underlying visual controls with the standalone renderer. If a primitive needs callers in both Lua files, put it in a shared options UI module loaded before both in `ChanUI.toc`.
+- Keep rendering free of writes to saved settings. Normalize legacy data at a shared profile boundary. A user action calls the setting or feature callback. Opening a page should only read its model.
+- When changing a component, search for every constructor and caller of the same interaction, including custom page branches and registered AceGUI widgets. Verify affected pages and states. For pooled controls, reset callbacks, draft text, focus, visibility, and disabled state when binding a different row or profile.
+
 ### Adding an option
 
 - Put the schema in the relevant `Get...Options()` builder in `options.lua` and add defaults in `defaultOptions.profile` if the value is persisted.
 - Give sibling options explicit `order` values. `config_window.lua` also sorts equal-order items by key, so names should not be used as an implicit layout mechanism.
 - Use the existing option fields: `name`, `desc`, `order`, `width`, `hideName`, `multiline`, `disabled`, and `disabledReason` where appropriate. Disabled state can be a boolean or a function.
 - Implement `get` and `set` callbacks against `CUI.db.profile`. AceConfig callbacks receive `info` first. Follow nearby code for callback signatures.
-- Setters should update the live feature through its existing `CUI:Update...`, `CUI:Enable...`, or appearance refresh method. The generic custom renderer refreshes after ordinary setters; still explicitly refresh when a callback changes the option schema or a custom widget's layout/data.
+- Setters should update the live feature through its existing `CUI:Update...`, `CUI:Enable...`, or appearance refresh method. The generic setter refreshes after a toggle or selection. Text commits avoid rebuilding the page on focus loss so a pending button click can complete. Range and color controls call their setters directly. Refresh explicitly when an action changes the schema or list contents.
 - For grouped panels, use `type = "group"` and `args = { ... }`. `section = true` makes the custom renderer draw the bordered panel and legend. The `inline` field is part of the AceConfig schema but does not replace the custom renderer's `section` layout behavior.
 - Put every page control inside a section; do not leave headings, forms, lists, or settings floating between section panels. Use the shared section renderer so borders, legends, and spacing stay consistent across tabs. Keep the first section fully below the page title/description, and use the same gap between consecutive sections on every tab.
 - The renderer calculates control height in `ControlRowHeight()` and constructs it in `AddControlRow()`. If a control's height or layout changes, keep both in sync. Update any tab-specific layout branch in `RefreshOptionsWindow()` if the feature uses a custom arrangement.
@@ -42,7 +65,7 @@ The current standalone renderer understands `group`, `toggle`, `input`, `execute
 - Keep tab colors consistent with their page accent and selected state. Hover feedback may be temporary, but moving the pointer away must restore the selected tab's appearance rather than making it look unselected. Keep each page's section border/background aligned with its tab accent; retain intentional feature colors such as the Guildlist green.
 - Generic controls use the local `Font`, `Fill`, and `MakeButton` helpers and the shared palette constants at the top of `config_window.lua`.
 - `section = true` groups render as bordered cards with a legend. Nested groups render headings. Disabled groups receive a tinted overlay and status label.
-- Prefer shared input and list elements when multiple settings use the same interaction pattern; parameterize callbacks, colors, widths, and row actions instead of creating slightly different copies. Inputs should accept text, then activate their action on the first click without requiring an extra focus-clearing click.
+- Use shared input and list elements across settings, with configurable callbacks, widths, and row actions. Inputs should accept text, then activate their action on the first click without requiring an extra focus-clearing click.
 - Lists should use alternating row colors, with every row action (including remove/reset) visible on both stripes. Keep list width sized to its content where practical, and contain every row inside the section without horizontal or vertical overflow. Give the current profile a clearly stronger visual treatment than inactive profiles.
 - Socials uses two accented columns and dedicated appearance groups. Shared appearance copying is handled by `CUI:SyncSocialAppearance()` in `options.lua`.
 - Kill on Sight has a monitoring toggle, side-by-side character/guild entry forms, a custom two-column entries table, and alert settings. Its table is the registered AceGUI widget `ChanUIKillOnSightTable` in `options.lua`.
@@ -93,7 +116,7 @@ Check this inventory before creating another control, panel, list, or popup. Som
 - `CUI:CreateSocialRoot()`, `CUI:CreateSocialListFonts()`, `CUI:UpdateSocialRootText()`, `CUI:UpdateSocialRootStyle()`, and `CUI:UpdateSocialRootPosition()` create and update the social-list root, its three font roles, header appearance, text sizing, and saved position. Use these for Friendlist/Guildlist-style in-game roots, not settings-window cards.
 - `CUI:StyleSlider()` and `CUI:CreateHelpRow()` style LibQTip sliders and add centered help rows to LibQTip tooltips. They are tooltip-specific rather than standalone-window controls.
 
-### Existing custom layouts (not generic components)
+### Page compositions
 
 - Socials uses two side-by-side sections, with shared appearance controls above them. Friendlist follows the tab accent; Guildlist keeps its intentional green accent.
 - Kill on Sight uses a monitoring section, side-by-side character/guild forms, the KOS-only entries table, then alerts. Reuse this arrangement only when the feature genuinely has the same two-column entry workflow.
@@ -101,6 +124,7 @@ Check this inventory before creating another control, panel, list, or popup. Som
 
 ## Review and verification
 
+- Record newly discovered issues in [ISSUES.md](ISSUES.md). Update an existing entry when it covers the same issue. Include the affected code and observed behavior so the next contributor can act on it.
 - Review the final diff for accidental edits to unrelated files and for consistency between defaults, option callbacks, runtime updates, profile switching, and disable behavior.
 - For settings UI changes, verify the relevant tab in the WoW client at the expected screen size/scale. Check section borders, consistent spacing and top clipping, tab selected/hover states, disabled states, button hit areas, alternating list rows and their actions, scroll behavior, whether later content still fits, and whether popup or context-menu content is centered and unclipped near screen edges.
 - For behavior tied to game events or unit data, verify both the enabled path and the disable/profile-change path in the client.
