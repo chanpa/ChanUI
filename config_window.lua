@@ -172,6 +172,18 @@ local function HideOptionsDropdown()
 	end
 end
 
+local function StyleTab(button, active, hovered)
+	local r, g, b = unpack(button.tabAccent)
+	if active then
+		button.bg:SetColorTexture(r * 0.20, g * 0.20, b * 0.20, 1)
+		button.text:SetTextColor(math.min(r + 0.24, 1), math.min(g + 0.19, 1), math.min(b + 0.12, 1))
+	else
+		button.bg:SetColorTexture(hovered and 0.16 or 0.10, hovered and 0.23 or 0.12, hovered and 0.33 or 0.16, 1)
+		button.text:SetTextColor(unpack(TEXT))
+	end
+	button.activeMark:SetShown(active)
+end
+
 function CUI:CreateOptionsWindow()
 	if self.optionsWindow then
 		self.optionsWindow:Show()
@@ -282,20 +294,8 @@ function CUI:CreateOptionsWindow()
 		button:SetPoint("LEFT", nav, "LEFT", 16 + ((index - 1) * 180), 0)
 		button.tabKey = tab.key
 		button.tabDesc = tab.desc
-		button:SetScript("OnEnter", function(owner)
-			local accent = owner.tabAccent
-			if window.activeTab == owner.tabKey then
-				owner.bg:SetColorTexture(accent[1] * 0.20, accent[2] * 0.20, accent[3] * 0.20, 1)
-			else
-				owner.bg:SetColorTexture(0.16, 0.23, 0.33, 1)
-			end
-		end)
-		button:SetScript("OnLeave", function(owner)
-			local active = window.activeTab == owner.tabKey
-			local accent = owner.tabAccent
-			owner.bg:SetColorTexture(active and accent[1] * 0.20 or 0.10, active and accent[2] * 0.20 or 0.12, active and accent[3] * 0.20 or 0.16, 1)
-			owner.text:SetTextColor(active and math.min(accent[1] + 0.24, 1) or TEXT[1], active and math.min(accent[2] + 0.19, 1) or TEXT[2], active and math.min(accent[3] + 0.12, 1) or TEXT[3])
-		end)
+		button:SetScript("OnEnter", function(owner) StyleTab(owner, window.activeTab == owner.tabKey, true) end)
+		button:SetScript("OnLeave", function(owner) StyleTab(owner, window.activeTab == owner.tabKey, false) end)
 		window.navButtons[tab.key] = button
 	end
 
@@ -756,16 +756,28 @@ function CUI:SelectOptionsTab(key)
 	window.scroll:SetVerticalScroll(0)
 	window.activeTab = key
 	for tabKey, button in pairs(window.navButtons) do
-		local active = tabKey == key
-		local accent = button.tabAccent or ACCENT
-		button.bg:SetColorTexture(active and accent[1] * 0.20 or 0.10, active and accent[2] * 0.20 or 0.12, active and accent[3] * 0.20 or 0.16, 1)
-		button.text:SetTextColor(active and math.min(accent[1] + 0.24, 1) or TEXT[1], active and math.min(accent[2] + 0.19, 1) or TEXT[2], active and math.min(accent[3] + 0.12, 1) or TEXT[3])
-		button.activeMark:SetShown(active)
+		StyleTab(button, tabKey == key, false)
 	end
 	local option = self.configOptions.args[key]
 	window.pageTitle:SetText(option.name)
 	window.pageDesc:SetText(option.desc or window.navButtons[key].tabDesc or "")
 	self:RefreshOptionsWindow()
+end
+
+local function RenderColumns(parent, width, top, columns, renderColumn)
+	local gap = 16
+	local columnWidth = (width - gap) / 2
+	local height = 0
+	for index, definition in ipairs(columns) do
+		local column = CreateFrame("Frame", nil, parent)
+		column:SetPoint("TOPLEFT", parent, "TOPLEFT", (index - 1) * (columnWidth + gap), -top)
+		column:SetSize(columnWidth, 1)
+		column.uiAccent = definition.accent
+		local columnHeight = renderColumn(column, columnWidth, definition)
+		column:SetHeight(columnHeight)
+		height = math.max(height, columnHeight)
+	end
+	return top + height
 end
 
 function CUI:RefreshOptionsWindow()
@@ -1019,56 +1031,38 @@ function CUI:RefreshOptionsWindow()
 			self.profileDialogsCreated = true
 		end
 	elseif window.activeTab == "socials" then
-		local columnGap = 16
-		local columnWidth = (width - columnGap) / 2
 		local appearanceContext = NewContext(content, width, 0)
 		RenderGroup({ args = { appearanceSource = page.args.appearanceSource } }, 0, false, appearanceContext)
-		local columnsTop = appearanceContext.y
 		local columns = {
-		{ toggle = "enableFriendlist", group = "friendlist", x = 0, accent = TAB_ACCENTS.socials },
-			{ toggle = "enableGuildlist", group = "guildlist", x = columnWidth + columnGap, accent = { 0.28, 0.72, 0.43 } },
+			{ toggle = "enableFriendlist", group = "friendlist", accent = TAB_ACCENTS.socials },
+			{ toggle = "enableGuildlist", group = "guildlist", accent = { 0.28, 0.72, 0.43 } },
 		}
-		local tallest = 0
-		for _, column in ipairs(columns) do
-			local panel, body = CreateSectionPanel(content, columnWidth, columnsTop, 10, column.accent)
-			panel:ClearAllPoints()
-			panel:SetPoint("TOPLEFT", content, "TOPLEFT", column.x, -columnsTop)
-			AddPanelLegend(panel, page.args[column.group].name, column.accent)
+		local bottom = RenderColumns(content, width, appearanceContext.y, columns, function(column, columnWidth, definition)
+			local panel, body = CreateSectionPanel(column, columnWidth, 0, 10)
+			AddPanelLegend(panel, page.args[definition.group].name, column.uiAccent)
 			local context = NewContext(body, columnWidth - 20, 0)
-			RenderGroup({ args = { [column.toggle] = page.args[column.toggle] } }, 0, false, context)
-			RenderGroup(page.args[column.group], 0, false, context, true)
-			local columnHeight = context.y + 18
+			RenderGroup({ args = { [definition.toggle] = page.args[definition.toggle] } }, 0, false, context)
+			RenderGroup(page.args[definition.group], 0, false, context, true)
 			body:SetHeight(math.max(context.y, 1))
-			panel:SetHeight(columnHeight)
-			panel:Show()
-			body:Show()
-			tallest = math.max(tallest, columnHeight)
-		end
-		content:SetHeight(math.max(columnsTop + tallest + 10, 1))
+			panel:SetHeight(context.y + 18)
+			return panel:GetHeight()
+		end)
+		content:SetHeight(math.max(bottom + 10, 1))
 	elseif window.activeTab == "killOnSight" then
 		local alertsContext = NewContext(content, width, 0)
 		RenderGroup({ args = { monitoring = page.args.monitoring, guildSync = page.args.guildSync } }, 1, false, alertsContext)
 
-		local formTop = alertsContext.y
-		local gap = 16
-		local columnWidth = (width - gap) / 2
 		local forms = {
-			{ key = "characterEntry", x = 0, accent = ACCENT },
-			{ key = "guildEntry", x = columnWidth + gap, accent = { 0.28, 0.72, 0.43 } },
+			{ key = "characterEntry", accent = ACCENT },
+			{ key = "guildEntry", accent = { 0.28, 0.72, 0.43 } },
 		}
-		local formHeight = 0
-		for _, form in ipairs(forms) do
-			local column = CreateFrame("Frame", nil, content)
-			column:SetPoint("TOPLEFT", content, "TOPLEFT", form.x, -formTop)
-			column:SetSize(columnWidth, 1)
-			column.uiAccent = form.accent
+		local bottom = RenderColumns(content, width, alertsContext.y, forms, function(column, columnWidth, form)
 			local formContext = NewContext(column, columnWidth, 0)
 			RenderSection(page.args[form.key], 2, false, formContext)
-			column:SetHeight(formContext.y)
-			formHeight = math.max(formHeight, formContext.y)
-		end
+			return formContext.y
+		end)
 
-		local lower = NewContext(content, width, formTop + formHeight)
+		local lower = NewContext(content, width, bottom)
 		RenderGroup({ args = {
 			entriesTable = page.args.entriesTable,
 			alerts = page.args.alerts,
