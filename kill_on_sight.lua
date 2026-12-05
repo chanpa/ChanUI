@@ -556,16 +556,19 @@ local function ClearDeathPrompt()
 	end
 end
 
+local function GetDeathAttackerGuild(guid)
+	if type(UnitTokenFromGUID) ~= "function" then return end
+	local ok, unit = pcall(UnitTokenFromGUID, guid)
+	if not ok or not IsReadable(unit) or unit == "" then return end
+	local guild = GetUnitGuild(unit)
+	if IsReadable(guild) and guild ~= "" then return guild end
+end
+
 local function GetDeathAttackers()
 	local ok, events = pcall(C_DeathRecap.GetRecapEvents)
 	local attackers, seen = {}, {}
 	if not ok or not Readable(events, "table") then return attackers end
 
-	local units = { "target", "focus", "mouseover" }
-	for _, plate in ipairs(C_NamePlate.GetNamePlates()) do
-		local unit = plate.namePlateUnitToken
-		if IsReadable(unit) then units[#units + 1] = unit end
-	end
 	for _, event in ipairs(events) do
 		if Readable(event, "table") then
 			local guid, name, amount = event.sourceGUID, event.sourceName, event.amount
@@ -575,17 +578,9 @@ local function GetDeathAttackers()
 				if not attacker then
 					attacker = {
 						name = name, reason = "",
+						guild = GetDeathAttackerGuild(guid),
 						classColor = GetClassColorHex(UnitClassFromGUID, guid),
 					}
-					for _, unit in ipairs(units) do
-						local guidOK, unitGUID = pcall(UnitGUID, unit)
-						if guidOK and IsReadable(unitGUID) and unitGUID == guid then
-							attacker.classColor = attacker.classColor or GetClassColorHex(UnitClass, unit)
-							local guild = GetUnitGuild(unit)
-							if IsReadable(guild) and guild ~= "" then attacker.guild = guild end
-							break
-						end
-					end
 					seen[guid] = attacker
 					attackers[#attackers + 1] = attacker
 				end

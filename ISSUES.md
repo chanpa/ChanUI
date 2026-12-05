@@ -29,3 +29,5 @@ a player in the combat that killed us.
 #### Client verification pending
 
 The implementation uses the latest death recap on the next frame after PLAYER_DEAD. The generated API on the Forever 1.60.1 and Mainline branches leaves DeathRecapEventInfo fields undocumented. Confirm in both clients that player source GUIDs, names, damage amounts, and overkill are readable. The recap can cover only part of the fight. Confirm that guilds resolve when an attacker still has a visible unit token and that release preserves the prompt through a graveyard loading screen.
+
+In-game diagnostics found no matching GUID in the manual unit scans. The direct `UnitTokenFromGUID` lookup resolved an attacker to `nameplate2`, and `GetGuildInfo` returned `UTGARD`. The prompt displayed the guild and the **Add guild** action. In a separate attempt, the same token type returned nil for the guild. The prompt now uses the direct lookup and shows the guild action only when the guild name is readable. The Forever 1.60.1 and Mainline generated `UnitDocumentation.lua` contracts allow the lookup to return a nil or restricted token.
