@@ -33,6 +33,8 @@ When Kill on Sight is enabled, an opposing player's context menu can add their c
 
 Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The sound plays at most once every five seconds per matched player. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
 
+**Show Add to KOS on death** is off by default. Enable it under Kill on Sight to review identifiable player attackers from your death recap outside battlegrounds. Select an attacker, optionally enter a reason, and add their character or known guild. Existing entries keep their reasons. The prompt stays available after Release Spirit until you resurrect or dismiss it. It uses the Alerts font face at its own text sizes and shows attacker names in their class colors when class data is available.
+
 **Guild Sync** is optional for each profile and guild. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
 
 Guild contributions remain available while their authors are offline. Removing your own entry leaves other members’ contributions in place. Turning sync off hides guild entries immediately and attempts to withdraw your shared list. Offline guildmates may retain their last copy until they receive an update or confirm you have left the guild.

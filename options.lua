@@ -957,6 +957,7 @@ GetKillOnSightOptions = function()
 						CUI.db.profile.killOnSight.active = value
 						CUI:UpdateKillOnSightGuildSync()
 						CUI:UpdateKillOnSightMonitor()
+						CUI:UpdateKillOnSightDeathPrompt()
 					end,
 				},
 				enabled = {
@@ -970,6 +971,19 @@ GetKillOnSightOptions = function()
 					set = function(_, value)
 						CUI.db.profile.killOnSight.enabled = value
 						CUI:UpdateKillOnSightMonitor()
+					end,
+				},
+				deathPrompt = {
+					type = "toggle",
+					name = "Show Add to KOS on death",
+					desc = "Offer to add players identified in your death recap. Disabled in battlegrounds.",
+					order = 3,
+					disabled = function() return not CUI.db.profile.killOnSight.active end,
+					disabledReason = "Kill on Sight",
+					get = function() return CUI.db.profile.killOnSight.deathPrompt end,
+					set = function(_, value)
+						CUI.db.profile.killOnSight.deathPrompt = value
+						CUI:UpdateKillOnSightDeathPrompt()
 					end,
 				},
 			},
@@ -1125,6 +1139,7 @@ local defaultOptions = {
 			enabled = false,
 			entries = {},
 			guildSync = {},
+			deathPrompt = false,
 			alert = {
 				chat = true,
 				sound = "",
@@ -1282,6 +1297,7 @@ function CUI:ProfileChanged()
 	self.killOnSightExpandedEntry = nil
 	self:UpdateKillOnSightGuildSync()
 	self:UpdateKillOnSightMonitor()
+	self:UpdateKillOnSightDeathPrompt()
 	self.configOptions.args.socials.args = GetSocialOptions()
 	self.configOptions.args.tweaks.args = GetTweaksOptions()
 	RefreshKillOnSightOptions()

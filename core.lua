@@ -16,6 +16,7 @@ function CUI:OnEnable()
 	self:EnableStaticPopupAutoAccept()
 	self:UpdateKillOnSightGuildSync()
 	self:UpdateKillOnSightMonitor()
+	self:UpdateKillOnSightDeathPrompt()
 end
 
 ---@param fs FontString

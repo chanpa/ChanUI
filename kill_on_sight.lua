@@ -16,6 +16,9 @@ local activeAlertCharacterName
 local previewActive = false
 local IsReadable, GetUnitName, GetUnitGuild, IsOpposingUnit
 
+local deathPrompt
+local RefreshDeathActions, ApplyDeathPromptFont
+
 local function Trim(value)
 	return type(value) == "string" and value:match("^%s*(.-)%s*$") or ""
 end
@@ -25,6 +28,15 @@ local combinedProfile
 
 local function EntryKey(kind, name)
 	return kind .. ":" .. name:lower()
+end
+
+local function GetClassColorHex(lookup, identity)
+	if type(lookup) ~= "function" or not RAID_CLASS_COLORS then return end
+	local ok, _, classFile = pcall(lookup, identity)
+	local color = ok and IsReadable(classFile) and RAID_CLASS_COLORS[classFile]
+	if color and color.r and color.g and color.b then
+		return CUI:RGBPercToHex(color.r, color.g, color.b)
+	end
 end
 
 local function PlainText(text)
@@ -81,6 +93,7 @@ function CUI:KillOnSightEntriesChanged(fromGuild, skipRefresh)
 	combinedEntries = nil
 	if not fromGuild then self:KillOnSightGuildEntriesChanged() end
 	self:UpdateKillOnSightMonitor(true)
+	RefreshDeathActions()
 	if not skipRefresh and self.optionsWindow and self.optionsWindow:IsShown() then
 		self:RefreshOptionsWindow()
 	end
@@ -140,16 +153,7 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 		return
 	end
 
-	local classColorHex = "ffffff"
-	if type(UnitClass) == "function" then
-		local ok, _, classFile = pcall(UnitClass, unit)
-		if ok and IsReadable(classFile) and RAID_CLASS_COLORS then
-			local color = RAID_CLASS_COLORS[classFile]
-			if color and color.r and color.g and color.b then
-				classColorHex = CUI:RGBPercToHex(color.r, color.g, color.b)
-			end
-		end
-	end
+	local classColorHex = GetClassColorHex(UnitClass, unit) or "ffffff"
 
 	rootDescription:CreateDivider()
 	if hasCharacter then
@@ -226,6 +230,7 @@ local function EnsureAlertFrame()
 end
 
 function CUI:UpdateKillOnSightAlertStyle()
+	if deathPrompt and deathPrompt:IsShown() then ApplyDeathPromptFont(deathPrompt) end
 	if not alertText then
 		return
 	end
@@ -521,4 +526,276 @@ function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	CheckNameplate("target")
 	CheckNameplate("focus")
 	CheckNameplate("mouseover")
+end
+
+local deathEvents, deathTimer
+local deathAttackers, selectedAttacker, addedAfterDeath
+
+local function Readable(value, kind)
+	return not (issecretvalue and issecretvalue(value)) and type(value) == kind
+end
+
+local function InBattleground()
+	local _, instanceType = IsInInstance()
+	return instanceType == "pvp"
+end
+
+local function ClearDeathPrompt()
+	if deathTimer then
+		deathTimer:Cancel()
+		deathTimer = nil
+	end
+	deathAttackers, selectedAttacker, addedAfterDeath = nil, nil, nil
+	if deathPrompt then
+		deathPrompt.reason:ClearFocus()
+		deathPrompt.reason:SetText("")
+		for _, button in ipairs(deathPrompt.buttons) do
+			button:SetScript("OnClick", nil)
+		end
+		deathPrompt:Hide()
+	end
+end
+
+local function GetDeathAttackers()
+	local ok, events = pcall(C_DeathRecap.GetRecapEvents)
+	local attackers, seen = {}, {}
+	if not ok or not Readable(events, "table") then return attackers end
+
+	local units = { "target", "focus", "mouseover" }
+	for _, plate in ipairs(C_NamePlate.GetNamePlates()) do
+		local unit = plate.namePlateUnitToken
+		if IsReadable(unit) then units[#units + 1] = unit end
+	end
+	for _, event in ipairs(events) do
+		if Readable(event, "table") then
+			local guid, name, amount = event.sourceGUID, event.sourceName, event.amount
+			if IsReadable(guid) and guid:match("^Player%-") and IsReadable(name) and name ~= ""
+				and Readable(amount, "number") and amount > 0 then
+				local attacker = seen[guid]
+				if not attacker then
+					attacker = {
+						name = name, reason = "",
+						classColor = GetClassColorHex(UnitClassFromGUID, guid),
+					}
+					for _, unit in ipairs(units) do
+						local guidOK, unitGUID = pcall(UnitGUID, unit)
+						if guidOK and IsReadable(unitGUID) and unitGUID == guid then
+							attacker.classColor = attacker.classColor or GetClassColorHex(UnitClass, unit)
+							local guild = GetUnitGuild(unit)
+							if IsReadable(guild) and guild ~= "" then attacker.guild = guild end
+							break
+						end
+					end
+					seen[guid] = attacker
+					attackers[#attackers + 1] = attacker
+				end
+				local overkill = event.overkill
+				if Readable(overkill, "number") and overkill > 0 then attacker.killer = true end
+			end
+		end
+	end
+	table.sort(attackers, function(a, b)
+		if a.killer ~= b.killer then return a.killer == true end
+		return a.name < b.name
+	end)
+	return attackers
+end
+
+local function DeathAttackerName(attacker)
+	local name = PlainText(attacker.name)
+	return attacker.classColor and CUI:ColorText("ff" .. attacker.classColor, name) or name
+end
+
+RefreshDeathActions = function()
+	if not selectedAttacker then return end
+	local prompt = deathPrompt
+	local attacker = selectedAttacker
+	prompt.identity:SetText(DeathAttackerName(attacker) .. (attacker.guild and (" · " .. PlainText(attacker.guild)) or ""))
+	for kind, button in pairs(prompt.actions) do
+		local name = kind == "guild" and attacker.guild or (kind == "character" and attacker.name)
+		local listed = name and FindMatch(name, kind)
+		button:SetShown(not not name)
+		button:SetEnabled(not listed)
+		local label = kind == "guild" and "Guild" or "Character"
+		button:SetText(listed and (label .. " already listed") or ("Add " .. kind))
+	end
+	for index, button in ipairs(prompt.buttons) do
+		if deathAttackers[index] == attacker then
+			button:LockHighlight()
+		else
+			button:UnlockHighlight()
+		end
+	end
+	prompt.dismiss:SetText(addedAfterDeath and "Done" or "Clean kill")
+end
+
+local function CreateDeathPrompt()
+	local prompt = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+	prompt:SetFrameStrata("DIALOG")
+	prompt:SetWidth(470)
+	prompt:SetClampedToScreen(true)
+	prompt:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+	prompt:SetBackdropColor(0.06, 0.07, 0.09, 0.97)
+	prompt:SetBackdropBorderColor(0.75, 0.28, 0.25)
+	prompt:Hide()
+
+	local title = prompt:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	title:SetPoint("TOPLEFT", 14, -12)
+	title:SetText("Add to Kill on Sight")
+	prompt.title = title
+	local scroll = CreateFrame("ScrollFrame", nil, prompt, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 14, -34)
+	scroll:SetWidth(416)
+	local rows = CreateFrame("Frame", nil, scroll)
+	rows:SetWidth(416)
+	scroll:SetScrollChild(rows)
+	prompt.scroll, prompt.rows, prompt.buttons = scroll, rows, {}
+
+	local identity = prompt:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	local identityFont, identitySize, identityFlags = identity:GetFont()
+	identity:SetFont(identityFont, identitySize + 2, identityFlags)
+	identity:SetPoint("BOTTOMLEFT", 14, 75)
+	identity:SetPoint("RIGHT", -14, 0)
+	identity:SetJustifyH("LEFT")
+	identity:SetWordWrap(false)
+	prompt.identity = identity
+
+	local label = prompt:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	label:SetPoint("BOTTOMLEFT", 14, 54)
+	label:SetText("Reason (optional)")
+	prompt.reasonLabel = label
+	local reason = CreateFrame("EditBox", nil, prompt, "InputBoxTemplate")
+	reason:SetPoint("LEFT", label, "RIGHT", 12, 0)
+	reason:SetPoint("RIGHT", -18, 0)
+	reason:SetHeight(26)
+	reason:SetAutoFocus(false)
+	reason:SetScript("OnEscapePressed", reason.ClearFocus)
+	reason:SetScript("OnEnterPressed", reason.ClearFocus)
+	reason:SetScript("OnTextChanged", function(self, userInput)
+		if userInput and selectedAttacker then selectedAttacker.reason = self:GetText() end
+	end)
+	prompt.reason = reason
+
+	prompt.actions = {}
+	for index, kind in ipairs({ "character", "guild" }) do
+		local button = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
+		button:SetSize(145, 24)
+		button:SetPoint("BOTTOMLEFT", 12 + (index - 1) * 150, 12)
+		button:SetScript("OnClick", function()
+			local attacker = selectedAttacker
+			if not attacker or not UnitIsDeadOrGhost("player") then return end
+			local name = kind == "character" and attacker.name or attacker.guild
+			if name and not FindMatch(name, kind) and CUI:AddKillOnSightEntry(name, kind, attacker.reason) then
+				addedAfterDeath = true
+				RefreshDeathActions()
+				if CUI.optionsWindow and CUI.optionsWindow:IsShown() then CUI:RefreshOptionsWindow() end
+			end
+		end)
+		prompt.actions[kind] = button
+	end
+	local dismiss = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
+	dismiss:SetSize(100, 24)
+	dismiss:SetPoint("BOTTOMRIGHT", -12, 12)
+	dismiss:SetScript("OnClick", ClearDeathPrompt)
+	prompt.dismiss = dismiss
+	return prompt
+end
+
+local function PositionDeathPrompt()
+	local release = not UnitIsGhost("player") and StaticPopup_FindVisible and StaticPopup_FindVisible("DEATH")
+	deathPrompt:ClearAllPoints()
+	if release then
+		deathPrompt:SetPoint("TOP", release, "BOTTOM", 0, -12)
+	else
+		deathPrompt:SetPoint("TOP", UIParent, "TOP", 0, -140)
+	end
+end
+
+ApplyDeathPromptFont = function(prompt)
+	local name = CUI.db.profile.killOnSight.alert.font.name
+	local font = LibStub("LibSharedMedia-3.0"):Fetch("font", name)
+	if not font then return end
+
+	local function Apply(widget)
+		local _, size, flags = widget:GetFont()
+		widget:SetFont(font, size, flags)
+	end
+
+	Apply(prompt.title)
+	Apply(prompt.identity)
+	Apply(prompt.reasonLabel)
+	Apply(prompt.reason)
+	Apply(prompt.dismiss:GetFontString())
+	for _, button in pairs(prompt.actions) do Apply(button:GetFontString()) end
+	for _, button in ipairs(prompt.buttons) do Apply(button:GetFontString()) end
+end
+
+local function ShowDeathPrompt()
+	deathPrompt = deathPrompt or CreateDeathPrompt()
+	local multiple = #deathAttackers > 1
+	local listHeight = multiple and math.min(#deathAttackers, 5) * 24 or 0
+	deathPrompt:SetHeight(136 + listHeight)
+	deathPrompt.scroll:SetShown(multiple)
+	deathPrompt.scroll:SetHeight(math.max(1, listHeight))
+	deathPrompt.rows:SetHeight(#deathAttackers * 24)
+	for index = 1, math.max(#deathPrompt.buttons, #deathAttackers) do
+		local button = deathPrompt.buttons[index]
+		local attacker = multiple and deathAttackers[index]
+		if attacker then
+			if not button then
+				button = CreateFrame("Button", nil, deathPrompt.rows, "UIPanelButtonTemplate")
+				button:SetSize(416, 24)
+				button:SetPoint("TOPLEFT", 0, -(index - 1) * 24)
+				deathPrompt.buttons[index] = button
+			end
+			button:SetText(DeathAttackerName(attacker) .. (attacker.killer and " · Killing blow" or ""))
+			button:SetScript("OnClick", function()
+				selectedAttacker = attacker
+				deathPrompt.reason:SetText(attacker.reason)
+				RefreshDeathActions()
+			end)
+			button:Show()
+		elseif button then
+			button:SetScript("OnClick", nil)
+			button:Hide()
+		end
+	end
+	deathPrompt.scroll:SetVerticalScroll(0)
+	selectedAttacker = deathAttackers[1]
+	RefreshDeathActions()
+	ApplyDeathPromptFont(deathPrompt)
+	PositionDeathPrompt()
+	deathPrompt:Show()
+end
+
+local function OnDeathEvent(_, event)
+	if event == "PLAYER_DEAD" then
+		ClearDeathPrompt()
+		if InBattleground() then return end
+		deathTimer = C_Timer.NewTimer(0, function()
+			deathTimer = nil
+			if not UnitIsDeadOrGhost("player") or InBattleground() then return end
+			deathAttackers = GetDeathAttackers()
+			if #deathAttackers > 0 then ShowDeathPrompt() end
+		end)
+	elseif not UnitIsDeadOrGhost("player") or InBattleground() then
+		ClearDeathPrompt()
+	elseif selectedAttacker then
+		PositionDeathPrompt()
+	end
+end
+
+function CUI:UpdateKillOnSightDeathPrompt()
+	ClearDeathPrompt()
+	if deathEvents then deathEvents:UnregisterAllEvents() end
+	local settings = self.db.profile.killOnSight
+	if not settings.active or not settings.deathPrompt or not (C_DeathRecap and C_DeathRecap.GetRecapEvents) then return end
+	if not deathEvents then
+		deathEvents = CreateFrame("Frame")
+		deathEvents:SetScript("OnEvent", OnDeathEvent)
+	end
+	deathEvents:RegisterEvent("PLAYER_DEAD")
+	deathEvents:RegisterEvent("PLAYER_ALIVE")
+	deathEvents:RegisterEvent("PLAYER_UNGHOST")
+	deathEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
 end
