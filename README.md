@@ -31,7 +31,7 @@ Maintain character and guild entries with a reason. The list is saved with the c
 
 When Kill on Sight is enabled, an opposing player's context menu can add their character or guild to the list. Nearby-match alerts have a separate setting, so you can use the context-menu actions without monitoring nearby players.
 
-Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
+Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The sound plays at most once every five seconds per matched player. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
 
 **Guild Sync** is optional for each profile and guild. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
 

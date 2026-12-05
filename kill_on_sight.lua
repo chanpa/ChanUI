@@ -1,8 +1,11 @@
 local CUI = CUI
 
+local SOUND_COOLDOWN = 5
+
 local monitor
 local alertedUnits = {}
 local alertedIdentityCounts = {}
+local soundCooldowns = {}
 local alertFrame
 local alertText
 local alertGeneration = 0
@@ -298,14 +301,25 @@ local function ShowKillOnSightAlert(entry, label, characterName)
 	end)
 end
 
-local function PlayKillOnSightSound()
+local function PlayKillOnSightSound(identity)
 	local soundName = CUI.db.profile.killOnSight.alert.sound
 	if not soundName or soundName == "" then
 		return
 	end
 	local soundPath = LibStub("LibSharedMedia-3.0"):Fetch("sound", soundName)
-	if soundPath then
+	if not soundPath then
+		return
+	end
+
+	local now = GetTime()
+	for playerIdentity, expires in pairs(soundCooldowns) do
+		if expires <= now then
+			soundCooldowns[playerIdentity] = nil
+		end
+	end
+	if not soundCooldowns[identity] then
 		PlaySoundFile(soundPath, "Master")
+		soundCooldowns[identity] = now + SOUND_COOLDOWN
 	end
 end
 
@@ -422,7 +436,7 @@ local function CheckNameplate(unit)
 					DEFAULT_CHAT_FRAME:AddMessage(message)
 				end
 				ShowKillOnSightAlert(entry, label, characterName)
-				PlayKillOnSightSound()
+				PlayKillOnSightSound(identity)
 			end
 		end
 	else
@@ -454,6 +468,7 @@ function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 		end
 		wipe(alertedUnits)
 		wipe(alertedIdentityCounts)
+		wipe(soundCooldowns)
 		if not settings.active then
 			previewActive = false
 		end
@@ -500,6 +515,7 @@ function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	if not keepAlertedUnits then
 		wipe(alertedUnits)
 		wipe(alertedIdentityCounts)
+		wipe(soundCooldowns)
 	end
 	ScanVisibleNameplates()
 	CheckNameplate("target")
