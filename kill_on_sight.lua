@@ -156,20 +156,29 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 		end
 		local characterLabel = string.format("|cff479bffCUI:|r Add |cff%s%s|r to Kill on Sight", classColorHex, name)
 		rootDescription:CreateButton(characterLabel, function()
-			CUI:AddKillOnSightEntry(characterName, "character")
+			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(characterName, "character") end
 		end)
 	end
 	if hasGuild then
 		rootDescription:CreateButton("|cff479bffCUI:|r Add Guild to Kill on Sight", function()
-			CUI:AddKillOnSightEntry(guild, "guild")
+			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(guild, "guild") end
 		end)
 	end
 end
 
-local function RegisterKillOnSightMenu()
-	if Menu and Menu.ModifyMenu then
-		for _, menuTag in ipairs({ "MENU_UNIT_TARGET", "MENU_UNIT_ENEMY_PLAYER", "MENU_UNIT_PLAYER" }) do
-			Menu.ModifyMenu(menuTag, AddKillOnSightMenuItems)
+local MENU_TAGS = { "MENU_UNIT_TARGET", "MENU_UNIT_ENEMY_PLAYER", "MENU_UNIT_PLAYER" }
+local menuRegistrations = {}
+
+local function UpdateKillOnSightMenu(active)
+	for _, tag in ipairs(MENU_TAGS) do
+		local registration = menuRegistrations[tag]
+		if active and not registration and Menu and Menu.ModifyMenu then
+			-- Forever 1.60.1's Blizzard_Menu returns a CallbackRegistry handle.
+			-- On clients without a handle, keep one registration with the active guard.
+			menuRegistrations[tag] = Menu.ModifyMenu(tag, AddKillOnSightMenuItems) or true
+		elseif not active and type(registration) == "table" and registration.Unregister then
+			registration:Unregister()
+			menuRegistrations[tag] = nil
 		end
 	end
 end
@@ -435,6 +444,7 @@ end
 
 function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	local settings = self.db.profile.killOnSight
+	UpdateKillOnSightMenu(settings.active)
 	if not settings.active or not settings.enabled then
 		if monitor then
 			monitor:UnregisterAllEvents()
@@ -496,5 +506,3 @@ function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	CheckNameplate("focus")
 	CheckNameplate("mouseover")
 end
-
-RegisterKillOnSightMenu()
