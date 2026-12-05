@@ -333,7 +333,17 @@ local function AddDisabledOverlay(parent, width, top, height, groupName)
 	return overlay
 end
 
+-- Ordinary rows default to the full section width. A fraction narrows the
+-- row in the standalone layout without placing another control beside it.
+local function ControlRowWidth(option, width)
+	if type(option.width) == "number" and option.width > 0 and option.width < 1 then
+		return width * option.width
+	end
+	return width
+end
+
 local function ControlRowHeight(option)
+	if option.type == "description" then return 40 end
 	if option.multiline then
 		local controlTop = option.hideName and 10 or (option.desc and 52 or 31)
 		local lineCount = type(option.multiline) == "number" and option.multiline or 4
@@ -381,9 +391,11 @@ local function AddPanelLegend(panel, text, accent)
 end
 
 local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
+	width = ControlRowWidth(option, width)
+	local height = ControlRowHeight(option)
 	local row = CreateFrame("Frame", nil, parent)
 	row:SetPoint("TOPLEFT", 0, -y)
-	row:SetSize(width, ControlRowHeight(option))
+	row:SetSize(width, height)
 	if not parent.uiSection then Fill(row, SURFACE) end
 	local label
 	if not option.hideName then
@@ -742,11 +754,10 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		-- color control that background is the actual color sample, so preserve it.
 		swatch:SetScript("OnEnter", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 		swatch:SetScript("OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
-	elseif option.type == "description" then
+	elseif option.type == "description" and label then
 		label:SetText(option.getText and option.getText() or option.name or "")
-		row:SetHeight(40)
 	end
-	return row:GetHeight()
+	return height
 end
 
 function CUI:SelectOptionsTab(key)
@@ -887,9 +898,8 @@ function CUI:RefreshOptionsWindow()
 						context.y = context.y + 34
 					end
 				else
-					local rowHeight = ControlRowHeight(item)
-					local row = AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
-					context.y = context.y + math.max(row, rowHeight) + 6
+					local rowHeight = AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
+					context.y = context.y + rowHeight + 6
 				end
 			end
 		end
