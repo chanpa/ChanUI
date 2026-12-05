@@ -26,7 +26,7 @@ do
 				self:Render()
 			end
 			widget.Render = function(self)
-				local entries = CUI.db.profile.killOnSight.entries
+				local entries = CUI:GetKillOnSightEntries()
 				local width = math.max(self.frame:GetWidth(), 300)
 				local y = 0
 				local x = 0
@@ -40,6 +40,7 @@ do
 					row.bg = row:CreateTexture(nil, "BACKGROUND")
 					row.bg:SetAllPoints()
 					row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+					row.attribution = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 					row.reason = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 					row.disclosure = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 					row.accent = row:CreateTexture(nil, "OVERLAY")
@@ -75,6 +76,7 @@ do
 				header.name:SetText(label)
 				header.name:SetTextColor(isGuild and 0.82 or 0.84, isGuild and 1 or 0.94, isGuild and 0.84 or 1)
 				header.name:Show()
+				header.attribution:Hide()
 				header.reason:ClearAllPoints()
 				header.reason:SetPoint("LEFT", header, "LEFT", columnWidth * 0.48 + 18, 0)
 				header.reason:SetPoint("RIGHT", header, "RIGHT", -28, 0)
@@ -89,10 +91,11 @@ do
 				header.removeHit:Hide()
 				y = y + 32
 			end
-			local function AddEntry(index, entry, kind, stripeIndex)
+			local function AddEntry(entry, kind, stripeIndex)
 				local row = GetRow(rowIndex + 1)
 				rowIndex = rowIndex + 1
-				local expanded = CUI.killOnSightExpandedEntry == index
+				local expanded = CUI.killOnSightExpandedEntry == entry.key
+				local personal = entry.personal
 				row:ClearAllPoints()
 				row.accent:Hide()
 				row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
@@ -103,13 +106,24 @@ do
 				local baseB = expanded and (isGuild and 0.19 or 0.32) or (isGuild and 0.13 or 0.16)
 				row.bg:SetColorTexture(baseR, baseG, baseB, 0.96)
 				row.name:ClearAllPoints()
-				row.name:SetPoint("LEFT", 10, 0)
+				row.name:SetPoint("TOPLEFT", 10, -8)
 				row.name:SetFont(KOS_FONT, 14, "")
 				row.name:SetWidth(columnWidth * 0.48)
 				row.name:SetJustifyH("LEFT")
 				row.name:SetText(entry.name)
 				row.name:SetTextColor(0.94, 0.94, 0.98)
 				row.name:Show()
+				row.attribution:ClearAllPoints()
+				row.attribution:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -29)
+				row.attribution:SetWidth(columnWidth - 38)
+				row.attribution:SetJustifyH("LEFT")
+				row.attribution:SetWordWrap(true)
+				row.attribution:SetFont(KOS_FONT, 11, "")
+				row.attribution:SetTextColor(0.65, 0.68, 0.74)
+				row.attribution:SetText(entry.attribution)
+				row.attribution:Show()
+				local rowHeight = math.max(38, row.attribution:GetStringHeight() + 37)
+				row:SetHeight(rowHeight)
 				row.reason:ClearAllPoints()
 				row.reason:SetFont(KOS_FONT, 12, "")
 				row.reason:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
@@ -140,6 +154,7 @@ do
 				row.editHit:SetScript("OnLeave", function() row.bg:SetColorTexture(baseR, baseG, baseB, 0.96) end)
 				row.editHit:SetScript("OnClick", function(owner, button)
 					if button == "RightButton" then
+						if not personal then return end
 						if CUI.killOnSightContextMenu then CUI.killOnSightContextMenu:Hide() end
 						local menu = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
 						CUI.killOnSightContextMenu = menu
@@ -169,7 +184,7 @@ do
 						menu:SetScript("OnEnter", function(frame) frame:SetBackdropColor(0.24, 0.10, 0.12, 1) end)
 						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.045, 0.055, 0.075, 1) end)
 						menu:SetScript("OnClick", function(frame)
-							table.remove(CUI.db.profile.killOnSight.entries, index)
+							CUI:RemoveKillOnSightEntry(personal)
 							CUI.killOnSightExpandedEntry = nil
 							frame:Hide()
 							RefreshOptions()
@@ -191,11 +206,11 @@ do
 					if expanded then
 						CUI.killOnSightExpandedEntry = nil
 					else
-						CUI.killOnSightExpandedEntry = index
+						CUI.killOnSightExpandedEntry = entry.key
 					end
 					RefreshOptions()
 				end)
-				y = y + 34
+				y = y + rowHeight + 2
 				if expanded then
 					rowIndex = rowIndex + 1
 					local detail = GetRow(rowIndex)
@@ -204,6 +219,7 @@ do
 				detail:SetSize(columnWidth, 48)
 					detail.bg:SetColorTexture(isGuild and 0.13 or 0.16, isGuild and 0.21 or 0.18, isGuild and 0.16 or 0.23, 0.96)
 					detail.name:Hide()
+					detail.attribution:Hide()
 					detail.reason:Hide()
 					detail.disclosure:Hide()
 					detail.accent:Hide()
@@ -211,34 +227,39 @@ do
 					detail.input:ClearAllPoints()
 					detail.input:SetPoint("LEFT", detail, "LEFT", 12, 0)
 				detail.input:SetWidth(columnWidth * 0.62)
-					detail.input:SetText(entry.reason or "")
+					detail.input:SetText(personal and personal.reason or "")
 					detail.input:SetScript("OnEnterPressed", function(input)
-						entry.reason = input:GetText()
+						CUI:SetKillOnSightEntryReason(personal, input:GetText())
 						input:ClearFocus()
 						RefreshOptions()
 					end)
 					detail.input:SetScript("OnEditFocusLost", function(input)
-						if input:GetText() ~= (entry.reason or "") then
-							entry.reason = input:GetText()
-							RefreshOptions()
-						end
+						if personal then CUI:SetKillOnSightEntryReason(personal, input:GetText()) end
 					end)
-					detail.input:Show()
+					detail.input:SetShown(personal ~= nil)
 					detail.remove:ClearAllPoints()
 					detail.remove:SetPoint("RIGHT", detail, "RIGHT", -14, 0)
 					detail.remove:SetFont(KOS_FONT, 12, "")
 					detail.remove:SetText("Remove")
 					detail.remove:SetTextColor(1, 0.38, 0.38)
-					detail.remove:Show()
+					detail.remove:SetShown(personal ~= nil)
 					detail.removeHit:ClearAllPoints()
 					detail.removeHit:SetAllPoints(detail.remove)
 					detail.removeHit:SetScript("OnClick", function()
-						table.remove(CUI.db.profile.killOnSight.entries, index)
+						CUI:RemoveKillOnSightEntry(personal)
 						CUI.killOnSightExpandedEntry = nil
 						RefreshOptions()
 					end)
-					detail.removeHit:Show()
-					y = y + 50
+					detail.removeHit:SetShown(personal ~= nil)
+					detail.reason:ClearAllPoints()
+					detail.reason:SetPoint("TOPLEFT", detail, "TOPLEFT", 12, personal and -40 or -10)
+					detail.reason:SetWidth(columnWidth - 24)
+					detail.reason:SetWordWrap(true)
+					detail.reason:SetText(table.concat(entry.details, "\n"))
+					detail.reason:Show()
+					local detailHeight = detail.reason:GetStringHeight() + (personal and 50 or 20)
+					detail:SetHeight(detailHeight)
+					y = y + detailHeight + 2
 				end
 			end
 			for _, kind in ipairs({ "character", "guild" }) do
@@ -247,10 +268,10 @@ do
 				AddHeader(kind == "character" and "Characters" or "Guilds", kind)
 				local count = 0
 				local stripeIndex = 0
-				for index, entry in ipairs(entries) do
+				for _, entry in ipairs(entries) do
 					if (entry.type or "character") == kind then
 						stripeIndex = stripeIndex + 1
-						AddEntry(index, entry, kind, stripeIndex)
+						AddEntry(entry, kind, stripeIndex)
 						count = count + 1
 					end
 				end
@@ -264,6 +285,7 @@ do
 					empty.bg:SetColorTexture(0.10, 0.11, 0.14, 0.75)
 					empty.name:SetPoint("LEFT", empty, "LEFT", 10, 0)
 					empty.name:SetFont(KOS_FONT, 12, "")
+					empty.attribution:Hide()
 					empty.name:SetText("No " .. kind .. " entries")
 					empty.name:SetTextColor(0.52, 0.54, 0.60)
 					empty.name:Show()
@@ -875,23 +897,10 @@ GetKillOnSightOptions = function()
 	local function AddEntry(kind)
 		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
 		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
-		local name = (CUI[nameKey] or ""):match("^%s*(.-)%s*$")
-		local reason = (CUI[reasonKey] or ""):match("^%s*(.-)%s*$")
-		if name == "" then return end
-		local entries = CUI.db.profile.killOnSight.entries
-		for _, entry in ipairs(entries) do
-			if (entry.type or "character") == kind and entry.name:lower() == name:lower() then
-				entry.reason = reason
-				CUI[nameKey], CUI[reasonKey] = "", ""
-				CUI:UpdateKillOnSightMonitor()
-				RefreshKillOnSightOptions()
-				return
-			end
+		if CUI:AddKillOnSightEntry(CUI[nameKey], kind, CUI[reasonKey] or "") then
+			CUI[nameKey], CUI[reasonKey] = "", ""
+			RefreshKillOnSightOptions()
 		end
-		table.insert(entries, { type = kind, name = name, reason = reason })
-		CUI[nameKey], CUI[reasonKey] = "", ""
-		CUI:UpdateKillOnSightMonitor()
-		RefreshKillOnSightOptions()
 	end
 	local function EntryForm(kind, label, order)
 		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
@@ -935,6 +944,7 @@ GetKillOnSightOptions = function()
 					get = function() return CUI.db.profile.killOnSight.active end,
 					set = function(_, value)
 						CUI.db.profile.killOnSight.active = value
+						CUI:UpdateKillOnSightGuildSync()
 						CUI:UpdateKillOnSightMonitor()
 					end,
 				},
@@ -1018,6 +1028,31 @@ GetKillOnSightOptions = function()
 			},
 		},
 	}
+	args.guildSync = {
+		type = "group", name = "Guild Sync", section = true, order = 1,
+		args = {
+			enabled = {
+				type = "toggle", name = "Enable Guild Sync", order = 1,
+				desc = "Share all personal Kill on Sight entries, author names, and reasons with your current guild. Offline guildmates may retain their last copy after you turn this off.",
+				get = function()
+					local _, _, enabled = CUI:GetKillOnSightGuildSyncSettings()
+					return enabled
+				end,
+				set = function(_, enabled) CUI:SetKillOnSightGuildSync(enabled) end,
+				disabled = function()
+					local guild = CUI:GetKillOnSightGuildSyncSettings()
+					return not guild or not CUI.db.profile.killOnSight.active
+				end,
+			},
+			status = {
+				type = "description", order = 2,
+				getText = function()
+					local _, name, _, status = CUI:GetKillOnSightGuildSyncSettings()
+					return name and (name .. " · " .. status) or status
+				end,
+			},
+		},
+	}
 	args.entriesTable = {
 		type = "description",
 		name = " ",
@@ -1072,11 +1107,13 @@ local function DefaultBackdrop()
 end
 
 local defaultOptions = {
+	char = { kosGuildCache = {}, kosWithdrawals = {} },
 	profile = {
 		killOnSight = {
 			active = false,
 			enabled = false,
 			entries = {},
+			guildSync = {},
 			alert = {
 				chat = true,
 				sound = "",
@@ -1231,6 +1268,8 @@ function CUI:ProfileChanged()
 	self:EnableGuildlist()
 	self:UpdateGossipAutoclick()
 	self:EnableStaticPopupAutoAccept()
+	self.killOnSightExpandedEntry = nil
+	self:UpdateKillOnSightGuildSync()
 	self:UpdateKillOnSightMonitor()
 	self.configOptions.args.socials.args = GetSocialOptions()
 	self.configOptions.args.tweaks.args = GetTweaksOptions()

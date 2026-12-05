@@ -743,7 +743,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		swatch:SetScript("OnEnter", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 		swatch:SetScript("OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" then
-		label:SetText(option.name or "")
+		label:SetText(option.getText and option.getText() or option.name or "")
 		row:SetHeight(40)
 	end
 	return row:GetHeight()
@@ -1047,7 +1047,7 @@ function CUI:RefreshOptionsWindow()
 		content:SetHeight(math.max(columnsTop + tallest + 10, 1))
 	elseif window.activeTab == "killOnSight" then
 		local alertsContext = NewContext(content, width, 0)
-		RenderGroup({ args = { monitoring = page.args.monitoring } }, 1, false, alertsContext)
+		RenderGroup({ args = { monitoring = page.args.monitoring, guildSync = page.args.guildSync } }, 1, false, alertsContext)
 
 		local formTop = alertsContext.y
 		local gap = 16

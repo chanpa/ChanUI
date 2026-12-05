@@ -14,6 +14,7 @@ function CUI:OnEnable()
 	self:EnableGuildlist()
 	self:EnableGossipAutoclick()
 	self:EnableStaticPopupAutoAccept()
+	self:UpdateKillOnSightGuildSync()
 	self:UpdateKillOnSightMonitor()
 end
 

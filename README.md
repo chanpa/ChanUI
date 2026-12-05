@@ -33,6 +33,10 @@ When Kill on Sight is enabled, an opposing player's context menu can add their c
 
 Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
 
+**Guild Sync** is optional for each profile and guild. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
+
+Guild contributions remain available while their authors are offline. Removing your own entry leaves other members’ contributions in place. Turning sync off hides guild entries immediately and attempts to withdraw your shared list. Offline guildmates may retain their last copy until they receive an update or confirm you have left the guild.
+
 ## Profiles
 
 Enter a name to create and switch to a profile. From each profile row, switch to it, copy it into the current profile, reset it to defaults, or delete it. Social list settings, tweaks, and Kill on Sight entries are stored with the profile.

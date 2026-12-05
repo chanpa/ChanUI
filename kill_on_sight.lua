@@ -17,24 +17,107 @@ local function Trim(value)
 	return type(value) == "string" and value:match("^%s*(.-)%s*$") or ""
 end
 
-function CUI:AddKillOnSightEntry(name, entryType)
-	name = Trim(name)
-	if name == "" or (entryType ~= "character" and entryType ~= "guild") then
-		return false
+local combinedEntries, entriesByKey
+local combinedProfile
+
+local function EntryKey(kind, name)
+	return kind .. ":" .. name:lower()
+end
+
+local function PlainText(text)
+	return (text:gsub("|", "||"))
+end
+
+function CUI:GetKillOnSightEntries()
+	local settings = self.db.profile.killOnSight
+	if combinedEntries and combinedProfile == settings then return combinedEntries end
+	combinedProfile, combinedEntries, entriesByKey = settings, {}, {}
+	local player = self:GetKillOnSightPlayer()
+	local function Add(entry, publisher)
+		local kind = entry.type or "character"
+		local key = EntryKey(kind, entry.name)
+		local row = entriesByKey[key]
+		if not row then
+			row = { key = key, type = kind, name = PlainText(entry.name), reason = "", authors = {}, details = {} }
+			entriesByKey[key] = row
+			combinedEntries[#combinedEntries + 1] = row
+		end
+		if not publisher then row.personal = entry end
+		local reason = PlainText(entry.reason or "")
+		if row.reason == "" then row.reason = reason end
+		local author = entry.author
+		local label = author and ((player and author:lower() == player:lower()) and "you" or PlainText(author))
+			or (publisher and ("Original author unknown · Shared by " .. PlainText(publisher)) or "Original author unknown")
+		row.authors[label] = author ~= nil
+		row.details[#row.details + 1] = label .. (reason ~= "" and (" · " .. reason) or "")
 	end
+	for _, entry in ipairs(settings.entries) do Add(entry) end
+	local cache = self:GetKillOnSightGuildContributions() or {}
+	local publishers = {}
+	for sender in pairs(cache) do publishers[#publishers + 1] = sender end
+	table.sort(publishers)
+	for _, sender in ipairs(publishers) do
+		local snapshot = cache[sender]
+		for _, entry in ipairs(snapshot.entries) do Add(entry, snapshot.publisher) end
+	end
+	for _, row in ipairs(combinedEntries) do
+		local known, unknown = {}, {}
+		for author, isKnown in pairs(row.authors) do
+			local labels = isKnown and known or unknown
+			labels[#labels + 1] = author
+		end
+		table.sort(known)
+		table.sort(unknown)
+		if known[1] then table.insert(unknown, 1, "Added by " .. table.concat(known, ", ")) end
+		row.attribution = table.concat(unknown, "\n")
+	end
+	return combinedEntries
+end
+
+function CUI:KillOnSightEntriesChanged(fromGuild, skipRefresh)
+	combinedEntries = nil
+	if not fromGuild then self:KillOnSightGuildEntriesChanged() end
+	self:UpdateKillOnSightMonitor(true)
+	if not skipRefresh and self.optionsWindow and self.optionsWindow:IsShown() then
+		self:RefreshOptionsWindow()
+	end
+end
+
+function CUI:AddKillOnSightEntry(name, entryType, reason)
+	name = Trim(name)
+	if name == "" or (entryType ~= "character" and entryType ~= "guild") then return false end
 	local entries = self.db.profile.killOnSight.entries
+	local key = EntryKey(entryType, name)
 	for _, entry in ipairs(entries) do
-		if (entry.type or "character") == entryType and entry.name:lower() == name:lower() then
-			return false
+		if EntryKey(entry.type or "character", entry.name) == key then
+			if reason == nil then return false end
+			self:SetKillOnSightEntryReason(entry, Trim(reason))
+			return true
 		end
 	end
-	table.insert(entries, { type = entryType, name = name, reason = "" })
-	self:UpdateKillOnSightMonitor()
-	if self.configOptions then
-		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
-	end
-	if self.RefreshOptionsWindow then self:RefreshOptionsWindow() end
+	entries[#entries + 1] = { type = entryType, name = name, reason = Trim(reason), author = self:GetKillOnSightPlayer() }
+	self:KillOnSightEntriesChanged(false, reason ~= nil)
 	return true
+end
+
+function CUI:SetKillOnSightEntryReason(entry, reason)
+	for _, current in ipairs(self.db.profile.killOnSight.entries) do
+		if current == entry and (entry.reason or "") ~= reason then
+			entry.reason = reason
+			self:KillOnSightEntriesChanged(false, true)
+			return
+		end
+	end
+end
+
+function CUI:RemoveKillOnSightEntry(entry)
+	for index, current in ipairs(self.db.profile.killOnSight.entries) do
+		if current == entry then
+			table.remove(self.db.profile.killOnSight.entries, index)
+			self:KillOnSightEntriesChanged(false, true)
+			return
+		end
+	end
 end
 
 local function AddKillOnSightMenuItems(_, rootDescription, contextData)
@@ -218,21 +301,15 @@ local function PlayKillOnSightSound()
 end
 
 IsReadable = function(value)
-	return value ~= nil and type(value) == "string" and (not issecretvalue or not issecretvalue(value))
+	return not (issecretvalue and issecretvalue(value)) and type(value) == "string"
 end
 
 local function FindMatch(value, entryType)
 	if not IsReadable(value) then
 		return nil
 	end
-	local normalized = value:lower()
-	for _, entry in ipairs(CUI.db.profile.killOnSight.entries) do
-		local currentType = entry.type or "character"
-		if currentType == entryType and entry.name:lower() == normalized then
-			return entry
-		end
-	end
-	return nil
+	CUI:GetKillOnSightEntries()
+	return entriesByKey[EntryKey(entryType, value)]
 end
 
 GetUnitName = function(unit)
@@ -356,7 +433,7 @@ local function ScanVisibleNameplates()
 	end
 end
 
-function CUI:UpdateKillOnSightMonitor()
+function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	local settings = self.db.profile.killOnSight
 	if not settings.active or not settings.enabled then
 		if monitor then
@@ -410,8 +487,10 @@ function CUI:UpdateKillOnSightMonitor()
 	monitor:RegisterEvent("PLAYER_TARGET_CHANGED")
 	monitor:RegisterEvent("PLAYER_FOCUS_CHANGED")
 	monitor:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-	wipe(alertedUnits)
-	wipe(alertedIdentityCounts)
+	if not keepAlertedUnits then
+		wipe(alertedUnits)
+		wipe(alertedIdentityCounts)
+	end
 	ScanVisibleNameplates()
 	CheckNameplate("target")
 	CheckNameplate("focus")
