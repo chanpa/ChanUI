@@ -81,3 +81,165 @@ function CUI:UpdateSocialRootPosition(fontString, positioning)
 		positioning.relY
 	)
 end
+
+local function EnsureSortArrowReleaseHook(cell)
+	if cell.SortArrowReleaseHooked then return end
+	local onRelease = cell.OnRelease
+	cell.OnRelease = function(self, ...)
+		if onRelease then onRelease(self, ...) end
+		if self.SortArrowTexture then
+			self.SortArrowTexture:Hide()
+			self.SortArrowTexture:ClearAllPoints()
+		end
+		self:SetRightPadding(0)
+		self:SetMinWidth(nil)
+	end
+	cell.SortArrowReleaseHooked = true
+end
+
+local function SetSortIndicator(cell, priority, direction)
+	EnsureSortArrowReleaseHook(cell)
+	if cell.SortArrowTexture then
+		cell.SortArrowTexture:Hide()
+	end
+	local label = cell:GetText():gsub("%s+%[%d+%]$", "")
+	if not priority then
+		cell:SetRightPadding(0)
+		cell:SetMinWidth(nil)
+		cell:SetText(label)
+		cell:OnContentChanged()
+		return
+	end
+	cell:SetText(label .. " [" .. priority .. "]")
+	cell:SetRightPadding(cell:GetJustifyH() == "RIGHT" and 12 or 0)
+	local textWidth = cell.FontString:GetStringWidth()
+	cell:SetMinWidth(textWidth + 14)
+	cell:OnContentChanged()
+	local arrow = cell.SortArrowTexture
+	if not arrow then
+		arrow = cell:CreateTexture(nil, "OVERLAY")
+		cell.SortArrowTexture = arrow
+		arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
+		arrow:SetSize(9, 8)
+	end
+	arrow:ClearAllPoints()
+	local justification = cell:GetJustifyH()
+	if justification == "LEFT" then
+		arrow:SetPoint("LEFT", cell, "LEFT", cell:GetLeftPadding() + textWidth, direction == "asc" and 1 or -1)
+	elseif justification == "RIGHT" then
+		arrow:SetPoint("LEFT", cell, "RIGHT", -cell:GetRightPadding(), direction == "asc" and 1 or -1)
+	else
+		arrow:SetPoint("LEFT", cell, "CENTER", textWidth / 2, direction == "asc" and 1 or -1)
+	end
+	if direction == "asc" then
+		arrow:SetTexCoord(0, 0.5625, 1, 0)
+	else
+		arrow:SetTexCoord(0, 0.5625, 0, 1)
+	end
+	arrow:Show()
+end
+
+function CUI:AddSocialSortIndicators(headerRow, columns, sorting, onSort)
+	for columnIndex, column in pairs(columns) do
+		local priority, direction = self:GetSocialSortPriority(sorting, column)
+		SetSortIndicator(headerRow:GetCell(columnIndex), priority, direction)
+	end
+	headerRow:SetScript("OnMouseDown", function(_, _, button)
+		if button ~= "LeftButton" then
+			return
+		end
+		local cursorX = GetCursorPosition() / headerRow:GetEffectiveScale()
+		for columnIndex, column in pairs(columns) do
+			local cell = headerRow:GetCell(columnIndex)
+			if cursorX >= cell:GetLeft() and cursorX <= cell:GetRight() then
+				onSort(column)
+				return
+			end
+		end
+	end)
+end
+
+local QT = LibStub("LibQTip-2.0")
+
+function CUI:CreateSocialListView(settingsKey, rootName, tooltipName, fontPrefix, headerFontName)
+	local view = {}
+
+	function view:Create(onEnter)
+		local header = CUI.db.profile.socials[settingsKey].header
+		self.root = CUI:CreateSocialRoot(rootName, header, onEnter, function()
+			self.tooltip:Hide()
+			CUI:OpenOptions()
+		end)
+		self.text = self.root.ChanUIHeaderText or self.root:CreateFontString(nil, "OVERLAY")
+		self.root.ChanUIHeaderText = self.text
+		self:SetHeaderFont()
+		self:SetPosition()
+	end
+
+	function view:SetHeaderFont()
+		local font = CUI.db.profile.socials[settingsKey].header.font
+		CUI:SetFont(self.text, font.name, font.size, font.outline, headerFontName)
+	end
+
+	function view:SetText(message)
+		CUI:UpdateSocialRootText(self.text, message or self.text:GetText(), CUI.db.profile.socials[settingsKey].header)
+	end
+
+	function view:SetStyle()
+		CUI:UpdateSocialRootStyle(self.root, CUI.db.profile.socials[settingsKey].header)
+	end
+
+	function view:SetPosition()
+		CUI:UpdateSocialRootPosition(self.text, CUI.db.profile.socials[settingsKey].header.positioning)
+	end
+
+	function view:SetListFont()
+		self.normalFont, self.headerFont, self.headlineFont =
+			CUI:CreateSocialListFonts(fontPrefix, CUI.db.profile.socials[settingsKey].list.font)
+	end
+
+	function view:BeginTooltip(cols, ...)
+		local tooltip = QT:AcquireTooltip(tooltipName, cols, ...)
+		self.tooltip = tooltip
+		tooltip:SmartAnchorTo(self.root):SetAutoHideDelay(0.05, self.root):Clear()
+		CUI:UpdateSocialRootStyle(tooltip, CUI.db.profile.socials[settingsKey].list)
+		tooltip:SetDefaultHeadingFont(self.headerFont)
+		tooltip:SetDefaultFont(self.normalFont)
+		tooltip:AddRow(" ")
+		tooltip:AddRow(" ")
+		return tooltip
+	end
+
+	function view:ShowTooltip()
+		local tooltip = self.tooltip
+		tooltip:SetMaxHeight(GetScreenHeight() * 0.5)
+		tooltip:UpdateLayout()
+		CUI:StyleSlider(tooltip)
+		tooltip:Show()
+	end
+
+	function view:ReleaseTooltip()
+		if self.tooltip then
+			self.tooltip:Hide()
+			self.tooltip:Release()
+			self.tooltip = nil
+		end
+	end
+
+	function view:Destroy()
+		self:ReleaseTooltip()
+		if self.root then
+			self.root:Hide()
+			self.root:SetScript("OnEnter", nil)
+			self.root:SetScript("OnMouseDown", nil)
+			self.root = nil
+		end
+		if self.text then
+			self.text:Hide()
+			self.text = nil
+		end
+		self.normalFont, self.headerFont, self.headlineFont = nil, nil, nil
+	end
+
+	return view
+end

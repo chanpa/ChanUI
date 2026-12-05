@@ -2,6 +2,12 @@
 
 ## Issues
 
+### Social list roots with no tooltip
+
+Hovering an empty Friendlist calls the undefined `SetFriendText`.
+Right-clicking either social list root before its tooltip has been acquired
+calls `Hide()` on a nil tooltip. These paths predate the UI refactor.
+
 ### Throttle KOS warnings
 
 Currently the alert for KOS can sound multiple times in a few seconds if you
