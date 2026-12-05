@@ -167,7 +167,9 @@ function CUI:CreateSocialListView(settingsKey, rootName, tooltipName, fontPrefix
 	function view:Create(onEnter)
 		local header = CUI.db.profile.socials[settingsKey].header
 		self.root = CUI:CreateSocialRoot(rootName, header, onEnter, function()
-			self.tooltip:Hide()
+			if self.tooltip then
+				self.tooltip:Hide()
+			end
 			CUI:OpenOptions()
 		end)
 		self.text = self.root.ChanUIHeaderText or self.root:CreateFontString(nil, "OVERLAY")

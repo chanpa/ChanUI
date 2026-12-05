@@ -158,7 +158,7 @@ end
 
 local function ShowFriendlist()
 	if online <= 0 then
-		CUI:SetFriendText(CUI:CreateSocialOnlineString("Friends", 0))
+		CUI:SetFriendsText(CUI:CreateSocialOnlineString("Friends", 0))
 		return
 	end
 
