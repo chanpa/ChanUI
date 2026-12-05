@@ -7,14 +7,6 @@
 Currently the alert for KOS can sound multiple times in a few seconds if you
 mouseover, target, nameplates out and in of view.
 
-## Known implementation gaps
-
-Source audit, 5 December 2026. These are existing discrepancies to address when working on the affected code. Remove entries as their fixes land.
-
-| Area               | Finding and repair direction                                                                                                                                                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Frame lifetime     | `RefreshOptionsWindow` hides and detaches the old content tree and allocates another on each refresh. WoW frames persist for the session. Reuse page frames or pool controls on this path, and exercise repeated tab switches, setting edits, and profile switches.                                          |
-
 ## Major Features
 
 ### Blacklist

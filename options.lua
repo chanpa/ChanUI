@@ -34,6 +34,7 @@ do
 				self:Render()
 			end
 			widget.Render = function(self)
+				if self.contextMenu then self.contextMenu:Hide() end
 				for _, row in ipairs(self.rows) do
 					row.input:ClearFocus()
 					row.input:SetScript("OnEnterPressed", nil)
@@ -168,8 +169,17 @@ do
 					if button == "RightButton" then
 						if not personal then return end
 						if CUI.killOnSightContextMenu then CUI.killOnSightContextMenu:Hide() end
-						local menu = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
+						local menu = self.contextMenu
+						if not menu then
+							menu = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
+							self.contextMenu = menu
+							local text = UI.Font(menu, 12, { 0.96, 0.92, 0.92 })
+							text:SetPoint("CENTER")
+							text:SetText("Remove entry")
+						end
 						CUI.killOnSightContextMenu = menu
+						menu:ClearAllPoints()
+						menu.outsideTime = 0
 						menu:SetSize(180, 40)
 						menu:SetFrameStrata("TOOLTIP")
 						menu:SetClampedToScreen(true)
@@ -187,11 +197,6 @@ do
 							local top = math.max(menuHeight, math.min(cursorBottom - 8, UIParent:GetHeight()))
 							menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 						end
-						local text = UI.Font(menu, 12, { 0.96, 0.92, 0.92 })
-						text:SetPoint("CENTER", menu, "CENTER", 0, 0)
-
-						text:SetJustifyH("CENTER")
-						text:SetText("Remove entry")
 						menu:SetScript("OnEnter", function(frame) frame:SetBackdropColor(0.24, 0.10, 0.12, 1) end)
 						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.045, 0.055, 0.075, 1) end)
 						menu:SetScript("OnClick", function(frame)
@@ -210,6 +215,8 @@ do
 						end)
 						menu:SetScript("OnHide", function(frame)
 							if CUI.killOnSightContextMenu == frame then CUI.killOnSightContextMenu = nil end
+							frame:SetScript("OnClick", nil)
+							frame:SetScript("OnUpdate", nil)
 						end)
 						menu:Show()
 						return

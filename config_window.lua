@@ -17,6 +17,7 @@ local SECTION_GAP = 14
 local UI = CUI.OptionsUI
 local OPTIONS_FONT = UI.font
 local Font, Fill, MakeButton = UI.Font, UI.Fill, UI.MakeButton
+local Frame, Texture, SetScript = UI.Frame, UI.Texture, UI.SetScript
 
 local function AddListRow(parent, width, index, options)
 	local height = options.height or 36
@@ -26,7 +27,7 @@ local function AddListRow(parent, width, index, options)
 	local active = options.active == true
 	UI.SetRowColor(row, index, options.rowColors, active and options.activeBackground)
 	if active and options.accent then
-		local marker = row:CreateTexture(nil, "OVERLAY")
+		local marker = Texture(row, "OVERLAY")
 		marker:SetPoint("TOPLEFT")
 		marker:SetPoint("BOTTOMLEFT")
 		marker:SetWidth(options.accentWidth or 4)
@@ -52,8 +53,8 @@ local function AddListRow(parent, width, index, options)
 		rightOffset = rightOffset + (action.width or 84) + (action.gap or 8)
 		if action.baseColor then
 			button.bg:SetColorTexture(unpack(action.baseColor))
-			button:SetScript("OnEnter", function() button.bg:SetColorTexture(unpack(action.hoverColor or action.baseColor)) end)
-			button:SetScript("OnLeave", function() button.bg:SetColorTexture(unpack(action.baseColor)) end)
+			SetScript(button, "OnEnter", function() button.bg:SetColorTexture(unpack(action.hoverColor or action.baseColor)) end)
+			SetScript(button, "OnLeave", function() button.bg:SetColorTexture(unpack(action.baseColor)) end)
 		end
 		if action.disabled then button:SetEnabled(false) end
 	end
@@ -76,7 +77,7 @@ local function SetCurrentProfile(db, name)
 end
 
 local function CreateNumberInput(parent, width, initialValue, onCommit, disabled)
-	local input = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
+	local input = Frame(parent, "EditBox", "numberInput", "BackdropTemplate")
 	local committedValue = tonumber(initialValue) or 0
 	input:SetSize(width, 26)
 	input:SetAutoFocus(false)
@@ -92,7 +93,7 @@ local function CreateNumberInput(parent, width, initialValue, onCommit, disabled
 		committedValue = tonumber(value) or committedValue
 		self:SetText(tostring(value))
 	end
-	if disabled then input:Disable() end
+	if disabled then input:Disable() else input:Enable() end
 	local function Commit(box)
 		if disabled then return end
 		local value = tonumber(box:GetText())
@@ -104,8 +105,8 @@ local function CreateNumberInput(parent, width, initialValue, onCommit, disabled
 		end
 		box:ClearFocus()
 	end
-	input:SetScript("OnEnterPressed", Commit)
-	input:SetScript("OnEditFocusLost", Commit)
+	SetScript(input, "OnEnterPressed", Commit)
+	SetScript(input, "OnEditFocusLost", Commit)
 	return input
 end
 
@@ -154,8 +155,11 @@ end
 
 function CUI:CreateOptionsWindow()
 	if self.optionsWindow then
-		self.optionsWindow:Show()
-		self:RefreshOptionsWindow()
+		if self.optionsWindow:IsShown() then
+			self:RefreshOptionsWindow()
+		else
+			self.optionsWindow:Show()
+		end
 		return
 	end
 
@@ -236,6 +240,7 @@ function CUI:CreateOptionsWindow()
 	window.navButtons = {}
 	window.scroll = scroll
 	window.scrollChild = scrollChild
+	window.pages = {}
 	window.pageTitle = pageTitle
 	window.pageDesc = pageDesc
 	window.activeTab = "socials"
@@ -268,10 +273,11 @@ function CUI:CreateOptionsWindow()
 	end
 
 	window:SetScript("OnShow", function() self:RefreshOptionsWindow() end)
-		window:SetScript("OnHide", function()
-			HideOptionsDropdown()
-			if self.SetKillOnSightPreview then self:SetKillOnSightPreview(false) end
-		end)
+	window:SetScript("OnHide", function()
+		HideOptionsDropdown()
+		if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
+		if self.SetKillOnSightPreview then self:SetKillOnSightPreview(false) end
+	end)
 	self:SelectOptionsTab("socials")
 	window:Show()
 	scroll:SetScript("OnSizeChanged", function() self:RefreshOptionsWindow() end)
@@ -287,12 +293,12 @@ local function AddSectionHeading(parent, label, y, depth, disabled)
 end
 
 local function AddDisabledOverlay(parent, width, top, height, groupName)
-	local overlay = CreateFrame("Frame", nil, parent)
+	local overlay = Frame(parent, "Frame", "disabledOverlay")
 	overlay:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -top)
 	overlay:SetSize(width, math.max(height, 1))
 	overlay:SetFrameLevel(parent:GetFrameLevel() + 5)
 	overlay:EnableMouse(false)
-	local tint = overlay:CreateTexture(nil, "BACKGROUND")
+	local tint = Texture(overlay, "BACKGROUND")
 	tint:SetAllPoints()
 	tint:SetColorTexture(0.015, 0.02, 0.03, 0.46)
 	local status = Font(overlay, 10, MUTED)
@@ -325,7 +331,7 @@ end
 
 local function CreateSectionPanel(parent, width, top, padding, accent)
 	accent = accent or parent.uiAccent
-	local panel = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+	local panel = Frame(parent, "Frame", "section", "BackdropTemplate")
 	panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -top)
 	panel:SetWidth(width)
 	panel:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
@@ -335,7 +341,7 @@ local function CreateSectionPanel(parent, width, top, padding, accent)
 	panel:SetBackdropBorderColor(border[1] * (accent and 0.45 or 1), border[2] * (accent and 0.45 or 1), border[3] * (accent and 0.45 or 1), 1)
 	panel.uiAccent = accent
 	panel:SetClipsChildren(false)
-	local body = CreateFrame("Frame", nil, panel)
+	local body = Frame(panel, "Frame", "sectionBody")
 	body:SetSize(width - (padding * 2), 3000)
 	body:SetPoint("TOPLEFT", panel, "TOPLEFT", padding, -padding)
 	body.uiSection = true
@@ -346,7 +352,7 @@ local function CreateSectionPanel(parent, width, top, padding, accent)
 end
 
 local function AddPanelLegend(panel, text, accent)
-	local legend = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+	local legend = Frame(panel, "Frame", "legend", "BackdropTemplate")
 	legend:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8" })
 	legend:SetBackdropColor(unpack(PANEL))
 	legend:SetFrameLevel(panel:GetFrameLevel() + 2)
@@ -361,7 +367,7 @@ end
 local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 	width = ControlRowWidth(option, width)
 	local height = ControlRowHeight(option)
-	local row = CreateFrame("Frame", nil, parent)
+	local row = Frame(parent, "Frame", "control:" .. option.type)
 	row:SetPoint("TOPLEFT", 0, -y)
 	row:SetSize(width, height)
 	if not parent.uiSection then Fill(row, SURFACE) end
@@ -405,7 +411,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 	end
 	local controlTop = option.hideName and 10 or (option.desc and 52 or 31)
 	if option.type == "toggle" then
-		local toggle = CreateFrame("Button", nil, row, "BackdropTemplate")
+		local toggle = Frame(row, "Button", "toggle", "BackdropTemplate")
 		toggle:SetSize(24, 24)
 		toggle:SetPoint("TOPLEFT", 12, -controlTop)
 		toggle:SetBackdrop({
@@ -413,7 +419,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			edgeFile = "Interface/Buttons/WHITE8X8",
 			edgeSize = 1,
 		})
-		toggle:SetScript("OnClick", function() Set(not Get()) end)
+		SetScript(toggle, "OnClick", function() Set(not Get()) end)
 		local state = Font(row, 11, MUTED)
 		state:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
 		state:SetPoint("RIGHT", row, "RIGHT", -12, 0)
@@ -422,7 +428,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		local accent = parent.uiAccent or { 0.28, 0.72, 0.43 }
 		toggle:SetBackdropColor(checked and accent[1] * 0.2 or 0.035, checked and accent[2] * 0.28 or 0.045, checked and accent[3] * 0.2 or 0.06, 1)
 		toggle:SetBackdropBorderColor(checked and accent[1] or 0.28, checked and accent[2] or 0.33, checked and accent[3] or 0.42, 1)
-		toggle.mark = toggle:CreateTexture(nil, "OVERLAY")
+		toggle.mark = Texture(toggle, "OVERLAY")
 		toggle.mark:SetTexture("Interface\\AddOns\\ChanUI\\media\\checkmark.tga")
 		toggle.mark:SetSize(19, 19)
 		toggle.mark:SetPoint("CENTER")
@@ -438,10 +444,10 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			state:SetText(checked and "Enabled" or "Disabled")
 		end
 		if checked and not isDisabled then state:SetTextColor(math.min(accent[1] + 0.48, 1), math.min(accent[2] + 0.2, 1), math.min(accent[3] + 0.34, 1)) end
-		toggle:SetScript("OnEnter", function(button)
+		SetScript(toggle, "OnEnter", function(button)
 			if not isDisabled then button:SetBackdropColor(0.15, 0.2, 0.25, 1) end
 		end)
-		toggle:SetScript("OnLeave", function(button)
+		SetScript(toggle, "OnLeave", function(button)
 			button:SetBackdropColor(checked and accent[1] * 0.2 or 0.035, checked and accent[2] * 0.28 or 0.045, checked and accent[3] * 0.2 or 0.06, isDisabled and 0.5 or 1)
 		end)
 		if isDisabled then
@@ -457,7 +463,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		local editParent = row
 		local scrollContent, updateScrollContent
 		if option.multiline then
-			scrollFrame = CreateFrame("ScrollFrame", nil, row, "BackdropTemplate")
+			scrollFrame = Frame(row, "ScrollFrame", "multilineScroll", "BackdropTemplate")
 			scrollFrame:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -controlTop)
 			scrollFrame:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -12, 12)
 			scrollFrame:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
@@ -465,9 +471,10 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			scrollFrame:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
 			scrollFrame:EnableMouseWheel(true)
 			scrollFrame:SetClipsChildren(true)
-			scrollContent = CreateFrame("Frame", nil, scrollFrame)
+			scrollContent = Frame(scrollFrame, "Frame", "multilineContent")
 			scrollContent:SetSize(math.max(scrollFrame:GetWidth(), 1), math.max(scrollFrame:GetHeight(), 1))
 			scrollFrame:SetScrollChild(scrollContent)
+			scrollFrame:SetVerticalScroll(0)
 			editParent = scrollContent
 		end
 		local edit = UI.CreateTextInput(editParent, not option.multiline)
@@ -476,7 +483,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			edit:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 8, -4)
 			edit:SetPoint("BOTTOMRIGHT", scrollContent, "BOTTOMRIGHT", -8, 4)
 			edit:SetWidth(math.max(scrollFrame:GetWidth() - 16, 1))
-			scrollFrame:SetScript("OnSizeChanged", function(frame)
+			SetScript(scrollFrame, "OnSizeChanged", function(frame)
 				scrollContent:SetWidth(math.max(frame:GetWidth(), 1))
 				edit:SetWidth(math.max(frame:GetWidth() - 16, 1))
 			end)
@@ -498,7 +505,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 				end
 				scrollFrame:UpdateScrollChildRect()
 			end
-			edit:SetScript("OnCursorChanged", function(box, _, y, _, height)
+			SetScript(edit, "OnCursorChanged", function(box, _, y, _, height)
 				local previousY = box.lastCursorY
 				if previousY and math.abs(y - previousY) > 1 and math.abs(y - previousY) < 40 then
 					lineHeight = math.abs(y - previousY)
@@ -508,7 +515,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 				box.cursorOffset = 4 - y
 				box.cursorHeight = height
 			end)
-			scrollFrame:SetScript("OnUpdate", function(frame)
+			SetScript(scrollFrame, "OnUpdate", function(frame)
 				if not edit:HasFocus() or not edit.cursorOffset then return end
 				local scroll = frame:GetVerticalScroll()
 				local cursorTop = edit.cursorOffset
@@ -522,28 +529,28 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 				end
 				edit.cursorOffset = nil
 			end)
-			scrollFrame:SetScript("OnMouseWheel", function(frame, delta)
+			SetScript(scrollFrame, "OnMouseWheel", function(frame, delta)
 				local nextScroll = frame:GetVerticalScroll() - (delta * 32)
 				frame:SetVerticalScroll(math.max(0, math.min(nextScroll, frame:GetVerticalScrollRange())))
 			end)
 			edit:EnableMouseWheel(true)
-			edit:SetScript("OnMouseWheel", function(_, delta)
+			SetScript(edit, "OnMouseWheel", function(_, delta)
 				scrollFrame:GetScript("OnMouseWheel")(scrollFrame, delta)
 			end)
 		else
-			edit:SetScript("OnEnterPressed", function(box) Set(box:GetText()); box:ClearFocus() end)
+			SetScript(edit, "OnEnterPressed", function(box) Set(box:GetText()); box:ClearFocus() end)
 		end
 		if option.addAction then
 			local add = MakeButton(row, "Add", 82, 26, option.addAction)
 			add:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 			add:SetEnabled(not isDisabled)
 		end
-		edit:SetScript("OnTextChanged", function(box, userInput)
+		SetScript(edit, "OnTextChanged", function(box, userInput)
 			if updateScrollContent then updateScrollContent() end
 			if userInput and type(option.set) == "function" then option.set(info, box:GetText()) end
 		end)
 		edit:SetText(Get() or "")
-		edit:SetScript("OnEditFocusLost", function(box)
+		SetScript(edit, "OnEditFocusLost", function(box)
 			if box:GetText() ~= tostring(Get() or "") then Set(box:GetText()) end
 		end)
 	elseif option.type == "execute" then
@@ -554,7 +561,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		button:SetPoint("TOPLEFT", 12, -controlTop)
 		button:SetEnabled(not isDisabled)
 	elseif option.type == "select" then
-		local button = CreateFrame("Button", nil, row, "BackdropTemplate")
+		local button = Frame(row, "Button", "select", "BackdropTemplate")
 		button:SetPoint("TOPLEFT", 12, -controlTop)
 		button:SetPoint("TOPRIGHT", -12, -controlTop)
 		button:SetHeight(30)
@@ -581,18 +588,30 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		local arrow = Font(button, 13, MUTED)
 		arrow:SetPoint("RIGHT", button, "RIGHT", -12, 0)
 		arrow:SetText("v")
-		button:SetScript("OnClick", function()
-			if row.menu then row.menu:Hide(); row.menu = nil; return end
+		SetScript(button, "OnClick", function()
+			if row.menu then
+				row.menu:Hide()
+				return
+			end
 			HideOptionsDropdown()
-			local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+			local menu = optionsWindow.dropdown
+			if not menu then
+				menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+				UI.InitPool(menu)
+				optionsWindow.dropdown = menu
+			end
+			menu:ClearAllPoints()
 			row.menu = menu
 			optionsWindow.openDropdown = menu
 			menu:EnableMouse(true)
-			menu:SetScript("OnHide", function(frame)
+			SetScript(menu, "OnHide", function(frame)
 				if row.menu == frame then row.menu = nil end
 				if optionsWindow.openDropdown == frame then optionsWindow.openDropdown = nil end
+				UI.ResetPool(frame)
+				frame:SetScript("OnUpdate", nil)
+				frame:SetScript("OnHide", nil)
 			end)
-			menu:SetScript("OnUpdate", function(frame)
+			SetScript(menu, "OnUpdate", function(frame)
 				local mouseDown = IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton") or IsMouseButtonDown("MiddleButton")
 				if not mouseDown then
 					frame.outsideClickArmed = true
@@ -611,13 +630,14 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			for value, text in pairs(values) do choices[#choices + 1] = { value = value, text = text } end
 			table.sort(choices, function(a, b) return tostring(a.text) < tostring(b.text) end)
 			menu:SetHeight(math.min(#choices, 10) * 34 + 10)
-			local choiceScroll = CreateFrame("ScrollFrame", nil, menu, "ScrollFrameTemplate")
+			local choiceScroll = Frame(menu, "ScrollFrame", "choiceScroll", "ScrollFrameTemplate")
 			choiceScroll:SetPoint("TOPLEFT", 4, -4)
 			choiceScroll:SetPoint("BOTTOMRIGHT", -24, 4)
-			local choiceContent = CreateFrame("Frame", nil, choiceScroll)
+			local choiceContent = Frame(choiceScroll, "Frame", "choiceContent")
 			local choiceWidth = menuWidth - 32
 			choiceContent:SetSize(choiceWidth, math.max(#choices * 34, 1))
 			choiceScroll:SetScrollChild(choiceContent)
+			choiceScroll:SetVerticalScroll(0)
 			for index, choice in ipairs(choices) do
 				local choiceText = choice.text ~= "" and choice.text or "None"
 				local item = MakeButton(choiceContent, tostring(choiceText), choiceWidth - 4, 30, function()
@@ -636,7 +656,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			menu:Show()
 		end)
 	elseif option.type == "range" then
-		local slider = CreateFrame("Slider", nil, row, "BackdropTemplate")
+		local slider = Frame(row, "Slider", "range", "BackdropTemplate")
 		slider:SetPoint("TOPLEFT", 12, -controlTop)
 		slider:SetPoint("RIGHT", row, "RIGHT", -92, -controlTop - 9)
 		slider:SetHeight(18)
@@ -647,14 +667,16 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		slider:SetValueStep(option.step or 1)
 		slider:SetObeyStepOnDrag(true)
 		Fill(slider, { 0.025, 0.035, 0.05, 1 })
-		local bar = slider:CreateTexture(nil, "ARTWORK")
+		local bar = Texture(slider, "ARTWORK")
 		bar:SetColorTexture(unpack(ACCENT))
 		bar:SetPoint("LEFT")
 		bar:SetPoint("TOP")
 		bar:SetPoint("BOTTOM")
-		slider:SetThumbTexture("Interface/Buttons/WHITE8X8")
-		slider:GetThumbTexture():SetSize(10, 18)
-		slider:GetThumbTexture():SetColorTexture(0.9, 0.94, 1, 1)
+		if not slider:GetThumbTexture() then
+			slider:SetThumbTexture("Interface/Buttons/WHITE8X8")
+			slider:GetThumbTexture():SetSize(10, 18)
+			slider:GetThumbTexture():SetColorTexture(0.9, 0.94, 1, 1)
+		end
 		local function Normalize(value)
 			value = math.max(minValue, math.min(maxValue, value))
 			local step = option.step or 1
@@ -676,19 +698,15 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			bar:SetWidth(math.max(1, slider:GetWidth() * (value - low) / math.max(1, high - low)))
 			numberInput:SetValue(math.floor(value + 0.5))
 		end
-		slider:SetScript("OnValueChanged", function(_, value)
+		SetScript(slider, "OnValueChanged", function(_, value)
 			UpdateValue(nil, value)
 		end)
-		slider:SetScript("OnSizeChanged", function()
+		SetScript(slider, "OnSizeChanged", function()
 			UpdateValue(nil, slider:GetValue())
 		end)
-		slider:SetScript("OnMouseUp", function() if not isDisabled then ApplyRange(slider:GetValue()) end end)
-		if isDisabled then
-			slider:EnableMouse(false)
-		end
-		slider.loading = true
+		SetScript(slider, "OnMouseUp", function() if not isDisabled then ApplyRange(slider:GetValue()) end end)
+		slider:EnableMouse(not isDisabled)
 		slider:SetValue(Get() or low)
-		slider.loading = false
 		UpdateValue(nil, slider:GetValue())
 	elseif option.type == "color" then
 		local swatch = MakeButton(row, "", 32, 24, function()
@@ -713,8 +731,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		swatch.bg:SetColorTexture(unpack(swatchColor))
 		-- MakeButton's standard hover treatment replaces its background. For a
 		-- color control that background is the actual color sample, so preserve it.
-		swatch:SetScript("OnEnter", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
-		swatch:SetScript("OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
+		SetScript(swatch, "OnEnter", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
+		SetScript(swatch, "OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" and label then
 		label:SetText(option.getText and option.getText() or option.name or "")
 	end
@@ -741,7 +759,7 @@ local function RenderColumns(parent, width, top, columns, renderColumn)
 	local columnWidth = (width - gap) / 2
 	local height = 0
 	for index, definition in ipairs(columns) do
-		local column = CreateFrame("Frame", nil, parent)
+		local column = Frame(parent, "Frame", "column")
 		column:SetPoint("TOPLEFT", parent, "TOPLEFT", (index - 1) * (columnWidth + gap), -top)
 		column:SetSize(columnWidth, 1)
 		column.uiAccent = definition.accent
@@ -754,21 +772,27 @@ end
 
 function CUI:RefreshOptionsWindow()
 	local window = self.optionsWindow
-	if not window or not self.configOptions then return end
+	if not window or not window:IsShown() or not self.configOptions or window.refreshing then return end
+	window.refreshing = true
 	HideOptionsDropdown()
+	if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 	local scrollOffset = window.scroll:GetVerticalScroll()
-	local old = window.content
-	if old then
-		old:Hide()
-		old:SetParent(nil)
+	if window.content then
+		if self.killOnSightTableWidget then self.killOnSightTableWidget.frame:Hide() end
+		UI.ResetPool(window.content)
+		window.content:Hide()
 	end
-	local content = CreateFrame("Frame", nil, window.scroll)
+	local content = window.pages[window.activeTab]
+	if not content then
+		content = CreateFrame("Frame", nil, window.scrollChild)
+		content:SetPoint("TOPLEFT")
+		content.uiAccent = TAB_ACCENTS[window.activeTab] or ACCENT
+		UI.InitPool(content)
+		window.pages[window.activeTab] = content
+	end
 	window.content = content
-	content.uiAccent = TAB_ACCENTS[window.activeTab] or ACCENT
 	local width = math.max(window.scroll:GetWidth() - 4, 720)
 	content:SetWidth(width)
-	content:SetPoint("TOPLEFT")
-	window.scroll:SetScrollChild(content)
 	local page = self.configOptions.args[window.activeTab]
 	local function NewContext(parent, contextWidth, startY)
 		return { parent = parent, width = contextWidth, y = startY or 0 }
@@ -875,18 +899,18 @@ function CUI:RefreshOptionsWindow()
 		controlsBody:SetPoint("TOPLEFT", controlsPanel, "TOPLEFT", 12, -18)
 		controlsBody:SetWidth(controlsPanel:GetWidth() - 24)
 		AddPanelLegend(controlsPanel, "Controls", content.uiAccent)
-		local toolbar = CreateFrame("Frame", nil, controlsBody)
+		local toolbar = Frame(controlsBody, "Frame", "toolbar")
 		toolbar:SetPoint("TOPLEFT")
 		toolbar:SetSize(controlsPanel:GetWidth() - 24, 44)
 		local nameInput = UI.CreateTextInput(toolbar, true)
 		nameInput:SetSize(260, 30)
 		nameInput:SetPoint("LEFT", toolbar, "LEFT", 12, 0)
 		nameInput:SetText(CUI.profileNameInput or "")
-		nameInput:SetScript("OnTextChanged", function(box, userInput)
+		SetScript(nameInput, "OnTextChanged", function(box, userInput)
 			if userInput then CUI.profileNameInput = box:GetText() end
 			if nameInput.placeholder then nameInput.placeholder:SetShown((box:GetText() or ""):match("^%s*$") ~= nil) end
 		end)
-		nameInput:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
+		SetScript(nameInput, "OnEnterPressed", function(box) box:ClearFocus() end)
 		nameInput.placeholder = Font(nameInput, 11, MUTED)
 		nameInput.placeholder:SetPoint("LEFT", nameInput, "LEFT", 8, 0)
 		nameInput.placeholder:SetText("New profile name")
@@ -1036,11 +1060,13 @@ function CUI:RefreshOptionsWindow()
 		local context = NewContext(content, width, 0)
 		RenderGroup({ args = page.args }, 1, false, context)
 		content:SetHeight(math.max(context.y + 10, 1))
-		content:Show()
-		window.scroll:SetScrollChild(content)
 	end
+	content:Show()
+	window.scrollChild:SetSize(width, content:GetHeight())
+	window.scroll:UpdateScrollChildRect()
 	window.scroll:SetVerticalScroll(math.min(scrollOffset, window.scroll:GetVerticalScrollRange()))
 	if self.SetKillOnSightPreview then
 		self:SetKillOnSightPreview(window.activeTab == "killOnSight")
 	end
+	window.refreshing = false
 end
