@@ -804,15 +804,8 @@ function CUI:RefreshOptionsWindow()
 		-- Keep section sizing and spacing consistent across generic and custom layouts.
 		local cardHeight = math.max(inner.y + innerTop + SECTION_BOTTOM_PADDING, innerTop)
 		card:SetHeight(cardHeight)
-		local legend = CreateFrame("Frame", nil, card, "BackdropTemplate")
-		legend:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8" })
-		legend:SetBackdropColor(unpack(PANEL))
-		legend:SetFrameLevel(card:GetFrameLevel() + 2)
-		local title = Font(legend, 13, inheritedDisabled and MUTED or (card.uiAccent or ACCENT))
-		title:SetPoint("LEFT", 7, 0)
-		title:SetText((group.name or "") .. (inheritedDisabled and " · Disabled" or ""))
-		legend:SetSize(title:GetStringWidth() + 14, 20)
-		legend:SetPoint("TOPLEFT", card, "TOPLEFT", 10, 9)
+		local title = (group.name or "") .. (inheritedDisabled and " · Disabled" or "")
+		AddPanelLegend(card, title, inheritedDisabled and MUTED or card.uiAccent)
 		context.y = sectionTop + cardHeight + SECTION_GAP
 	end
 	RenderGroup = function(group, depth, inheritedDisabled, context, omitHeading)
@@ -836,40 +829,33 @@ function CUI:RefreshOptionsWindow()
 					if childDisabled and not groupDisabled then
 						AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
 					end
-				elseif item.type == "description" and item.dialogControl == "ChanUIStaticPopupList" then
-					local dialogs = CUI.db.profile.staticPopup.dialogs or {}
-					if type(dialogs) == "string" then
-						local migrated = {}
-						for line in dialogs:gmatch("[^\r\n]+") do migrated[#migrated + 1] = line:match("^%s*(.-)%s*$") end
-						dialogs = migrated
-						CUI.db.profile.staticPopup.dialogs = migrated
-					end
+				elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
+					local items = item.getItems()
 					local title = Font(context.parent, 11, MUTED)
 					title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
-					title:SetText("DIALOGS")
+					title:SetText(item.name)
 					context.y = context.y + 24
-					for index, value in ipairs(dialogs) do
-						local dialogIndex = index
-						local dialogName = value
+					for index, value in ipairs(items) do
+						local itemIndex = index
 						local listWidth = math.min(context.width * 0.68, 760)
 						AddListRow(context.parent, listWidth, index, {
 							y = context.y,
 							height = 32,
-							text = dialogName,
+							text = value,
 							actions = { {
 								label = "Remove",
 								width = 84,
 								baseColor = { 0.30, 0.09, 0.12, 1 },
 								hoverColor = { 0.48, 0.12, 0.16, 1 },
 								onClick = function()
-									table.remove(CUI.db.profile.staticPopup.dialogs, dialogIndex)
+									item.removeItem(itemIndex)
 									CUI:RefreshOptionsWindow()
 								end,
 							} },
 						})
 						context.y = context.y + 36
 					end
-					if #dialogs == 0 then context.y = context.y + 8 end
+					if #items == 0 then context.y = context.y + 8 end
 				elseif item.type == "description" and item.dialogControl == "ChanUIKillOnSightTable" then
 					local widget = self.killOnSightTableWidget or AceGUI:Create("ChanUIKillOnSightTable")
 					if widget and widget.frame then

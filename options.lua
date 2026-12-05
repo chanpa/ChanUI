@@ -820,25 +820,17 @@ local function GetStaticPopupOptions()
 			get = function() return CUI.staticPopupDialogInput or "" end,
 			set = function(_, value) CUI.staticPopupDialogInput = value end,
 			addAction = function()
-				local value = (CUI.staticPopupDialogInput or ""):match("^%s*(.-)%s*$")
-				if value == "" then return end
-				local dialogs = CUI.db.profile.staticPopup.dialogs
-				if type(dialogs) ~= "table" then
-					local old = dialogs or ""
-					dialogs = {}
-					for line in old:gmatch("[^\r\n]+") do dialogs[#dialogs + 1] = line:match("^%s*(.-)%s*$") end
-					CUI.db.profile.staticPopup.dialogs = dialogs
-				end
-				for _, dialog in ipairs(dialogs) do if dialog:upper() == value:upper() then return end end
-				dialogs[#dialogs + 1] = value
+				if not CUI:AddStaticPopupDialog(CUI.staticPopupDialogInput) then return end
 				CUI.staticPopupDialogInput = ""
 				CUI:RefreshOptionsWindow()
 			end,
 		},
 		dialogList = {
 			type = "description",
-			name = " ",
-			dialogControl = "ChanUIStaticPopupList",
+			name = "DIALOGS",
+			dialogControl = "ChanUIRemovableList",
+			getItems = function() return CUI.db.profile.staticPopup.dialogs end,
+			removeItem = function(index) table.remove(CUI.db.profile.staticPopup.dialogs, index) end,
 			width = "full",
 			order = 3,
 		},
@@ -1175,6 +1167,7 @@ local defaultOptions = {
 
 function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
+	self:NormalizeStaticPopupDialogs()
 	local profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db, true)
 
 	-- config
@@ -1227,6 +1220,7 @@ function CUI:InitializeAce()
 end
 
 function CUI:ProfileChanged()
+	self:NormalizeStaticPopupDialogs()
 	self:DisableFriendlist()
 	self:DisableGuildlist()
 	local appearanceSource = self.db.profile.socials.appearanceSource

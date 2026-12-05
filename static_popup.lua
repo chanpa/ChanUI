@@ -1,12 +1,36 @@
-local function IsStaticPopupAllowed(which)
-	local dialogs = CUI.db.profile.staticPopup.dialogs or {}
-	if type(dialogs) == "string" then
-		local migrated = {}
-		for line in dialogs:gmatch("[^\r\n]+") do migrated[#migrated + 1] = line:match("^%s*(.-)%s*$") end
-		dialogs = migrated
-		CUI.db.profile.staticPopup.dialogs = migrated
+local CUI = CUI
+
+local function TrimDialogName(value)
+	return value:match("^%s*(.-)%s*$")
+end
+
+function CUI:NormalizeStaticPopupDialogs()
+	local settings = self.db.profile.staticPopup
+	if type(settings.dialogs) == "table" then return end
+	local dialogs = {}
+	if type(settings.dialogs) == "string" then
+		for line in settings.dialogs:gmatch("[^\r\n]+") do
+			dialogs[#dialogs + 1] = TrimDialogName(line)
+		end
 	end
-	for _, line in ipairs(dialogs) do if line == which then return true end end
+	settings.dialogs = dialogs
+end
+
+function CUI:AddStaticPopupDialog(input)
+	local name = TrimDialogName(input or "")
+	if name == "" then return false end
+	local dialogs = self.db.profile.staticPopup.dialogs
+	for _, dialog in ipairs(dialogs) do
+		if dialog:upper() == name:upper() then return false end
+	end
+	dialogs[#dialogs + 1] = name
+	return true
+end
+
+local function IsStaticPopupAllowed(which)
+	for _, name in ipairs(CUI.db.profile.staticPopup.dialogs) do
+		if name == which then return true end
+	end
 	return false
 end
 
