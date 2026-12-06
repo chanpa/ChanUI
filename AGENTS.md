@@ -2,6 +2,12 @@
 
 Use this guide when adding or changing ChanUI features. Keep new work consistent with the existing addon architecture, settings UI, and lifecycle.
 
+## Issue, branch, and pull request workflow
+
+1. **Start with a GitHub issue.** Before making changes, create an issue in `chanpa/ChanUI` with the problem or requested change, the implementation plan, and steps to verify the result. If an issue already covers the work, update it with the plan and verification steps. In Plan mode, include the issue link in the plan response and update the same issue when the plan changes.
+2. **Work on a dedicated branch.** Create the branch after recording the plan in the issue, then make the changes on that branch.
+3. **Open a pull request when ready for review.** Review the diff and run the applicable checks below, then push the branch and open a PR that links to the issue. Record the checks performed, their results, and any checks still pending in the PR.
+
 ## Adding a feature or subfeature
 
 1. **Find the owner.** Trace a similar feature from its option setter through its runtime update and disable paths. Extend the parent module when a subfeature shares its data and lifecycle. Give an independent feature its own module and load it in dependency order. Follow the [addon structure](#addon-structure) and [coding conventions](#ui-and-code-conventions).
@@ -139,7 +145,6 @@ Check this inventory before creating another control, panel, list, or popup. Som
 
 ## Review and verification
 
-- For each new ChanUI plan developed in Plan mode, create a GitHub issue in `chanpa/ChanUI` and put the plan in the issue body. Include the issue link in the plan response. When revising the same plan, update its issue.
 - Track newly discovered issues in [ChanUI’s GitHub Issues](https://github.com/chanpa/ChanUI/issues). Check for an existing issue before filing one, and update it when it covers the same problem. Include the affected code, observed behavior, and reproduction steps when available. Use `gh issue` with `--repo chanpa/ChanUI` and include the issue link in the handoff.
 - Review the final diff for accidental edits to unrelated files and for consistency between defaults, option callbacks, runtime updates, profile switching, and disable behavior.
 - For settings UI changes, verify the relevant tab in the WoW client at the expected screen size/scale. Check section borders, consistent spacing and top clipping, sidebar collapse/expand, independent sidebar scrolling, switch behavior, remembered subtabs, selected/hover states, disabled states, button hit areas, alternating list rows and their actions, scroll behavior, whether later content still fits, and whether popup or context-menu content is centered and unclipped near screen edges.
