@@ -138,7 +138,8 @@ Check this inventory before creating another control, panel, list, or popup. Som
 
 ## Review and verification
 
-- Record newly discovered issues in [ISSUES.md](ISSUES.md). Update an existing entry when it covers the same issue. Include the affected code and observed behavior so the next contributor can act on it.
+- For each new ChanUI plan developed in Plan mode, create a GitHub issue in `chanpa/ChanUI` and put the plan in the issue body. Include the issue link in the plan response. When revising the same plan, update its issue.
+- Track newly discovered issues in [ChanUI’s GitHub Issues](https://github.com/chanpa/ChanUI/issues). Check for an existing issue before filing one, and update it when it covers the same problem. Include the affected code, observed behavior, and reproduction steps when available. Use `gh issue` with `--repo chanpa/ChanUI` and include the issue link in the handoff.
 - Review the final diff for accidental edits to unrelated files and for consistency between defaults, option callbacks, runtime updates, profile switching, and disable behavior.
 - For settings UI changes, verify the relevant tab in the WoW client at the expected screen size/scale. Check section borders, consistent spacing and top clipping, sidebar collapse/expand, independent sidebar scrolling, switch behavior, remembered subtabs, selected/hover states, disabled states, button hit areas, alternating list rows and their actions, scroll behavior, whether later content still fits, and whether popup or context-menu content is centered and unclipped near screen edges.
 - For behavior tied to game events or unit data, verify both the enabled path and the disable/profile-change path in the client.
