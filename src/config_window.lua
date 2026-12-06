@@ -1080,7 +1080,12 @@ function CUI:RefreshOptionsWindow()
 							y = context.y, height = 32, active = row.active, accent = context.parent.uiAccent,
 							text = CUI:ColorText("fff2c58f", row.name) .. row.detail,
 							rowColors = FRAME_PLACEMENT_ROW_COLORS,
-							actions = { { label = "Edit", width = 72, onClick = row.edit } },
+							actions = {
+								{ label = "Edit", width = 72, onClick = row.edit },
+								{ label = "Remove", width = 84, onClick = row.remove,
+									baseColor = { 0.30, 0.09, 0.12, 1 },
+									hoverColor = { 0.48, 0.12, 0.16, 1 } },
+							},
 						})
 						context.y = context.y + 36
 					end

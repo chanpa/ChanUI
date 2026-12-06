@@ -907,7 +907,7 @@ StaticPopupDialogs.CHANUI_REMOVE_FRAME_PLACEMENT = {
 	OnAccept = function(_, data)
 		if CUI.db.profile.moveFrames ~= data.settings then return end
 		data.settings.entries[data.name] = nil
-		CUI:ResetFramePlacementEditor()
+		if selectedPlacement == data.name then CUI:ResetFramePlacementEditor() end
 		CUI:UpdateMoveFrames()
 		CUI:RefreshOptionsWindow()
 	end,
@@ -955,6 +955,10 @@ local function GetMoveFramesOptions()
 	}
 end
 
+local function ConfirmRemoveFramePlacement(settings, name)
+	StaticPopup_Show("CHANUI_REMOVE_FRAME_PLACEMENT", name, nil, { settings = settings, name = name })
+end
+
 function CUI:GetMoveFramesPage()
 	local settings = self.db.profile.moveFrames
 	local rows = {}
@@ -963,6 +967,7 @@ function CUI:GetMoveFramesPage()
 			name = name, active = name == selectedPlacement,
 			detail = " to " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name),
 			edit = function() EditFramePlacement(name) end,
+			remove = function() ConfirmRemoveFramePlacement(settings, name) end,
 		}
 	end
 	table.sort(rows, function(a, b) return a.name < b.name end)
@@ -1040,8 +1045,7 @@ function CUI:GetMoveFramesPage()
 	if placementError then editor.error = { type = "description", order = 9.5, name = placementError } end
 	if selectedPlacement then
 		editor.remove = { type = "execute", name = "Remove", order = 12, hideName = true, func = function()
-			StaticPopup_Show("CHANUI_REMOVE_FRAME_PLACEMENT", selectedPlacement, nil,
-				{ settings = settings, name = selectedPlacement })
+			ConfirmRemoveFramePlacement(settings, selectedPlacement)
 		end }
 	end
 	return saved, editor
