@@ -744,11 +744,12 @@ end
 local function ShowDeathPrompt()
 	deathPrompt = deathPrompt or CreateDeathPrompt()
 	local multiple = #deathAttackers > 1
-	local listHeight = multiple and math.min(#deathAttackers, 5) * DEATH_ROW_HEIGHT or 0
+	local listHeight = multiple and math.min(#deathAttackers, 4.5) * DEATH_ROW_HEIGHT or 0
 	deathPrompt:SetHeight(138 + listHeight)
-	deathPrompt.scroll:SetShown(#deathAttackers > 5)
+	deathPrompt.scroll:SetShown(multiple)
 	deathPrompt.scroll:SetHeight(math.max(1, listHeight))
 	deathPrompt.rows:SetHeight(#deathAttackers * DEATH_ROW_HEIGHT)
+	deathPrompt.scroll:EnableMouseWheel(#deathAttackers >= 5)
 	for index = 1, math.max(#deathPrompt.buttons, #deathAttackers) do
 		local button = deathPrompt.buttons[index]
 		local attacker = multiple and deathAttackers[index]
@@ -771,6 +772,8 @@ local function ShowDeathPrompt()
 			button:Hide()
 		end
 	end
+	local scrollBar = deathPrompt.scroll.ScrollBar
+	if scrollBar then scrollBar:SetShown(#deathAttackers >= 5) end
 	deathPrompt.scroll:SetVerticalScroll(0)
 	selectedAttacker = deathAttackers[1]
 	RefreshDeathActions()
