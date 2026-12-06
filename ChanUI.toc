@@ -12,6 +12,7 @@ src\core.lua
 src\options_ui.lua
 src\static_popup.lua
 src\gossip.lua
+src\move_frames.lua
 src\kill_on_sight.lua
 src\guild_sync.lua
 src\list_utils.lua

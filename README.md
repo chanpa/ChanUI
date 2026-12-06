@@ -25,6 +25,12 @@ Automatically select the first gossip option for any NPC. **Only in instances** 
 
 Automatically click **Accept** for selected dialog names. Enter each StaticPopup dialog name and add it to the list. The defaults include trade skill replacement and instance reset dialogs, but automatic acceptance is off until enabled.
 
+### Move Frames
+
+Open `/cui` → **Tweaks → Move Frames**. Use `/fstack` to find the frame's exact name, then add a placement. Choose the point on the frame, the screen or another named frame as its destination, and the point on that destination. Offsets are in UI units. Positive X moves right and positive Y moves up. Click **Apply**, then turn on the sidebar switch to activate saved placements.
+
+Placements are saved per profile and can be enabled individually. ChanUI restores the original anchors when you disable or remove a placement. Protected changes wait for combat to end. Some frames restrict anchoring or have a layout manager that can override your placement.
+
 ## Kill on Sight
 
 Use **Kill List** to add and manage entries, and **Settings** for monitoring, guild sync, and alerts.

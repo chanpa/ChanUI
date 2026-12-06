@@ -168,6 +168,7 @@ local NAVIGATION = {
 	{ key = "tweaks", label = "Tweaks", collapsible = true, tabs = {
 		{ key = "gossip", label = "Gossip", switch = { "gossip", "selectForAllNPCs" } },
 		{ key = "staticPopup", label = "Static Popups", switch = { "staticPopup", "enabled" } },
+		{ key = "moveFrames", label = "Move Frames", switch = { "moveFrames", "enabled" } },
 	} },
 	{ key = "profiles", label = "Profiles", collapsible = true, tabs = {
 		{ key = "profiles", label = "Profile" },
@@ -929,6 +930,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		SetScript(swatch, "OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" and label then
 		label:SetText(option.getText and option.getText() or option.name or "")
+		if option.bindLabel then option.bindLabel(label) end
 	end
 	return height
 end
@@ -1040,7 +1042,13 @@ function CUI:RefreshOptionsWindow()
 		for _, child in ipairs(children) do
 			local item = child.option
 			if not item.hidden then
-				if item.type == "group" then
+				if item.columns then
+					context.y = RenderColumns(context.parent, context.width, context.y, item.columns,
+						function(column, columnWidth, control)
+							column.uiAccent = context.parent.uiAccent
+							return AddControlRow(column, control, control.name, 0, columnWidth, groupDisabled)
+						end) + 6
+				elseif item.type == "group" then
 					local childDisabled = groupDisabled or (type(item.disabled) == "function" and item.disabled() or item.disabled == true)
 					local childStart = context.y
 					if item.section then
@@ -1050,6 +1058,14 @@ function CUI:RefreshOptionsWindow()
 					end
 					if childDisabled and not groupDisabled and not (item.section and item.disabledReason) then
 						AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
+					end
+				elseif item.framePlacementRows then
+					for index, row in ipairs(item.framePlacementRows) do
+						AddListRow(context.parent, context.width, index, {
+							y = context.y, height = 32, text = row.text, active = row.active, accent = context.parent.uiAccent,
+							actions = { { label = "Edit", width = 72, onClick = row.edit } },
+						})
+						context.y = context.y + 36
 					end
 				elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
 					local items = item.getItems()
@@ -1255,6 +1271,12 @@ function CUI:RefreshOptionsWindow()
 				enabled = monitoring.args.enabled, deathPrompt = monitoring.args.deathPrompt,
 			} }, 1, false, context)
 			RenderGroup({ args = { guildSync = page.args.guildSync, alerts = page.args.alerts } }, 1, false, context)
+		elseif window.activeSubTab == "moveFrames" then
+			local saved, editor = self:GetMoveFramesPage()
+			RenderSection({ name = "Saved frames", args = saved }, 1, false, context)
+			if editor then
+				RenderSection({ name = "Frame placement", args = editor }, 1, false, context)
+			end
 		else
 			local group = page.args[window.activeSubTab]
 			local args = window.activeSubTab == "gossip" and { instancesOnly = group.args.instancesOnly }
