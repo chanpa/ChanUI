@@ -22,6 +22,11 @@ local OPTIONS_FONT = UI.font
 local Font, Fill, MakeButton = UI.Font, UI.Fill, UI.MakeButton
 local Frame, Texture, SetScript = UI.Frame, UI.Texture, UI.SetScript
 
+local FRAME_PLACEMENT_ROW_COLORS = {
+	{ 0.22, 0.19, 0.16, 1 },
+	{ 0.10, 0.095, 0.085, 1 },
+}
+
 local function AddListRow(parent, width, index, options)
 	local height = options.height or 36
 	local row = UI.CreateRow(parent)
@@ -1073,6 +1078,7 @@ function CUI:RefreshOptionsWindow()
 					for index, row in ipairs(item.framePlacementRows) do
 						AddListRow(context.parent, context.width, index, {
 							y = context.y, height = 32, text = row.text, active = row.active, accent = context.parent.uiAccent,
+							rowColors = FRAME_PLACEMENT_ROW_COLORS,
 							actions = { { label = "Edit", width = 72, onClick = row.edit } },
 						})
 						context.y = context.y + 36
