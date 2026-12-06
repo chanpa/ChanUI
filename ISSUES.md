@@ -1,9 +1,5 @@
 # Issues to work on next
 
-## Client verification pending
-
-- The collapsible sidebar previously aborted `CreateOptionsWindow` when positioning the first feature switch, leaving `/cui` blank with overlapping tabs. `LayoutSidebar` now anchors the switch stored on each row. Navigation refresh also previously showed collapsed sidebar labels while their switches stayed hidden. Sidebar layout now owns sidebar visibility, and navigation refresh only changes top-tab visibility. Verify first open after reload, repeated collapse and expand, and switching to Static Popups while Socials is collapsed.
-
 ## Major Features
 
 ### Blacklist
