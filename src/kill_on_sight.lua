@@ -746,7 +746,7 @@ local function ShowDeathPrompt()
 	local multiple = #deathAttackers > 1
 	local listHeight = multiple and math.min(#deathAttackers, 5) * DEATH_ROW_HEIGHT or 0
 	deathPrompt:SetHeight(138 + listHeight)
-	deathPrompt.scroll:SetShown(multiple)
+	deathPrompt.scroll:SetShown(#deathAttackers > 5)
 	deathPrompt.scroll:SetHeight(math.max(1, listHeight))
 	deathPrompt.rows:SetHeight(#deathAttackers * DEATH_ROW_HEIGHT)
 	for index = 1, math.max(#deathPrompt.buttons, #deathAttackers) do
