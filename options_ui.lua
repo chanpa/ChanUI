@@ -3,8 +3,8 @@ local UI = {}
 CUI.OptionsUI = UI
 
 local OPTIONS_FONT = "Interface\\AddOns\\ChanUI\\media\\font\\Expressway.ttf"
-local TEXT = { 0.94, 0.96, 1 }
-local SURFACE = { 0.105, 0.13, 0.18, 0.98 }
+local TEXT = { 0.95, 0.94, 0.92 }
+local SURFACE = { 0.13, 0.12, 0.115, 0.98 }
 
 UI.font = OPTIONS_FONT
 
@@ -107,22 +107,39 @@ function UI.BindAction(button, onClick, enabled)
 	button:SetEnabled(enabled ~= false)
 end
 
-function UI.MakeButton(parent, label, width, height, onClick)
-	local button = UI.Frame(parent, "Button", "action")
+local BUTTON_STYLES = {
+	default = {
+		background = SURFACE,
+		hover = { 0.23, 0.19, 0.16, 1 },
+		text = TEXT,
+	},
+	primary = {
+		background = { 0.80, 0.56, 0.37, 1 },
+		hover = { 0.92, 0.69, 0.48, 1 },
+		text = { 0.10, 0.07, 0.05 },
+		hideShadow = true,
+	},
+}
+
+function UI.MakeButton(parent, label, width, height, onClick, variant)
+	local style = BUTTON_STYLES[variant] or BUTTON_STYLES.default
+	local role = style.hideShadow and "primaryAction" or "action"
+	local button = UI.Frame(parent, "Button", role)
 	button:SetSize(width, height)
-	button.bg = UI.Fill(button, SURFACE)
-	button.text = UI.Font(button, 13, TEXT)
+	button.bg = UI.Fill(button, style.background)
+	button.text = UI.Font(button, 13, style.text)
+	if style.hideShadow then button.text:SetShadowColor(0, 0, 0, 0) end
 	button.text:SetPoint("CENTER")
 	button.text:SetText(label)
-	UI.SetScript(button, "OnEnter", function() button.bg:SetColorTexture(0.16, 0.23, 0.33, 1) end)
-	UI.SetScript(button, "OnLeave", function() button.bg:SetColorTexture(unpack(SURFACE)) end)
+	UI.SetScript(button, "OnEnter", function() button.bg:SetColorTexture(unpack(style.hover)) end)
+	UI.SetScript(button, "OnLeave", function() button.bg:SetColorTexture(unpack(style.background)) end)
 	UI.BindAction(button, onClick)
 	return button
 end
 
 local LIST_ROW_COLORS = {
-	{ 0.14, 0.17, 0.23, 1 },
-	{ 0.09, 0.12, 0.18, 1 },
+	{ 0.15, 0.14, 0.13, 1 },
+	{ 0.10, 0.095, 0.09, 1 },
 }
 
 function UI.SetRowColor(row, index, colors, activeColor)

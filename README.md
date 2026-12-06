@@ -2,11 +2,11 @@
 
 Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality of life tools.
 
-Open the standalone settings window with `/cui` or `/chanui`. Settings are organized into **Socials**, **Tweaks**, **Kill on Sight**, and **Profiles**. Features are off by default; turn on only the ones you want.
+Open the standalone settings window with `/cui` or `/chanui`. The window uses dark, warm surfaces with a distinct accent for each page. Expand **Socials**, **Kill on Sight**, **Tweaks**, or **Profiles** in the sidebar and click a subcategory to open its tab. You can also switch between tabs above the settings. The adjacent On/Off button changes the feature state and keeps your current page. Features are off by default; turn on only the ones you want.
 
 ## Social lists
 
-Enable Friendlist and Guildlist separately under **Socials**. Their appearance, sorting, and positioning can be configured independently. You can also choose to copy and keep the appearance settings of one list in sync with the other. Position and anchor settings remain independent when appearance is linked.
+Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Position and anchor settings remain independent when appearance is linked.
 
 The Friendlist shows online Battle.net friends grouped by game, and the Guildlist shows online guild members. Click supported column headings to sort each list. The Friendlist supports whispering with a left click, inviting with Ctrl+left click, and setting a note with a right click. The Guildlist supports whispering with a left click and inviting with Ctrl+left click. Both lists can be styled with fonts, textures, borders, colors, and positions; SharedMedia provides additional media choices.
 
@@ -26,6 +26,8 @@ Automatically select the first gossip option for any NPC. **Only in instances** 
 Automatically click **Accept** for selected dialog names. Enter each StaticPopup dialog name and add it to the list. The defaults include trade skill replacement and instance reset dialogs, but automatic acceptance is off until enabled.
 
 ## Kill on Sight
+
+Use **Kill List** to add and manage entries, and **Settings** for monitoring, guild sync, and alerts.
 
 Maintain character and guild entries with a reason. The list is saved with the current profile. When nearby alerts are enabled, Chan UI checks opposing player nameplates, your target, focus, and mouseover for matches. Unreadable names are skipped.
 

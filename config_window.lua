@@ -1,18 +1,21 @@
 local CUI = CUI
 local AceGUI = LibStub("AceGUI-3.0")
 
-local ACCENT = { 0.30, 0.68, 1 }
+local OPTIONS_TEXTURE = "Interface\\AddOns\\ChanUI\\media\\texture\\options-grain.tga"
+local ACCENT = { 0.82, 0.59, 0.42 }
 local TAB_ACCENTS = {
 	socials = { 0.28, 0.82, 0.70 },
 	tweaks = { 0.98, 0.70, 0.34 },
 	killOnSight = { 1, 0.43, 0.39 },
 	profiles = { 0.69, 0.55, 1 },
 }
-local PANEL = { 0.075, 0.09, 0.13, 0.98 }
-local SURFACE = { 0.105, 0.13, 0.18, 0.98 }
-local MUTED = { 0.64, 0.70, 0.79 }
-local TEXT = { 0.94, 0.96, 1 }
+local WINDOW_BORDER = { 0.35, 0.28, 0.23, 1 }
+local PANEL = { 0.075, 0.072, 0.071, 0.98 }
+local SURFACE = { 0.13, 0.12, 0.115, 0.98 }
+local MUTED = { 0.66, 0.64, 0.62 }
+local TEXT = { 0.95, 0.94, 0.92 }
 local SECTION_BOTTOM_PADDING = 10
+local SECTION_SIDE_PADDING = 12
 local SECTION_GAP = 14
 local UI = CUI.OptionsUI
 local OPTIONS_FONT = UI.font
@@ -144,13 +147,55 @@ end
 local function StyleTab(button, active, hovered)
 	local r, g, b = unpack(button.tabAccent)
 	if active then
-		button.bg:SetColorTexture(r * 0.20, g * 0.20, b * 0.20, 1)
+		button.bg:SetColorTexture(0.13, 0.12, 0.115, 1)
 		button.text:SetTextColor(math.min(r + 0.24, 1), math.min(g + 0.19, 1), math.min(b + 0.12, 1))
 	else
-		button.bg:SetColorTexture(hovered and 0.16 or 0.10, hovered and 0.23 or 0.12, hovered and 0.33 or 0.16, 1)
+		button.bg:SetColorTexture(hovered and 0.22 or 0.16, hovered and 0.20 or 0.15, hovered and 0.18 or 0.14, 1)
 		button.text:SetTextColor(unpack(TEXT))
 	end
 	button.activeMark:SetShown(active)
+end
+
+local NAVIGATION = {
+	{ key = "socials", label = "Socials", collapsible = true, tabs = {
+		{ key = "friendlist", label = "Friendlist", switch = { "enableFriendlist" } },
+		{ key = "guildlist", label = "Guildlist", switch = { "enableGuildlist" }, accent = { 0.28, 0.72, 0.43 } },
+	} },
+	{ key = "killOnSight", label = "Kill on Sight", collapsible = true, switch = { "monitoring", "active" }, tabs = {
+		{ key = "killList", label = "Kill List" },
+		{ key = "settings", label = "Settings" },
+	} },
+	{ key = "tweaks", label = "Tweaks", collapsible = true, tabs = {
+		{ key = "gossip", label = "Gossip", switch = { "gossip", "selectForAllNPCs" } },
+		{ key = "staticPopup", label = "Static Popups", switch = { "staticPopup", "enabled" } },
+	} },
+	{ key = "profiles", label = "Profiles", collapsible = true, tabs = {
+		{ key = "profiles", label = "Profile" },
+	} },
+}
+
+local function GetNavigationOption(section, path)
+	local option = CUI.configOptions.args[section]
+	for _, key in ipairs(path) do
+		option = option.args[key]
+	end
+	return option, MakeInfo(path[#path], option)
+end
+
+local function CreateNavigationButton(parent, label, width, accent, isSelected, onClick)
+	local button = MakeButton(parent, label, width, 34, onClick)
+	button.tabAccent = accent
+	button.activeMark = button:CreateTexture(nil, "OVERLAY")
+	button.activeMark:SetColorTexture(accent[1], accent[2], accent[3], 1)
+	button.activeMark:SetPoint("BOTTOMLEFT")
+	button.activeMark:SetPoint("BOTTOMRIGHT")
+	button.activeMark:SetHeight(2)
+	button.UpdateSelection = function(owner, hovered)
+		StyleTab(owner, isSelected(), hovered)
+	end
+	button:SetScript("OnEnter", function(owner) owner:UpdateSelection(true) end)
+	button:SetScript("OnLeave", function(owner) owner:UpdateSelection(false) end)
+	return button
 end
 
 function CUI:CreateOptionsWindow()
@@ -184,8 +229,13 @@ function CUI:CreateOptionsWindow()
 		frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
 	end)
 	window:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
-	window:SetBackdropColor(0.035, 0.045, 0.065, 0.99)
-	window:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
+	window:SetBackdropColor(0.045, 0.042, 0.04, 0.99)
+	window:SetBackdropBorderColor(unpack(WINDOW_BORDER))
+	local windowTexture = window:CreateTexture(nil, "ARTWORK")
+	windowTexture:SetPoint("TOPLEFT", 1, -1)
+	windowTexture:SetPoint("BOTTOMRIGHT", -1, 1)
+	windowTexture:SetTexture(OPTIONS_TEXTURE)
+	windowTexture:SetVertexColor(0.95, 0.87, 0.80, 1)
 	window:Hide()
 	window:SetClampedToScreen(false)
 	table.insert(UISpecialFrames, "ChanUIOptionsWindow")
@@ -201,7 +251,9 @@ function CUI:CreateOptionsWindow()
 	header:SetPoint("TOPLEFT", 1, -1)
 	header:SetPoint("TOPRIGHT", -1, -1)
 	header:SetHeight(62)
-	Fill(header, { 0.075, 0.105, 0.16, 1 })
+	local headerTexture = header:CreateTexture(nil, "BACKGROUND")
+	headerTexture:SetAllPoints()
+	headerTexture:SetTexture(OPTIONS_TEXTURE)
 	local headerAccent = header:CreateTexture(nil, "OVERLAY")
 	headerAccent:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
 	headerAccent:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 0)
@@ -216,67 +268,208 @@ function CUI:CreateOptionsWindow()
 	local close = MakeButton(header, "×", 38, 38, function() window:Hide() end)
 	close:SetPoint("RIGHT", -12, 0)
 
-	local nav = CreateFrame("Frame", nil, window)
-	nav:SetPoint("TOPLEFT", 1, -63)
-	nav:SetPoint("TOPRIGHT", -1, -63)
-	nav:SetHeight(48)
-	Fill(nav, { 0.055, 0.067, 0.09, 1 })
+	local sidebarPanel = CreateFrame("Frame", nil, window)
+	sidebarPanel:SetPoint("TOPLEFT", 1, -63)
+	sidebarPanel:SetPoint("BOTTOMLEFT", 1, 1)
+	sidebarPanel:SetWidth(218)
+	local sidebarBackground = Fill(sidebarPanel, { 0.35, 0.29, 0.23, 0.12 })
+	sidebarBackground:SetDrawLayer("ARTWORK")
+	local divider = sidebarPanel:CreateTexture(nil, "OVERLAY")
+	divider:SetPoint("TOPRIGHT")
+	divider:SetPoint("BOTTOMRIGHT")
+	divider:SetWidth(1)
+	divider:SetColorTexture(unpack(WINDOW_BORDER))
+
+	local sidebar = CreateFrame("ScrollFrame", nil, sidebarPanel)
+	sidebar:SetPoint("TOPLEFT", 8, -12)
+	sidebar:SetPoint("BOTTOMRIGHT", -8, 12)
+	sidebar:EnableMouseWheel(true)
+	sidebar:SetScript("OnMouseWheel", function(frame, delta)
+		local offset = frame:GetVerticalScroll() - delta * 34
+		frame:SetVerticalScroll(math.max(0, math.min(offset, frame:GetVerticalScrollRange())))
+	end)
+	local sidebarContent = CreateFrame("Frame", nil, sidebar)
+	sidebar:SetScrollChild(sidebarContent)
 
 	local body = CreateFrame("Frame", nil, window)
-	body:SetPoint("TOPLEFT", nav, "BOTTOMLEFT", 0, -1)
+	body:SetPoint("TOPLEFT", 220, -63)
 	body:SetPoint("BOTTOMRIGHT", -1, 1)
 
+	local titlePadding, titleHeight = 16, 24
 	local pageTitle = Font(body, 20, TEXT)
-	pageTitle:SetPoint("TOPLEFT", 24, -20)
-	local pageDesc = Font(body, 12, MUTED)
-	pageDesc:SetPoint("TOPLEFT", pageTitle, "BOTTOMLEFT", 0, -5)
+	pageTitle:SetPoint("TOPLEFT", 16, -titlePadding)
+	pageTitle:SetHeight(titleHeight)
+	local tabTop, tabHeight = titlePadding * 2 + titleHeight, 36
+	local tabBottom = tabTop + tabHeight
+	local nav = CreateFrame("Frame", nil, body)
+	nav:SetPoint("TOPLEFT", 33, -tabTop)
+	nav:SetPoint("TOPRIGHT", -28, -tabTop)
+	nav:SetHeight(tabHeight)
+
+	for _, offset in ipairs({ tabTop, tabBottom }) do
+		local rule = body:CreateTexture(nil, "ARTWORK")
+		rule:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -offset)
+		rule:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, -offset)
+		rule:SetHeight(1)
+		rule:SetColorTexture(unpack(WINDOW_BORDER))
+	end
+
 	local scroll = CreateFrame("ScrollFrame", nil, body, "ScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 16, -62)
+	scroll:SetPoint("TOPLEFT", 16, -(tabBottom + 6))
 	scroll:SetPoint("BOTTOMRIGHT", -28, 18)
 	local scrollChild = CreateFrame("Frame", nil, scroll)
-	scrollChild:SetSize(760, 1)
+	scrollChild:SetSize(1, 1)
 	scroll:SetScrollChild(scrollChild)
 
-	window.navButtons = {}
 	window.scroll = scroll
 	window.scrollChild = scrollChild
 	window.pages = {}
 	window.pageTitle = pageTitle
-	window.pageDesc = pageDesc
-	window.activeTab = "socials"
-	self.optionsNav = nav
+	window.navigationButtons = {}
+	window.switches = {}
+	window.lastTabs = {}
+	local sidebarRows = {}
+	local collapsed = {}
 
-	local tabs = {
-		{ key = "socials", label = "Socials", desc = "Friend and guild list appearance." },
-		{ key = "tweaks", label = "Tweaks", desc = "Small quality of life options." },
-		{ key = "killOnSight", label = "Kill on Sight", desc = "Manage your list and nearby alerts." },
-		{ key = "profiles", label = "Profiles", desc = "Choose, copy, and reset saved settings." },
-	}
-	for index, tab in ipairs(tabs) do
-		local button = MakeButton(nav, tab.label, 170, 34, function()
-			self:SelectOptionsTab(tab.key)
-		end)
-		button.activeMark = button:CreateTexture(nil, "OVERLAY")
-		local tabAccent = TAB_ACCENTS[tab.key] or ACCENT
-		button.tabAccent = tabAccent
-		button.activeMark:SetColorTexture(tabAccent[1], tabAccent[2], tabAccent[3], 1)
-		button.activeMark:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
-		button.activeMark:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
-		button.activeMark:SetHeight(3)
-		button.activeMark:Hide()
-		button:SetPoint("LEFT", nav, "LEFT", 16 + ((index - 1) * 180), 0)
-		button.tabKey = tab.key
-		button.tabDesc = tab.desc
-		button:SetScript("OnEnter", function(owner) StyleTab(owner, window.activeTab == owner.tabKey, true) end)
-		button:SetScript("OnLeave", function(owner) StyleTab(owner, window.activeTab == owner.tabKey, false) end)
-		window.navButtons[tab.key] = button
+	local function LayoutSidebar()
+		local rowY = 0
+		for _, row in ipairs(sidebarRows) do
+			local visible = not row.subcategory or not collapsed[row.section]
+			row.button:SetShown(visible)
+			if row.switch then row.switch:SetShown(visible) end
+			if visible then
+				if not row.subcategory and rowY > 0 then rowY = rowY + 8 end
+				row.button:ClearAllPoints()
+				row.button:SetPoint("TOPLEFT", 0, -rowY)
+				row.button:UpdateSelection(row.button:IsMouseOver())
+				if row.switch then
+					row.switch:ClearAllPoints()
+					row.switch:SetPoint("TOPRIGHT", 0, -rowY)
+				end
+				rowY = rowY + 34
+			end
+		end
+		sidebarContent:SetSize(202, rowY)
+		sidebar:UpdateScrollChildRect()
+		sidebar:SetVerticalScroll(math.min(sidebar:GetVerticalScroll(), sidebar:GetVerticalScrollRange()))
 	end
+
+	local function AddSidebarRow(section, label, tabKey, switchPath, accent)
+		local labelInset = tabKey and 28 or 14
+		local isHeading = not tabKey and section.collapsible
+		local button = CreateNavigationButton(sidebarContent, label, 202 - (switchPath and 48 or 0), accent, function()
+			return not isHeading and window.activeTab == section.key and (not tabKey or window.activeSubTab == tabKey)
+		end, function()
+			if isHeading then
+				collapsed[section.key] = not collapsed[section.key]
+				LayoutSidebar()
+				return
+			end
+			self:SelectOptionsTab(section.key, tabKey)
+		end)
+		button.text:ClearAllPoints()
+		button.text:SetPoint("LEFT", labelInset, 0)
+		button.text:SetJustifyH("LEFT")
+		if isHeading then UI.StyleFont(button.text, 14, ACCENT) end
+		button.activeMark:ClearAllPoints()
+		button.activeMark:SetPoint("TOPLEFT", 0, -2)
+		button.activeMark:SetPoint("BOTTOMLEFT", 0, 2)
+		button.activeMark:SetWidth(2)
+		if switchPath then
+			button.bg:ClearAllPoints()
+			button.bg:SetPoint("TOPLEFT")
+			button.bg:SetPoint("BOTTOMRIGHT", 48, 0)
+		end
+		local isSelected = button.UpdateSelection
+		button.UpdateSelection = function(owner, hovered)
+			isSelected(owner, hovered)
+			local selected = owner.activeMark:IsShown()
+			if isHeading then
+				owner.text:SetText(label .. (collapsed[section.key] and "  +" or "  −"))
+				owner.text:SetTextColor(unpack(ACCENT))
+			end
+			if selected or hovered then
+				owner.bg:SetColorTexture(0.38, 0.31, 0.25, selected and 0.30 or 0.18)
+			else
+				owner.bg:SetColorTexture(0, 0, 0, 0)
+				if not isHeading then owner.text:SetTextColor(unpack(tabKey and MUTED or TEXT)) end
+			end
+		end
+		table.insert(window.navigationButtons, button)
+		local row = { button = button, section = section.key, subcategory = tabKey ~= nil }
+		table.insert(sidebarRows, row)
+		if switchPath then
+			local switch = MakeButton(sidebarContent, "", 48, 34, function()
+				local option, info = GetNavigationOption(section.key, switchPath)
+				option.set(info, not option.get(info))
+				self:RefreshOptionsWindow()
+			end)
+			row.switch = switch
+			switch.bg:SetColorTexture(0, 0, 0, 0)
+			switch:SetScript("OnEnter", function(owner)
+				owner.bg:SetColorTexture(0.38, 0.31, 0.25, 0.38)
+			end)
+			switch:SetScript("OnLeave", function(owner) owner.bg:SetColorTexture(0, 0, 0, 0) end)
+			switch.UpdateValue = function(owner)
+				local option, info = GetNavigationOption(section.key, switchPath)
+				local enabled = option.get(info)
+				owner.text:SetText(enabled and "On" or "Off")
+				if enabled then
+					owner.text:SetTextColor(0.43, 0.84, 0.54)
+				else
+					owner.text:SetTextColor(1, 0.48, 0.45)
+				end
+			end
+			switch:HookScript("OnEnter", function(owner)
+				local option = GetNavigationOption(section.key, switchPath)
+				GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+				GameTooltip:SetText(option.name)
+				if option.desc then GameTooltip:AddLine(option.desc, 1, 1, 1, true) end
+				GameTooltip:Show()
+			end)
+			switch:HookScript("OnLeave", function() GameTooltip:Hide() end)
+			table.insert(window.switches, switch)
+		end
+	end
+
+	for _, section in ipairs(NAVIGATION) do
+		local accent = TAB_ACCENTS[section.key] or ACCENT
+		AddSidebarRow(section, section.label, nil, section.switch, accent)
+		local tabX = 0
+		for _, tab in ipairs(section.tabs) do
+			local tabAccent = tab.accent or accent
+			if section.collapsible then AddSidebarRow(section, tab.label, tab.key, tab.switch, tabAccent) end
+			local button = CreateNavigationButton(nav, tab.label, 130, tabAccent, function()
+				return window.activeTab == section.key and window.activeSubTab == tab.key
+			end, function() self:SelectOptionsTab(section.key, tab.key) end)
+			button:SetHeight(nav:GetHeight())
+			local labelWidth = button.text:GetStringWidth()
+			button:SetWidth(labelWidth + 12)
+			button:SetPoint("LEFT", tabX - 6, 0)
+			tabX = tabX + labelWidth + 28
+			button.activeMark:ClearAllPoints()
+			button.activeMark:SetWidth(labelWidth + 12)
+			button.activeMark:SetPoint("BOTTOM", button, "BOTTOM", 0, 0)
+			button.UpdateSelection = function(owner, hovered)
+				local selected = window.activeTab == section.key and window.activeSubTab == tab.key
+				owner.bg:SetColorTexture(0, 0, 0, 0)
+				owner.text:SetTextColor(unpack((selected or hovered) and TEXT or MUTED))
+				owner.activeMark:SetShown(selected)
+			end
+			button.sectionKey = section.key
+			table.insert(window.navigationButtons, button)
+		end
+	end
+	LayoutSidebar()
 
 	window:SetScript("OnShow", function() self:RefreshOptionsWindow() end)
 	window:SetScript("OnHide", function()
 		HideOptionsDropdown()
 		if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
-		if self.SetKillOnSightPreview then self:SetKillOnSightPreview(false) end
+		if window.showingKillOnSightSettings and self.SetKillOnSightPreview then
+			self:SetKillOnSightPreview(false)
+			window.showingKillOnSightSettings = nil
+		end
 	end)
 	self:SelectOptionsTab("socials")
 	window:Show()
@@ -325,18 +518,19 @@ local function ControlRowHeight(option)
 	end
 	if option.desc then return option.type == "select" and 98 or 86 end
 	if option.type == "select" then return 74 end
-	if option.type == "toggle" and option.hideName then return 44 end
+	if option.hideName and (option.type == "toggle" or option.type == "execute") then return 44 end
 	return 68
 end
 
 local function CreateSectionPanel(parent, width, top, padding, accent)
 	accent = accent or parent.uiAccent
 	local panel = Frame(parent, "Frame", "section", "BackdropTemplate")
+	panel:SetAlpha(1)
 	panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -top)
 	panel:SetWidth(width)
 	panel:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
 	local surfaceAccent = accent or { 0, 0, 0 }
-	panel:SetBackdropColor(PANEL[1] + surfaceAccent[1] * 0.025, PANEL[2] + surfaceAccent[2] * 0.025, PANEL[3] + surfaceAccent[3] * 0.025, PANEL[4])
+	panel:SetBackdropColor(0.24 + surfaceAccent[1] * 0.025, 0.23 + surfaceAccent[2] * 0.025, 0.22 + surfaceAccent[3] * 0.025, 0.32)
 	local border = accent or { 0.18, 0.23, 0.31 }
 	panel:SetBackdropBorderColor(border[1] * (accent and 0.45 or 1), border[2] * (accent and 0.45 or 1), border[3] * (accent and 0.45 or 1), 1)
 	panel.uiAccent = accent
@@ -541,7 +735,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			SetScript(edit, "OnEnterPressed", function(box) Set(box:GetText()); box:ClearFocus() end)
 		end
 		if option.addAction then
-			local add = MakeButton(row, "Add", 82, 26, option.addAction)
+			local add = MakeButton(row, "Add", 82, 26, option.addAction, not isDisabled and "primary")
 			add:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 			add:SetEnabled(not isDisabled)
 		end
@@ -557,7 +751,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		local button = MakeButton(row, option.name or "Run", 180, 28, function()
 			if type(option.func) == "function" then option.func(info) end
 			CUI:RefreshOptionsWindow()
-		end)
+		end, not isDisabled and option.buttonStyle)
 		button:SetPoint("TOPLEFT", 12, -controlTop)
 		button:SetEnabled(not isDisabled)
 	elseif option.type == "select" then
@@ -739,33 +933,41 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 	return height
 end
 
-function CUI:SelectOptionsTab(key)
-	if not self.optionsWindow then return end
-	HideOptionsDropdown()
+function CUI:SelectOptionsTab(key, subTab)
 	local window = self.optionsWindow
-	window.scroll:SetVerticalScroll(0)
-	window.activeTab = key
-	for tabKey, button in pairs(window.navButtons) do
-		StyleTab(button, tabKey == key, false)
+	if not window then return end
+	for _, section in ipairs(NAVIGATION) do
+		if section.key == key then
+			subTab = subTab or window.lastTabs[key] or section.tabs[1].key
+			if window.activeTab == key and window.activeSubTab == subTab then return end
+			window.activeTab = key
+			window.activeSubTab = subTab
+			window.lastTabs[key] = subTab
+			window.pageTitle:SetText(section.label)
+			window.pageAccent = TAB_ACCENTS[key] or ACCENT
+			for _, tab in ipairs(section.tabs) do
+				if tab.key == subTab and tab.accent then window.pageAccent = tab.accent end
+			end
+			window.scroll:SetVerticalScroll(0)
+			self:RefreshOptionsWindow()
+			return
+		end
 	end
-	local option = self.configOptions.args[key]
-	window.pageTitle:SetText(option.name)
-	window.pageDesc:SetText(option.desc or window.navButtons[key].tabDesc or "")
-	self:RefreshOptionsWindow()
 end
 
 local function RenderColumns(parent, width, top, columns, renderColumn)
 	local gap = 16
-	local columnWidth = (width - gap) / 2
+	local stacked = width < 600
+	local columnWidth = stacked and width or (width - gap) / 2
 	local height = 0
 	for index, definition in ipairs(columns) do
 		local column = Frame(parent, "Frame", "column")
-		column:SetPoint("TOPLEFT", parent, "TOPLEFT", (index - 1) * (columnWidth + gap), -top)
+		column:SetPoint("TOPLEFT", parent, "TOPLEFT", stacked and 0 or (index - 1) * (columnWidth + gap), -(top + (stacked and height or 0)))
 		column:SetSize(columnWidth, 1)
 		column.uiAccent = definition.accent
 		local columnHeight = renderColumn(column, columnWidth, definition)
 		column:SetHeight(columnHeight)
-		height = math.max(height, columnHeight)
+		height = stacked and (height + columnHeight) or math.max(height, columnHeight)
 	end
 	return top + height
 end
@@ -774,6 +976,11 @@ function CUI:RefreshOptionsWindow()
 	local window = self.optionsWindow
 	if not window or not window:IsShown() or not self.configOptions or window.refreshing then return end
 	window.refreshing = true
+	for _, button in ipairs(window.navigationButtons) do
+		if button.sectionKey then button:SetShown(button.sectionKey == window.activeTab) end
+		button:UpdateSelection(button:IsMouseOver())
+	end
+	for _, switch in ipairs(window.switches) do switch:UpdateValue() end
 	HideOptionsDropdown()
 	if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 	local scrollOffset = window.scroll:GetVerticalScroll()
@@ -782,16 +989,17 @@ function CUI:RefreshOptionsWindow()
 		UI.ResetPool(window.content)
 		window.content:Hide()
 	end
-	local content = window.pages[window.activeTab]
+	local pageKey = window.activeTab .. "/" .. window.activeSubTab
+	local content = window.pages[pageKey]
 	if not content then
 		content = CreateFrame("Frame", nil, window.scrollChild)
 		content:SetPoint("TOPLEFT")
-		content.uiAccent = TAB_ACCENTS[window.activeTab] or ACCENT
+		content.uiAccent = window.pageAccent
 		UI.InitPool(content)
-		window.pages[window.activeTab] = content
+		window.pages[pageKey] = content
 	end
 	window.content = content
-	local width = math.max(window.scroll:GetWidth() - 4, 720)
+	local width = math.max(window.scroll:GetWidth() - 4, 1)
 	content:SetWidth(width)
 	local page = self.configOptions.args[window.activeTab]
 	local function NewContext(parent, contextWidth, startY)
@@ -802,19 +1010,25 @@ function CUI:RefreshOptionsWindow()
 		local sectionTop = context.y
 		if context.parent == content and context.y == 0 then sectionTop = 10 end
 		local card, body = CreateSectionPanel(context.parent, context.width, sectionTop, 0)
-		local innerTop = 18
+		local disabledReason = inheritedDisabled and group.disabledReason
+		local innerTop = group.disabledReason and 28 or 18
 		body:ClearAllPoints()
-		body:SetPoint("TOPLEFT", card, "TOPLEFT", 12, -innerTop)
-		body:SetWidth(context.width - 24)
-		local inner = NewContext(body, context.width - 24, 0)
+		local innerWidth = context.width - SECTION_SIDE_PADDING * 2
+		body:SetPoint("TOPLEFT", card, "TOPLEFT", SECTION_SIDE_PADDING, -innerTop)
+		body:SetWidth(innerWidth)
+		local inner = NewContext(body, innerWidth, 0)
 		RenderGroup(group, depth, inheritedDisabled, inner, true)
-		body:SetHeight(math.max(inner.y, 1))
-		-- Keep section sizing and spacing consistent across generic and custom layouts.
-		local cardHeight = math.max(inner.y + innerTop + SECTION_BOTTOM_PADDING, innerTop)
+		local endsWithSection = inner.sectionEnd and inner.y == inner.sectionEnd + SECTION_GAP
+		local bodyHeight = endsWithSection and inner.sectionEnd or inner.y
+		local bottomPadding = endsWithSection and SECTION_SIDE_PADDING or SECTION_BOTTOM_PADDING
+		body:SetHeight(math.max(bodyHeight, 1))
+		local cardHeight = innerTop + bodyHeight + bottomPadding
 		card:SetHeight(cardHeight)
-		local title = (group.name or "") .. (inheritedDisabled and " · Disabled" or "")
+		local title = (group.name or "") .. (inheritedDisabled and (" · " .. (disabledReason or "Disabled")) or "")
 		AddPanelLegend(card, title, inheritedDisabled and MUTED or card.uiAccent)
-		context.y = sectionTop + cardHeight + SECTION_GAP
+		if disabledReason then card:SetAlpha(0.55) end
+		context.sectionEnd = sectionTop + cardHeight
+		context.y = context.sectionEnd + SECTION_GAP
 	end
 	RenderGroup = function(group, depth, inheritedDisabled, context, omitHeading)
 		local startY = context.y
@@ -834,7 +1048,7 @@ function CUI:RefreshOptionsWindow()
 					else
 						RenderGroup(item, math.min(depth + 1, 3), childDisabled, context)
 					end
-					if childDisabled and not groupDisabled then
+					if childDisabled and not groupDisabled and not (item.section and item.disabledReason) then
 						AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
 					end
 				elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
@@ -923,7 +1137,7 @@ function CUI:RefreshOptionsWindow()
 			end
 			CUI.profileNameInput = ""
 			SetCurrentProfile(db, name)
-		end)
+		end, "primary")
 		create:SetPoint("LEFT", nameInput, "RIGHT", 8, 0)
 		local controlsPanelHeight = 18 + toolbar:GetHeight() + SECTION_BOTTOM_PADDING
 		controlsPanel:SetHeight(controlsPanelHeight)
@@ -1018,55 +1232,46 @@ function CUI:RefreshOptionsWindow()
 			}
 			self.profileDialogsCreated = true
 		end
-	elseif window.activeTab == "socials" then
-		local appearanceContext = NewContext(content, width, 0)
-		RenderGroup({ args = { appearanceSource = page.args.appearanceSource } }, 0, false, appearanceContext)
-		local columns = {
-			{ toggle = "enableFriendlist", group = "friendlist", accent = TAB_ACCENTS.socials },
-			{ toggle = "enableGuildlist", group = "guildlist", accent = { 0.28, 0.72, 0.43 } },
-		}
-		local bottom = RenderColumns(content, width, appearanceContext.y, columns, function(column, columnWidth, definition)
-			local panel, body = CreateSectionPanel(column, columnWidth, 0, 10)
-			AddPanelLegend(panel, page.args[definition.group].name, column.uiAccent)
-			local context = NewContext(body, columnWidth - 20, 0)
-			RenderGroup({ args = { [definition.toggle] = page.args[definition.toggle] } }, 0, false, context)
-			RenderGroup(page.args[definition.group], 0, false, context, true)
-			body:SetHeight(math.max(context.y, 1))
-			panel:SetHeight(context.y + 18)
-			return panel:GetHeight()
-		end)
-		content:SetHeight(math.max(bottom + 10, 1))
-	elseif window.activeTab == "killOnSight" then
-		local alertsContext = NewContext(content, width, 0)
-		RenderGroup({ args = { monitoring = page.args.monitoring, guildSync = page.args.guildSync } }, 1, false, alertsContext)
-
-		local forms = {
-			{ key = "characterEntry", accent = ACCENT },
-			{ key = "guildEntry", accent = { 0.28, 0.72, 0.43 } },
-		}
-		local bottom = RenderColumns(content, width, alertsContext.y, forms, function(column, columnWidth, form)
-			local formContext = NewContext(column, columnWidth, 0)
-			RenderSection(page.args[form.key], 2, false, formContext)
-			return formContext.y
-		end)
-
-		local lower = NewContext(content, width, bottom)
-		RenderGroup({ args = {
-			entriesTable = page.args.entriesTable,
-			alerts = page.args.alerts,
-		} }, 1, false, lower)
-		content:SetHeight(math.max(lower.y + 10, 1))
 	else
 		local context = NewContext(content, width, 0)
-		RenderGroup({ args = page.args }, 1, false, context)
+		if window.activeTab == "socials" then
+			local list = page.args[window.activeSubTab]
+			RenderGroup({ args = { appearance = page.args[window.activeSubTab .. "Appearance"] } }, 0, false, context)
+			RenderGroup(list, 0, false, context, true)
+		elseif window.activeSubTab == "killList" then
+			local forms = {
+				{ key = "characterEntry", accent = ACCENT },
+				{ key = "guildEntry", accent = { 0.28, 0.72, 0.43 } },
+			}
+			context.y = RenderColumns(content, width, 10, forms, function(column, columnWidth, form)
+				local formContext = NewContext(column, columnWidth, 0)
+				RenderSection(page.args[form.key], 2, false, formContext)
+				return formContext.y
+			end)
+			RenderSection({ name = "Entries", args = { entriesTable = page.args.entriesTable } }, 1, false, context)
+		elseif window.activeTab == "killOnSight" then
+			local monitoring = page.args.monitoring
+			RenderSection({ name = monitoring.name, args = {
+				enabled = monitoring.args.enabled, deathPrompt = monitoring.args.deathPrompt,
+			} }, 1, false, context)
+			RenderGroup({ args = { guildSync = page.args.guildSync, alerts = page.args.alerts } }, 1, false, context)
+		else
+			local group = page.args[window.activeSubTab]
+			local args = window.activeSubTab == "gossip" and { instancesOnly = group.args.instancesOnly }
+				or { dialogInput = group.args.dialogInput, dialogList = group.args.dialogList }
+			local disabled = window.activeSubTab == "gossip" and not group.args.selectForAllNPCs.get()
+			RenderSection({ name = group.name, args = args }, 1, disabled, context)
+		end
 		content:SetHeight(math.max(context.y + 10, 1))
 	end
 	content:Show()
 	window.scrollChild:SetSize(width, content:GetHeight())
 	window.scroll:UpdateScrollChildRect()
 	window.scroll:SetVerticalScroll(math.min(scrollOffset, window.scroll:GetVerticalScrollRange()))
-	if self.SetKillOnSightPreview then
-		self:SetKillOnSightPreview(window.activeTab == "killOnSight")
+	local showingKillOnSightSettings = window.activeTab == "killOnSight" and window.activeSubTab == "settings"
+	if self.SetKillOnSightPreview and (showingKillOnSightSettings or window.showingKillOnSightSettings) then
+		self:SetKillOnSightPreview(showingKillOnSightSettings)
 	end
+	window.showingKillOnSightSettings = showingKillOnSightSettings
 	window.refreshing = false
 end

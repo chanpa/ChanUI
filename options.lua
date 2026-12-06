@@ -2,12 +2,15 @@ local CUI = CUI
 local LSM = LibStub("LibSharedMedia-3.0")
 local UI = CUI.OptionsUI
 local KOS_ROW_COLORS = {
-	character = { { 0.13, 0.12, 0.16, 0.96 }, { 0.10, 0.12, 0.16, 0.96 } },
-	guild = { { 0.12, 0.15, 0.13, 0.96 }, { 0.09, 0.15, 0.13, 0.96 } },
+	{ 0.13, 0.115, 0.10, 0.76 },
+	{ 0.09, 0.08, 0.07, 0.70 },
 }
-local KOS_EXPANDED_COLORS = {
-	character = { 0.20, 0.25, 0.32, 0.96 },
-	guild = { 0.15, 0.27, 0.19, 0.96 },
+local KOS_EXPANDED_COLOR = { 0.23, 0.18, 0.14, 0.88 }
+local KOS_HOVER_COLOR = { 0.28, 0.225, 0.18, 0.90 }
+local KOS_MUTED = { 0.69, 0.65, 0.61 }
+local KOS_COLUMN_ACCENTS = {
+	character = { 0.82, 0.59, 0.42 },
+	guild = { 0.48, 0.72, 0.54 },
 }
 
 local AceGUI = LibStub("AceGUI-3.0")
@@ -71,33 +74,32 @@ do
 			local function AddHeader(label, kind)
 				local header = GetRow(rowIndex + 1)
 				rowIndex = rowIndex + 1
-				local isGuild = kind == "guild"
+				local accent = KOS_COLUMN_ACCENTS[kind]
 				header:ClearAllPoints()
 				header:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 				header:SetSize(columnWidth, 30)
-				header.bg:SetColorTexture(isGuild and 0.17 or 0.20, isGuild and 0.28 or 0.26, isGuild and 0.20 or 0.37, 1)
+				header.bg:SetColorTexture(0.13, 0.11, 0.095, 0.55)
 				header.accent:ClearAllPoints()
-				header.accent:SetPoint("TOPLEFT")
 				header.accent:SetPoint("BOTTOMLEFT")
-				header.accent:SetWidth(3)
-				header.accent:SetColorTexture(isGuild and 0.42 or 0.45, isGuild and 0.95 or 0.78, isGuild and 0.52 or 1, 1)
+				header.accent:SetPoint("BOTTOMRIGHT")
+				header.accent:SetHeight(1)
+				header.accent:SetColorTexture(accent[1], accent[2], accent[3], 0.55)
 				header.accent:Show()
 				header.name:ClearAllPoints()
 				header.name:SetPoint("LEFT", 10, 0)
 				header.name:SetWidth(columnWidth * 0.48)
 				header.name:SetJustifyH("LEFT")
-				UI.StyleFont(header.name, 18, nil, "OUTLINE")
+				UI.StyleFont(header.name, 14, accent)
 				header.name:SetText(label)
-				header.name:SetTextColor(isGuild and 0.82 or 0.84, isGuild and 1 or 0.94, isGuild and 0.84 or 1)
 				header.name:Show()
 				header.attribution:Hide()
 				header.reason:ClearAllPoints()
 				header.reason:SetPoint("LEFT", header, "LEFT", columnWidth * 0.48 + 18, 0)
 				header.reason:SetPoint("RIGHT", header, "RIGHT", -28, 0)
-				UI.StyleFont(header.reason, 12)
+				UI.StyleFont(header.reason, 11, KOS_MUTED)
 				header.reason:SetWordWrap(false)
 				header.reason:SetJustifyH("LEFT")
-				header.reason:SetText("REASON")
+				header.reason:SetText("Reason")
 				header.reason:Show()
 				header.disclosure:Hide()
 				header.input:Hide()
@@ -105,7 +107,7 @@ do
 				header.remove:Hide()
 				y = y + 32
 			end
-			local function AddEntry(entry, kind, stripeIndex)
+			local function AddEntry(entry, stripeIndex)
 				local row = GetRow(rowIndex + 1)
 				rowIndex = rowIndex + 1
 				local expanded = CUI.killOnSightExpandedEntry == entry.key
@@ -114,41 +116,36 @@ do
 				row.accent:Hide()
 				row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 				row:SetSize(columnWidth, 32)
-				local isGuild = kind == "guild"
-				local stripes = KOS_ROW_COLORS[kind]
-				local activeColor = expanded and KOS_EXPANDED_COLORS[kind]
-				UI.SetRowColor(row, stripeIndex, stripes, activeColor)
+				local activeColor = expanded and KOS_EXPANDED_COLOR
+				UI.SetRowColor(row, stripeIndex, KOS_ROW_COLORS, activeColor)
 				row.name:ClearAllPoints()
 				row.name:SetPoint("TOPLEFT", 10, -8)
-				UI.StyleFont(row.name, 14)
+				UI.StyleFont(row.name, 13)
 				row.name:SetWidth(columnWidth * 0.48)
 				row.name:SetJustifyH("LEFT")
 				row.name:SetText(entry.name)
-				row.name:SetTextColor(0.94, 0.94, 0.98)
 				row.name:Show()
 				row.attribution:ClearAllPoints()
 				row.attribution:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -29)
 				row.attribution:SetWidth(columnWidth - 38)
 				row.attribution:SetJustifyH("LEFT")
 				row.attribution:SetWordWrap(true)
-				UI.StyleFont(row.attribution, 11)
-				row.attribution:SetTextColor(0.65, 0.68, 0.74)
+				UI.StyleFont(row.attribution, 11, KOS_MUTED)
 				row.attribution:SetText(entry.attribution)
 				row.attribution:Show()
 				local rowHeight = math.max(38, row.attribution:GetStringHeight() + 37)
 				row:SetHeight(rowHeight)
 				row.reason:ClearAllPoints()
-				UI.StyleFont(row.reason, 12)
+				UI.StyleFont(row.reason, 12, KOS_MUTED)
 				row.reason:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
 				row.reason:SetPoint("RIGHT", row, "RIGHT", -28, 0)
 				row.reason:SetWordWrap(false)
 				row.reason:SetJustifyH("LEFT")
 				row.reason:SetText(entry.reason or "")
-				row.reason:SetTextColor(0.65, 0.68, 0.74)
 				row.reason:Show()
 				row.disclosure:ClearAllPoints()
 				row.disclosure:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-				UI.StyleFont(row.disclosure, 16)
+				UI.StyleFont(row.disclosure, 14, KOS_MUTED)
 				row.disclosure:SetText(expanded and "−" or "+")
 				row.disclosure:Show()
 				row.input:Hide()
@@ -158,13 +155,9 @@ do
 				row.editHit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 				row.editHit:Show()
 				row.editHit:SetScript("OnEnter", function()
-					if isGuild then
-						row.bg:SetColorTexture(0.15, 0.27, 0.19, 1)
-					else
-						row.bg:SetColorTexture(0.18, 0.22, 0.29, 1)
-					end
+					row.bg:SetColorTexture(unpack(KOS_HOVER_COLOR))
 				end)
-				row.editHit:SetScript("OnLeave", function() UI.SetRowColor(row, stripeIndex, stripes, activeColor) end)
+				row.editHit:SetScript("OnLeave", function() UI.SetRowColor(row, stripeIndex, KOS_ROW_COLORS, activeColor) end)
 				UI.BindAction(row.editHit, function(owner, button)
 					if button == "RightButton" then
 						if not personal then return end
@@ -184,7 +177,7 @@ do
 						menu:SetFrameStrata("TOOLTIP")
 						menu:SetClampedToScreen(true)
 						menu:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
-						menu:SetBackdropColor(0.045, 0.055, 0.075, 1)
+						menu:SetBackdropColor(0.075, 0.065, 0.06, 1)
 						menu:SetBackdropBorderColor(0.32, 0.15, 0.17, 1)
 						local cursorX, cursorY = GetCursorPosition()
 						local scale = UIParent:GetEffectiveScale()
@@ -198,7 +191,7 @@ do
 							menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 						end
 						menu:SetScript("OnEnter", function(frame) frame:SetBackdropColor(0.24, 0.10, 0.12, 1) end)
-						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.045, 0.055, 0.075, 1) end)
+						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.075, 0.065, 0.06, 1) end)
 						menu:SetScript("OnClick", function(frame)
 							CUI:RemoveKillOnSightEntry(personal)
 							CUI.killOnSightExpandedEntry = nil
@@ -235,7 +228,7 @@ do
 					detail:ClearAllPoints()
 				detail:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 				detail:SetSize(columnWidth, 48)
-					detail.bg:SetColorTexture(isGuild and 0.13 or 0.16, isGuild and 0.21 or 0.18, isGuild and 0.16 or 0.23, 0.96)
+					detail.bg:SetColorTexture(unpack(KOS_EXPANDED_COLOR))
 					detail.name:Hide()
 					detail.attribution:Hide()
 					detail.reason:Hide()
@@ -243,7 +236,11 @@ do
 					detail.accent:Hide()
 					detail.editHit:Hide()
 					detail.input:ClearAllPoints()
-					detail.input:SetPoint("LEFT", detail, "LEFT", 12, 0)
+					local detailPadding = 10
+					detail.input:SetPoint("TOPLEFT", detail, "TOPLEFT", 12, -detailPadding)
+					detail.remove:ClearAllPoints()
+					detail.remove:SetPoint("TOPRIGHT", detail, "TOPRIGHT", -10,
+						-detailPadding + (detail.remove:GetHeight() - detail.input:GetHeight()) / 2)
 				detail.input:SetWidth(math.min(columnWidth * 0.62, columnWidth - 102))
 					detail.input:SetText(personal and personal.reason or "")
 					detail.input:SetScript("OnEnterPressed", function(input)
@@ -262,12 +259,19 @@ do
 					end, personal ~= nil)
 					detail.remove:SetShown(personal ~= nil)
 					detail.reason:ClearAllPoints()
-					detail.reason:SetPoint("TOPLEFT", detail, "TOPLEFT", 12, personal and -40 or -10)
+					if personal then
+						detail.reason:SetPoint("TOPLEFT", detail.input, "BOTTOMLEFT", 0, -detailPadding)
+					else
+						detail.reason:SetPoint("TOPLEFT", detail, "TOPLEFT", 12, -detailPadding)
+					end
 					detail.reason:SetWidth(columnWidth - 24)
+					UI.StyleFont(detail.reason, 12, KOS_MUTED)
+					detail.reason:SetJustifyH("LEFT")
 					detail.reason:SetWordWrap(true)
 					detail.reason:SetText(table.concat(entry.details, "\n"))
 					detail.reason:Show()
-					local detailHeight = detail.reason:GetStringHeight() + (personal and 50 or 20)
+					local editorHeight = personal and (detail.input:GetHeight() + detailPadding) or 0
+					local detailHeight = detail.reason:GetStringHeight() + detailPadding * 2 + editorHeight
 					detail:SetHeight(detailHeight)
 					y = y + detailHeight + 2
 				end
@@ -281,7 +285,7 @@ do
 				for _, entry in ipairs(entries) do
 					if (entry.type or "character") == kind then
 						stripeIndex = stripeIndex + 1
-						AddEntry(entry, kind, stripeIndex)
+						AddEntry(entry, stripeIndex)
 						count = count + 1
 					end
 				end
@@ -292,14 +296,13 @@ do
 					empty.accent:Hide()
 						empty:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 						empty:SetSize(columnWidth, 28)
-					empty.bg:SetColorTexture(0.10, 0.11, 0.14, 0.75)
+					UI.SetRowColor(empty, 1, KOS_ROW_COLORS)
 					empty.name:ClearAllPoints()
 					empty.name:SetPoint("LEFT", empty, "LEFT", 10, 0)
 					empty.name:SetWidth(columnWidth - 20)
-					UI.StyleFont(empty.name, 12)
+					UI.StyleFont(empty.name, 12, KOS_MUTED)
 					empty.attribution:Hide()
 					empty.name:SetText("No " .. kind .. " entries")
-					empty.name:SetTextColor(0.52, 0.54, 0.60)
 					empty.name:Show()
 					empty.reason:Hide()
 					empty.disclosure:Hide()
@@ -642,9 +645,11 @@ local function GetGuildlistOptions()
 		header = {
 			type = "group",
 			name = "Header settings",
+			section = true,
 			order = 2,
 			inline = true,
 			disabled = linkedFromFriendlist,
+			disabledReason = "Matches Friendlist appearance",
 			args = {
 				font = GetFontWidget(CUI.db.profile.socials.guildlist.header.font, AppearanceSync("guildlist", function()
 					CUI:SetGuildiesFont()
@@ -660,9 +665,11 @@ local function GetGuildlistOptions()
 		list = {
 			type = "group",
 			name = "List settings",
+			section = true,
 			order = 3,
 			inline = true,
 			disabled = linkedFromFriendlist,
+			disabledReason = "Matches Friendlist appearance",
 			args = {
 				font = GetFontWidget(CUI.db.profile.socials.guildlist.list.font, AppearanceSync("guildlist", function() CUI:SetGuildlistFont() end)),
 				border = GetBorderWidget(CUI.db.profile.socials.guildlist.list.border, AppearanceSync("guildlist", function()
@@ -687,9 +694,11 @@ local function GetFriendlistOptions()
 		header = {
 			type = "group",
 			name = "Header settings",
+			section = true,
 			order = 2,
 			inline = true,
 			disabled = linkedFromGuildlist,
+			disabledReason = "Matches Guildlist appearance",
 			args = {
 				font = GetFontWidget(CUI.db.profile.socials.friendlist.header.font, AppearanceSync("friendlist", function()
 					CUI:SetFriendsFont()
@@ -705,9 +714,11 @@ local function GetFriendlistOptions()
 		list = {
 			type = "group",
 			name = "List settings",
+			section = true,
 			order = 3,
 			inline = true,
 			disabled = linkedFromGuildlist,
+			disabledReason = "Matches Guildlist appearance",
 			args = {
 				font = GetFontWidget(CUI.db.profile.socials.friendlist.list.font, AppearanceSync("friendlist", function() CUI:SetFriendlistFont() end)),
 				border = GetBorderWidget(CUI.db.profile.socials.friendlist.list.border, AppearanceSync("friendlist", function()
@@ -720,33 +731,37 @@ local function GetFriendlistOptions()
 	}
 end
 
-local function GetSocialOptions()
+local function GetMatchAppearanceOptions(source, label)
 	return {
-		appearanceSource = {
-			type = "group",
-			name = "Shared appearance",
-			section = true,
-			order = 0,
-			args = {
-				source = {
-					type = "select",
-					name = "Appearance source",
-					desc = "Choose whether one list copies and stays in sync with the other list's header and list appearance. Sorting stays independent.",
-					values = {
-						[""] = "Keep Friendlist and Guildlist independent",
-						friendlist = "Copy " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.82, 0.70), "Friendlist") .. " appearance to " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.72, 0.43), "Guildlist"),
-						guildlist = "Copy " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.72, 0.43), "Guildlist") .. " appearance to " .. CUI:ColorText("ff" .. CUI:RGBPercToHex(0.28, 0.82, 0.70), "Friendlist"),
-					},
-					width = "full",
-					order = 1,
-					get = function() return CUI.db.profile.socials.appearanceSource or "" end,
-					set = function(_, value)
-						CUI.db.profile.socials.appearanceSource = value
-						if value ~= "" then CUI:SyncSocialAppearance(value) end
-					end,
-				},
+		type = "group",
+		name = "Shared appearance",
+		section = true,
+		order = 0,
+		args = {
+			match = {
+				type = "toggle",
+				name = "Match " .. label .. " appearance",
+				desc = "Copy the appearance from " .. label .. " and follow future edits. Sorting and position stay independent.",
+				order = 1,
+				get = function() return CUI.db.profile.socials.appearanceSource == source end,
+				set = function(_, value)
+					local socials = CUI.db.profile.socials
+					if value then
+						socials.appearanceSource = source
+						CUI:SyncSocialAppearance(source)
+					elseif socials.appearanceSource == source then
+						socials.appearanceSource = ""
+					end
+				end,
 			},
 		},
+	}
+end
+
+local function GetSocialOptions()
+	return {
+		friendlistAppearance = GetMatchAppearanceOptions("guildlist", "Guildlist"),
+		guildlistAppearance = GetMatchAppearanceOptions("friendlist", "Friendlist"),
 		enableFriendlist = {
 			type = "toggle",
 			name = "Enable Friendlist",
@@ -811,7 +826,7 @@ local function GetGossipOptions()
 		instancesOnly = {
 			type = "toggle",
 			name = "Only in instances",
-			desc = "Automatically select gossip options only while inside an instance. Enable automatic gossip selection above to use this setting.",
+			desc = "Automatically select gossip options only while inside an instance. Enable Gossip in the sidebar to use this setting.",
 			width = "full",
 			order = 2,
 			disabledReason = "automatic gossip selection",
@@ -908,7 +923,13 @@ GetKillOnSightOptions = function()
 	local function AddEntry(kind)
 		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
 		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
-		if CUI:AddKillOnSightEntry(CUI[nameKey], kind, CUI[reasonKey] or "") then
+		local name = CUI[nameKey] or ""
+		if kind == "character" then
+			name = name:gsub("^[^-]+", function(characterName)
+				return (characterName:gsub("%f[^%s%z][a-z]", string.upper))
+			end)
+		end
+		if CUI:AddKillOnSightEntry(name, kind, CUI[reasonKey] or "") then
 			CUI[nameKey], CUI[reasonKey] = "", ""
 			RefreshKillOnSightOptions()
 		end
@@ -933,7 +954,7 @@ GetKillOnSightOptions = function()
 					set = function(_, value) CUI[reasonKey] = value end,
 				},
 				add = {
-					type = "execute", name = "Add " .. label, order = 3,
+					type = "execute", name = "Add " .. label, order = 3, hideName = true, buttonStyle = "primary",
 					func = function() AddEntry(kind) end,
 				},
 			},
@@ -963,7 +984,7 @@ GetKillOnSightOptions = function()
 				enabled = {
 					type = "toggle",
 					name = "Alert for nearby list matches",
-					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped. Requires Kill on Sight to be enabled above.",
+					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped. Enable Kill on Sight in the sidebar to use this setting.",
 					order = 2,
 					disabled = function() return not CUI.db.profile.killOnSight.active end,
 					disabledReason = "Kill on Sight",
