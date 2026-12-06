@@ -759,7 +759,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			CUI:RefreshOptionsWindow()
 		end, not isDisabled and option.buttonStyle)
 		if option.bindButton then option.bindButton(button) end
-		button:SetPoint("TOPLEFT", 12, -controlTop)
+		button:SetPoint("TOPLEFT", option.buttonInset or 12, -controlTop)
 		button:SetEnabled(not isDisabled)
 	elseif option.type == "select" then
 		local button = Frame(row, "Button", "select", "BackdropTemplate")

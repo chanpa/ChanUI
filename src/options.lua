@@ -972,7 +972,7 @@ function CUI:GetMoveFramesPage()
 	end
 	table.sort(rows, function(a, b) return a.name < b.name end)
 	local saved = {
-		add = { type = "execute", name = "Add frame", order = 1, hideName = true, buttonStyle = "primary",
+		add = { type = "execute", name = "Add frame", order = 1, hideName = true, buttonInset = 0, buttonStyle = "primary",
 			func = function() EditFramePlacement() end },
 		rows = { type = "description", order = 2, framePlacementRows = rows },
 	}
