@@ -44,8 +44,11 @@ Choose whether a match prints in chat, shows a center-screen alert, or plays a S
 **Show Add to KOS on death** is off by default. Enable it under Kill on Sight to review identifiable player attackers from your death recap outside battlegrounds. Select an attacker, optionally enter a reason, and add their character or known guild. Existing entries keep their reasons. The prompt stays available after Release Spirit until you resurrect or dismiss it.
 
 ![Add to Kill on Sight death prompt beneath the Release Spirit dialog](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-add-on-death.png?raw=true)
+
 ![Add to Kill on Sight from a player's right-click menu](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-right-click-add.png?raw=true)
-![Video showing the Add to Kill on Sight death option](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-death-option.webm?raw=true)
+
+https://github.com/user-attachments/assets/5f4176f5-7f3e-45e1-985f-d2471b944d83
+
 
 **Guild Sync** is optional for each profile and guild. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
 
