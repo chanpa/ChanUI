@@ -753,6 +753,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			if type(option.func) == "function" then option.func(info) end
 			CUI:RefreshOptionsWindow()
 		end, not isDisabled and option.buttonStyle)
+		if option.bindButton then option.bindButton(button) end
 		button:SetPoint("TOPLEFT", 12, -controlTop)
 		button:SetEnabled(not isDisabled)
 	elseif option.type == "select" then

@@ -887,6 +887,7 @@ end
 
 local placementDraft, selectedPlacement, placementError, placementDirty
 local pendingPlacementAction
+local initialPlacementDraft
 
 StaticPopupDialogs.CHANUI_DISCARD_FRAME_PLACEMENT = {
 	text = "Discard unsaved frame placement edits?",
@@ -918,6 +919,7 @@ StaticPopupDialogs.CHANUI_REMOVE_FRAME_PLACEMENT = {
 function CUI:ResetFramePlacementEditor()
 	placementDraft, selectedPlacement, placementError, placementDirty = nil, nil, nil, nil
 	pendingPlacementAction = nil
+	initialPlacementDraft = nil
 end
 
 local function EditFramePlacement(name)
@@ -929,6 +931,7 @@ local function EditFramePlacement(name)
 			name = "", point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, enabled = true,
 		}
 		placementDraft.kind = placementDraft.destination and "named" or "screen"
+		initialPlacementDraft = CopyTable(placementDraft)
 		CUI:RefreshOptionsWindow()
 	end
 	if placementDirty then
@@ -973,7 +976,10 @@ function CUI:GetMoveFramesPage()
 	end
 	if not placementDraft then return saved end
 	local draft = placementDraft
-	local summaryLabel
+	local summaryLabel, cancelButton
+	local function CancelLabel()
+		return placementDirty and "Cancel" or "Close"
+	end
 	local function Summary()
 		local destination = draft.kind == "named" and (draft.destination or "") or "Screen"
 		local x, y = tonumber(draft.x), tonumber(draft.y)
@@ -988,8 +994,16 @@ function CUI:GetMoveFramesPage()
 			type = kind, name = label, order = order, values = values,
 			get = function() return kind == "input" and tostring(draft[key] or "") or draft[key] end,
 			set = function(_, value)
-				if draft[key] ~= value then placementDirty = true end
 				draft[key] = value
+				placementDirty = false
+				for _, field in ipairs({ "name", "point", "kind", "destination", "relativePoint", "x", "y", "enabled" }) do
+					if (field ~= "destination" or draft.kind == "named") and
+						tostring(draft[field] or "") ~= tostring(initialPlacementDraft[field] or "") then
+						placementDirty = true
+						break
+					end
+				end
+				if cancelButton then cancelButton.text:SetText(CancelLabel()) end
 				placementError = nil
 				if summaryLabel then summaryLabel:SetText(Summary()) end
 			end,
@@ -1018,7 +1032,8 @@ function CUI:GetMoveFramesPage()
 			placementDirty = nil
 			EditFramePlacement(entry.name)
 		end },
-		cancel = { type = "execute", name = "Cancel", order = 11,
+		cancel = { type = "execute", name = CancelLabel(), order = 11,
+			bindButton = function(button) cancelButton = button end,
 			func = function() CUI:ResetFramePlacementEditor() end },
 	}
 	if draft.kind == "named" then editor.destination = Field("destination", "Destination frame name", 4, "input") end
