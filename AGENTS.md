@@ -23,6 +23,7 @@ Research baseline, 5 December 2026. Forever 1.60.1 uses Interface `16001` and sh
 
 ## Addon structure
 
+- Keep ChanUI Lua source in `src/`. Keep `ChanUI.toc` and `embeds.xml` at the addon root.
 - Check every new file against the release manifests. List addon Lua and XML entry points in `ChanUI.toc` in dependency order, with shared helpers before their callers. Files loaded by an existing XML include already have a load path. Keep runtime assets referenced by path in the package. For documentation, screenshots, tooling, and other development-only files, verify that the `ignore` list in `.pkgmeta` covers the file or its parent directory.
 - `core.lua` creates the AceAddon singleton as global `CUI` and provides shared methods such as `CUI:SetFont`, `CUI:ColorText`, and `CUI:RGBPercToHex`.
 - Feature modules use `local CUI = CUI`, keep implementation helpers local, and expose only methods other files need as `function CUI:MethodName(...)`.
