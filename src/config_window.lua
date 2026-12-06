@@ -796,6 +796,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 				optionsWindow.dropdown = menu
 			end
 			menu:ClearAllPoints()
+			menu.outsideClickArmed = false
 			row.menu = menu
 			optionsWindow.openDropdown = menu
 			menu:EnableMouse(true)
@@ -826,13 +827,17 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			table.sort(choices, function(a, b) return tostring(a.text) < tostring(b.text) end)
 			menu:SetHeight(math.min(#choices, 10) * 34 + 10)
 			local choiceScroll = Frame(menu, "ScrollFrame", "choiceScroll", "ScrollFrameTemplate")
+			choiceScroll:SetFrameStrata(menu:GetFrameStrata())
+			choiceScroll:SetFrameLevel(menu:GetFrameLevel() + 1)
 			choiceScroll:SetPoint("TOPLEFT", 4, -4)
 			choiceScroll:SetPoint("BOTTOMRIGHT", -24, 4)
 			local choiceContent = Frame(choiceScroll, "Frame", "choiceContent")
 			local choiceWidth = menuWidth - 32
 			choiceContent:SetSize(choiceWidth, math.max(#choices * 34, 1))
+			choiceContent:SetFrameStrata(choiceScroll:GetFrameStrata())
+			choiceContent:SetFrameLevel(choiceScroll:GetFrameLevel() + 1)
 			choiceScroll:SetScrollChild(choiceContent)
-			choiceScroll:SetVerticalScroll(0)
+			choiceContent:SetPoint("TOPLEFT", choiceScroll, "TOPLEFT")
 			for index, choice in ipairs(choices) do
 				local choiceText = choice.text ~= "" and choice.text or "None"
 				local item = MakeButton(choiceContent, tostring(choiceText), choiceWidth - 4, 30, function()
@@ -840,6 +845,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 					menu:Hide()
 					CUI:RefreshOptionsWindow()
 				end)
+				item:SetFrameStrata(choiceContent:GetFrameStrata())
+				item:SetFrameLevel(choiceContent:GetFrameLevel() + 1)
 				item.text:ClearAllPoints()
 				item.text:SetPoint("LEFT", item, "LEFT", 12, 0)
 				item.text:SetPoint("RIGHT", item, "RIGHT", -8, 0)
@@ -849,6 +856,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			end
 			menu:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
 			menu:Show()
+			choiceScroll:UpdateScrollChildRect()
+			choiceScroll:SetVerticalScroll(0)
 		end)
 	elseif option.type == "range" then
 		local slider = Frame(row, "Slider", "range", "BackdropTemplate")
