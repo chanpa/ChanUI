@@ -1022,7 +1022,7 @@ function CUI:GetMoveFramesPage()
 			bindLabel = function(label) summaryLabel = label end },
 
 		enabled = Field("enabled", "Enable this placement", 8, "toggle"),
-		apply = { type = "execute", name = "Apply", order = 10, buttonStyle = "primary", func = function()
+		apply = { type = "execute", name = "Apply", order = 10, hideName = true, buttonStyle = "primary", func = function()
 			local entry, problem = CUI:ValidateFramePlacement(draft, selectedPlacement)
 			placementError = problem
 			if not entry then return end
@@ -1032,14 +1032,14 @@ function CUI:GetMoveFramesPage()
 			placementDirty = nil
 			EditFramePlacement(entry.name)
 		end },
-		cancel = { type = "execute", name = CancelLabel(), order = 11,
+		cancel = { type = "execute", name = CancelLabel(), order = 11, hideName = true,
 			bindButton = function(button) cancelButton = button end,
 			func = function() CUI:ResetFramePlacementEditor() end },
 	}
 	if draft.kind == "named" then editor.destination = Field("destination", "Destination frame name", 4, "input") end
 	if placementError then editor.error = { type = "description", order = 9.5, name = placementError } end
 	if selectedPlacement then
-		editor.remove = { type = "execute", name = "Remove", order = 12, func = function()
+		editor.remove = { type = "execute", name = "Remove", order = 12, hideName = true, func = function()
 			StaticPopup_Show("CHANUI_REMOVE_FRAME_PLACEMENT", selectedPlacement, nil,
 				{ settings = settings, name = selectedPlacement })
 		end }
