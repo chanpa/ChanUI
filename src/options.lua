@@ -958,7 +958,7 @@ function CUI:GetMoveFramesPage()
 	for name, entry in pairs(settings.entries) do
 		rows[#rows + 1] = {
 			name = name, active = name == selectedPlacement,
-			text = name .. " → " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name),
+			text = name .. " to " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name),
 			edit = function() EditFramePlacement(name) end,
 		}
 	end
@@ -980,7 +980,7 @@ function CUI:GetMoveFramesPage()
 		if draft.name == "" or destination == "" or not x or not y then
 			return "Enter frame names and numeric offsets to complete the placement."
 		end
-		return ("%s of %s → %s of %s   (%+g X, %+g Y)"):format(
+		return ("%s of %s to %s of %s   (%+g X, %+g Y)"):format(
 			POSITION_ANCHORS[draft.point], draft.name, POSITION_ANCHORS[draft.relativePoint], destination, x, y)
 	end
 	local function Field(key, label, order, kind, values)
