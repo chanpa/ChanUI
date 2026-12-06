@@ -29,17 +29,17 @@ Automatically click **Accept** for selected dialog names. Enter each StaticPopup
 
 Maintain character and guild entries with a reason. The list is saved with the current profile. When nearby alerts are enabled, Chan UI checks opposing player nameplates, your target, focus, and mouseover for matches. Unreadable names are skipped.
 
-![Kill on Sight character and guild lists with entry forms and example reasons](images/kill-on-fish-lists.png)
+![Kill on Sight character and guild lists with entry forms and example reasons](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-fish-lists.png?raw=true)
 
 When Kill on Sight is enabled, an opposing player's context menu can add their character or guild to the list. Nearby-match alerts have a separate setting, so you can use the context-menu actions without monitoring nearby players.
 
 Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The sound plays at most once every five seconds per matched player. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
 
-![Kill on Sight alert settings for chat, screen text, sound, and colors](images/kill-on-sigh-options.png)
+![Kill on Sight alert settings for chat, screen text, sound, and colors](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sigh-options.png?raw=true)
 
 **Show Add to KOS on death** is off by default. Enable it under Kill on Sight to review identifiable player attackers from your death recap outside battlegrounds. Select an attacker, optionally enter a reason, and add their character or known guild. Existing entries keep their reasons. The prompt stays available after Release Spirit until you resurrect or dismiss it. It uses the Alerts font face at its own text sizes and shows attacker names in their class colors when class data is available.
 
-![Add to Kill on Sight death prompt beneath the Release Spirit dialog](images/kill-on-sight-add-on-death.png)
+![Add to Kill on Sight death prompt beneath the Release Spirit dialog](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-add-on-death.png?raw=true)
 
 **Guild Sync** is optional for each profile and guild. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
 
