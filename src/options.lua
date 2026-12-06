@@ -885,8 +885,175 @@ local function GetStaticPopupOptions()
 	}
 end
 
+local placementDraft, selectedPlacement, placementError, placementDirty
+local pendingPlacementAction
+local initialPlacementDraft
+
+StaticPopupDialogs.CHANUI_DISCARD_FRAME_PLACEMENT = {
+	text = "Discard unsaved frame placement edits?",
+	button1 = "Discard",
+	button2 = CANCEL,
+	OnAccept = function() if pendingPlacementAction then pendingPlacementAction() end end,
+	OnHide = function() pendingPlacementAction = nil end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+StaticPopupDialogs.CHANUI_REMOVE_FRAME_PLACEMENT = {
+	text = "Remove the placement for %s?",
+	button1 = "Remove",
+	button2 = CANCEL,
+	OnAccept = function(_, data)
+		if CUI.db.profile.moveFrames ~= data.settings then return end
+		data.settings.entries[data.name] = nil
+		if selectedPlacement == data.name then CUI:ResetFramePlacementEditor() end
+		CUI:UpdateMoveFrames()
+		CUI:RefreshOptionsWindow()
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+function CUI:ResetFramePlacementEditor()
+	placementDraft, selectedPlacement, placementError, placementDirty = nil, nil, nil, nil
+	pendingPlacementAction = nil
+	initialPlacementDraft = nil
+end
+
+local function EditFramePlacement(name)
+	local function Open()
+		CUI:ResetFramePlacementEditor()
+		selectedPlacement = name
+		local entry = name and CUI.db.profile.moveFrames.entries[name]
+		placementDraft = entry and CopyTable(entry) or {
+			name = "", point = "CENTER", relativePoint = "CENTER", x = 0, y = 0, enabled = true,
+		}
+		placementDraft.kind = placementDraft.destination and "named" or "screen"
+		initialPlacementDraft = CopyTable(placementDraft)
+		CUI:RefreshOptionsWindow()
+	end
+	if placementDirty then
+		pendingPlacementAction = Open
+		StaticPopup_Show("CHANUI_DISCARD_FRAME_PLACEMENT")
+	else
+		Open()
+	end
+end
+
+local function GetMoveFramesOptions()
+	return {
+		enabled = {
+			type = "toggle", name = "Enable Move Frames", order = 1,
+			get = function() return CUI.db.profile.moveFrames.enabled end,
+			set = function(_, value)
+				CUI.db.profile.moveFrames.enabled = value
+				CUI:UpdateMoveFrames()
+			end,
+		},
+	}
+end
+
+local function ConfirmRemoveFramePlacement(settings, name)
+	StaticPopup_Show("CHANUI_REMOVE_FRAME_PLACEMENT", name, nil, { settings = settings, name = name })
+end
+
+function CUI:GetMoveFramesPage()
+	local settings = self.db.profile.moveFrames
+	local rows = {}
+	for name, entry in pairs(settings.entries) do
+		rows[#rows + 1] = {
+			name = name, active = name == selectedPlacement,
+			detail = " to " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name),
+			edit = function() EditFramePlacement(name) end,
+			remove = function() ConfirmRemoveFramePlacement(settings, name) end,
+		}
+	end
+	table.sort(rows, function(a, b) return a.name < b.name end)
+	local saved = {
+		add = { type = "execute", name = "Add frame", order = 1, hideName = true, buttonInset = 0, buttonStyle = "primary",
+			func = function() EditFramePlacement() end },
+		rows = { type = "description", order = 2, framePlacementRows = rows },
+	}
+	if #rows == 0 then
+		saved.hint = { type = "description", name = "Use /fstack in WoW to find frame names.", order = 3 }
+	end
+	if not placementDraft then return saved end
+	local draft = placementDraft
+	local summaryLabel, cancelButton
+	local function CancelLabel()
+		return placementDirty and "Cancel" or "Close"
+	end
+	local function Summary()
+		local destination = draft.kind == "named" and (draft.destination or "") or "Screen"
+		local x, y = tonumber(draft.x), tonumber(draft.y)
+		if draft.name == "" or destination == "" or not x or not y then
+			return "Enter frame names and numeric offsets to complete the placement."
+		end
+		return ("%s of %s to %s of %s   (%+g X, %+g Y)"):format(
+			POSITION_ANCHORS[draft.point], draft.name, POSITION_ANCHORS[draft.relativePoint], destination, x, y)
+	end
+	local function Field(key, label, order, kind, values)
+		return {
+			type = kind, name = label, order = order, values = values,
+			get = function() return kind == "input" and tostring(draft[key] or "") or draft[key] end,
+			set = function(_, value)
+				draft[key] = value
+				placementDirty = false
+				for _, field in ipairs({ "name", "point", "kind", "destination", "relativePoint", "x", "y", "enabled" }) do
+					if (field ~= "destination" or draft.kind == "named") and
+						tostring(draft[field] or "") ~= tostring(initialPlacementDraft[field] or "") then
+						placementDirty = true
+						break
+					end
+				end
+				if cancelButton then cancelButton.text:SetText(CancelLabel()) end
+				placementError = nil
+				if summaryLabel then summaryLabel:SetText(Summary()) end
+			end,
+		}
+	end
+	local editor = {
+		name = Field("name", "Frame to move", 1, "input"),
+		point = Field("point", "Point on this frame", 2, "select", POSITION_ANCHORS),
+		kind = Field("kind", "Anchor to", 3, "select", { screen = "Screen", named = "Named frame" }),
+		relativePoint = Field("relativePoint", "Point on destination", 5, "select", POSITION_ANCHORS),
+		offsets = { order = 6, columns = {
+			Field("x", "X offset (+ right)", 1, "input"),
+			Field("y", "Y offset (+ up)", 2, "input"),
+		} },
+		summary = { type = "description", order = 9, getText = Summary,
+			bindLabel = function(label) summaryLabel = label end },
+
+		enabled = Field("enabled", "Enable this placement", 8, "toggle"),
+		apply = { type = "execute", name = "Apply", order = 10, hideName = true, buttonStyle = "primary", func = function()
+			local entry, problem = CUI:ValidateFramePlacement(draft, selectedPlacement)
+			placementError = problem
+			if not entry then return end
+			if selectedPlacement then settings.entries[selectedPlacement] = nil end
+			settings.entries[entry.name] = entry
+			CUI:UpdateMoveFrames()
+			placementDirty = nil
+			EditFramePlacement(entry.name)
+		end },
+		cancel = { type = "execute", name = CancelLabel(), order = 11, hideName = true,
+			bindButton = function(button) cancelButton = button end,
+			func = function() CUI:ResetFramePlacementEditor() end },
+	}
+	if draft.kind == "named" then editor.destination = Field("destination", "Destination frame name", 4, "input") end
+	if placementError then editor.error = { type = "description", order = 9.5, name = placementError } end
+	if selectedPlacement then
+		editor.remove = { type = "execute", name = "Remove", order = 12, hideName = true, func = function()
+			ConfirmRemoveFramePlacement(settings, selectedPlacement)
+		end }
+	end
+	return saved, editor
+end
+
 local function GetTweaksOptions()
 	return {
+		moveFrames = { type = "group", name = "Move Frames", order = 3, args = GetMoveFramesOptions() },
 		gossip = {
 			type = "group",
 			name = "Gossip",
@@ -1171,6 +1338,7 @@ local defaultOptions = {
 				positioning = DefaultKillOnSightAlertPosition(),
 			},
 		},
+		moveFrames = { enabled = false, entries = {} },
 		staticPopup = {
 			enabled = false,
 			dialogs = { "REPLACE_TRADESKILL_ENCHANT", "CONFIRM_RESET_INSTANCES" },
@@ -1304,6 +1472,8 @@ function CUI:InitializeAce()
 end
 
 function CUI:ProfileChanged()
+	self:ResetFramePlacementEditor()
+	self:UpdateMoveFrames()
 	self:NormalizeStaticPopupDialogs()
 	self:DisableFriendlist()
 	self:DisableGuildlist()

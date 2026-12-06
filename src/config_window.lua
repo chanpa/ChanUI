@@ -22,6 +22,11 @@ local OPTIONS_FONT = UI.font
 local Font, Fill, MakeButton = UI.Font, UI.Fill, UI.MakeButton
 local Frame, Texture, SetScript = UI.Frame, UI.Texture, UI.SetScript
 
+local FRAME_PLACEMENT_ROW_COLORS = {
+	{ 0.22, 0.19, 0.16, 1 },
+	{ 0.10, 0.095, 0.085, 1 },
+}
+
 local function AddListRow(parent, width, index, options)
 	local height = options.height or 36
 	local row = UI.CreateRow(parent)
@@ -168,6 +173,7 @@ local NAVIGATION = {
 	{ key = "tweaks", label = "Tweaks", collapsible = true, tabs = {
 		{ key = "gossip", label = "Gossip", switch = { "gossip", "selectForAllNPCs" } },
 		{ key = "staticPopup", label = "Static Popups", switch = { "staticPopup", "enabled" } },
+		{ key = "moveFrames", label = "Move Frames", switch = { "moveFrames", "enabled" } },
 	} },
 	{ key = "profiles", label = "Profiles", collapsible = true, tabs = {
 		{ key = "profiles", label = "Profile" },
@@ -752,7 +758,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			if type(option.func) == "function" then option.func(info) end
 			CUI:RefreshOptionsWindow()
 		end, not isDisabled and option.buttonStyle)
-		button:SetPoint("TOPLEFT", 12, -controlTop)
+		if option.bindButton then option.bindButton(button) end
+		button:SetPoint("TOPLEFT", option.buttonInset or 12, -controlTop)
 		button:SetEnabled(not isDisabled)
 	elseif option.type == "select" then
 		local button = Frame(row, "Button", "select", "BackdropTemplate")
@@ -795,6 +802,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 				optionsWindow.dropdown = menu
 			end
 			menu:ClearAllPoints()
+			menu.outsideClickArmed = false
 			row.menu = menu
 			optionsWindow.openDropdown = menu
 			menu:EnableMouse(true)
@@ -825,13 +833,17 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			table.sort(choices, function(a, b) return tostring(a.text) < tostring(b.text) end)
 			menu:SetHeight(math.min(#choices, 10) * 34 + 10)
 			local choiceScroll = Frame(menu, "ScrollFrame", "choiceScroll", "ScrollFrameTemplate")
+			choiceScroll:SetFrameStrata(menu:GetFrameStrata())
+			choiceScroll:SetFrameLevel(menu:GetFrameLevel() + 1)
 			choiceScroll:SetPoint("TOPLEFT", 4, -4)
 			choiceScroll:SetPoint("BOTTOMRIGHT", -24, 4)
 			local choiceContent = Frame(choiceScroll, "Frame", "choiceContent")
 			local choiceWidth = menuWidth - 32
 			choiceContent:SetSize(choiceWidth, math.max(#choices * 34, 1))
+			choiceContent:SetFrameStrata(choiceScroll:GetFrameStrata())
+			choiceContent:SetFrameLevel(choiceScroll:GetFrameLevel() + 1)
 			choiceScroll:SetScrollChild(choiceContent)
-			choiceScroll:SetVerticalScroll(0)
+			choiceContent:SetPoint("TOPLEFT", choiceScroll, "TOPLEFT")
 			for index, choice in ipairs(choices) do
 				local choiceText = choice.text ~= "" and choice.text or "None"
 				local item = MakeButton(choiceContent, tostring(choiceText), choiceWidth - 4, 30, function()
@@ -839,6 +851,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 					menu:Hide()
 					CUI:RefreshOptionsWindow()
 				end)
+				item:SetFrameStrata(choiceContent:GetFrameStrata())
+				item:SetFrameLevel(choiceContent:GetFrameLevel() + 1)
 				item.text:ClearAllPoints()
 				item.text:SetPoint("LEFT", item, "LEFT", 12, 0)
 				item.text:SetPoint("RIGHT", item, "RIGHT", -8, 0)
@@ -848,6 +862,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 			end
 			menu:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
 			menu:Show()
+			choiceScroll:UpdateScrollChildRect()
+			choiceScroll:SetVerticalScroll(0)
 		end)
 	elseif option.type == "range" then
 		local slider = Frame(row, "Slider", "range", "BackdropTemplate")
@@ -929,6 +945,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		SetScript(swatch, "OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" and label then
 		label:SetText(option.getText and option.getText() or option.name or "")
+		if option.bindLabel then option.bindLabel(label) end
 	end
 	return height
 end
@@ -1040,7 +1057,13 @@ function CUI:RefreshOptionsWindow()
 		for _, child in ipairs(children) do
 			local item = child.option
 			if not item.hidden then
-				if item.type == "group" then
+				if item.columns then
+					context.y = RenderColumns(context.parent, context.width, context.y, item.columns,
+						function(column, columnWidth, control)
+							column.uiAccent = context.parent.uiAccent
+							return AddControlRow(column, control, control.name, 0, columnWidth, groupDisabled)
+						end) + 6
+				elseif item.type == "group" then
 					local childDisabled = groupDisabled or (type(item.disabled) == "function" and item.disabled() or item.disabled == true)
 					local childStart = context.y
 					if item.section then
@@ -1050,6 +1073,21 @@ function CUI:RefreshOptionsWindow()
 					end
 					if childDisabled and not groupDisabled and not (item.section and item.disabledReason) then
 						AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
+					end
+				elseif item.framePlacementRows then
+					for index, row in ipairs(item.framePlacementRows) do
+						AddListRow(context.parent, context.width, index, {
+							y = context.y, height = 32, active = row.active, accent = context.parent.uiAccent,
+							text = CUI:ColorText("ffffbd68", row.name) .. row.detail,
+							rowColors = FRAME_PLACEMENT_ROW_COLORS,
+							actions = {
+								{ label = "Edit", width = 72, onClick = row.edit },
+								{ label = "Remove", width = 84, onClick = row.remove,
+									baseColor = { 0.30, 0.09, 0.12, 1 },
+									hoverColor = { 0.48, 0.12, 0.16, 1 } },
+							},
+						})
+						context.y = context.y + 36
 					end
 				elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
 					local items = item.getItems()
@@ -1255,6 +1293,12 @@ function CUI:RefreshOptionsWindow()
 				enabled = monitoring.args.enabled, deathPrompt = monitoring.args.deathPrompt,
 			} }, 1, false, context)
 			RenderGroup({ args = { guildSync = page.args.guildSync, alerts = page.args.alerts } }, 1, false, context)
+		elseif window.activeSubTab == "moveFrames" then
+			local saved, editor = self:GetMoveFramesPage()
+			RenderSection({ name = "Saved frames", args = saved }, 1, false, context)
+			if editor then
+				RenderSection({ name = "Frame placement", args = editor }, 1, false, context)
+			end
 		else
 			local group = page.args[window.activeSubTab]
 			local args = window.activeSubTab == "gossip" and { instancesOnly = group.args.instancesOnly }
