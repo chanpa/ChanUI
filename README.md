@@ -41,9 +41,9 @@ Choose whether a match prints in chat, shows a center-screen alert, or plays a S
 ![Kill on Sight text alert](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-text-alert.png?raw=true)
 ![Kill on Sight chat alert](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-chat-alert.png?raw=true)
 
-**Show Add to KOS on death** is off by default. Enable it under Kill on Sight to review identifiable player attackers from your death recap outside battlegrounds. Select an attacker, optionally enter a reason, and add their character or known guild. Existing entries keep their reasons. The prompt stays available after Release Spirit until you resurrect or dismiss it.
+**Show Add to KOS on death** is off by default. Enable it under Kill on Sight to review identifiable player attackers from your death recap outside battlegrounds. The prompt uses the settings window’s warm charcoal styling and Expressway type. When several attackers are identified, the list highlights your selection in coral, marks the killing blow when known, and scrolls after five rows. Select an attacker, optionally enter a reason, and add their character or known guild. Existing entries keep their reasons. The prompt stays available after Release Spirit until you resurrect or dismiss it.
 
-![Add to Kill on Sight death prompt beneath the Release Spirit dialog](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-add-on-death.png?raw=true)
+![Add to Kill on Sight death prompt beneath the Release Spirit dialog](images/kill-on-sight-add-on-death-single.png)
 
 ![Add to Kill on Sight from a player's right-click menu](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-right-click-add.png?raw=true)
 

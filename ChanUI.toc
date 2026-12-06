@@ -9,6 +9,7 @@
 
 embeds.xml
 core.lua
+options_ui.lua
 static_popup.lua
 gossip.lua
 kill_on_sight.lua
@@ -17,7 +18,6 @@ list_utils.lua
 social_list.lua
 social_list_logic.lua
 realms.lua
-options_ui.lua
 options.lua
 config_window.lua
 friendlist_view.lua

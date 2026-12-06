@@ -1,4 +1,5 @@
 local CUI = CUI
+local UI = CUI.OptionsUI
 
 local SOUND_COOLDOWN = 5
 
@@ -17,7 +18,7 @@ local previewActive = false
 local IsReadable, GetUnitName, GetUnitGuild, IsOpposingUnit
 
 local deathPrompt
-local RefreshDeathActions, ApplyDeathPromptFont
+local RefreshDeathActions
 
 local function Trim(value)
 	return type(value) == "string" and value:match("^%s*(.-)%s*$") or ""
@@ -230,7 +231,6 @@ local function EnsureAlertFrame()
 end
 
 function CUI:UpdateKillOnSightAlertStyle()
-	if deathPrompt and deathPrompt:IsShown() then ApplyDeathPromptFont(deathPrompt) end
 	if not alertText then
 		return
 	end
@@ -528,6 +528,10 @@ function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	CheckNameplate("mouseover")
 end
 
+local DEATH_ACCENT = { 1, 0.43, 0.39 }
+local DEATH_MUTED = { 0.66, 0.64, 0.62 }
+local DEATH_ROW_HEIGHT = 24
+
 local deathEvents, deathTimer
 local deathAttackers, selectedAttacker, addedAfterDeath
 
@@ -606,22 +610,21 @@ RefreshDeathActions = function()
 	local prompt = deathPrompt
 	local attacker = selectedAttacker
 	prompt.identity:SetText(DeathAttackerName(attacker) .. (attacker.guild and (" · " .. PlainText(attacker.guild)) or ""))
+	prompt.killer:SetShown(attacker.killer == true)
+	prompt.identity:SetPoint("BOTTOMRIGHT", prompt, "BOTTOMRIGHT", attacker.killer and -101 or -14, 76)
 	for kind, button in pairs(prompt.actions) do
 		local name = kind == "guild" and attacker.guild or (kind == "character" and attacker.name)
 		local listed = name and FindMatch(name, kind)
 		button:SetShown(not not name)
 		button:SetEnabled(not listed)
+		button:SetAlpha(listed and 0.65 or 1)
 		local label = kind == "guild" and "Guild" or "Character"
-		button:SetText(listed and (label .. " already listed") or ("Add " .. kind))
+		button.text:SetText(listed and (label .. " already listed") or ("Add " .. kind))
 	end
 	for index, button in ipairs(prompt.buttons) do
-		if deathAttackers[index] == attacker then
-			button:LockHighlight()
-		else
-			button:UnlockHighlight()
-		end
+		button.marker:SetShown(deathAttackers[index] == attacker)
 	end
-	prompt.dismiss:SetText(addedAfterDeath and "Done" or "Clean kill")
+	prompt.dismiss.text:SetText(addedAfterDeath and "Done" or "Clean kill")
 end
 
 local function CreateDeathPrompt()
@@ -630,40 +633,46 @@ local function CreateDeathPrompt()
 	prompt:SetWidth(470)
 	prompt:SetClampedToScreen(true)
 	prompt:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-	prompt:SetBackdropColor(0.06, 0.07, 0.09, 0.97)
-	prompt:SetBackdropBorderColor(0.75, 0.28, 0.25)
+	prompt:SetBackdropColor(0.075, 0.072, 0.071, 0.98)
+	prompt:SetBackdropBorderColor(0.35, 0.28, 0.23, 1)
+	local grain = prompt:CreateTexture(nil, "ARTWORK")
+	grain:SetPoint("TOPLEFT", 1, -1)
+	grain:SetPoint("BOTTOMRIGHT", -1, 1)
+	grain:SetTexture("Interface\\AddOns\\ChanUI\\media\\texture\\options-grain.tga")
+	grain:SetVertexColor(0.95, 0.87, 0.80, 0.5)
 	prompt:Hide()
 
-	local title = prompt:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	local title = UI.Font(prompt, 16, DEATH_ACCENT)
 	title:SetPoint("TOPLEFT", 14, -12)
 	title:SetText("Add to Kill on Sight")
-	prompt.title = title
 	local scroll = CreateFrame("ScrollFrame", nil, prompt, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 14, -34)
+	scroll:SetPoint("TOPLEFT", 14, -38)
 	scroll:SetWidth(416)
 	local rows = CreateFrame("Frame", nil, scroll)
 	rows:SetWidth(416)
 	scroll:SetScrollChild(rows)
 	prompt.scroll, prompt.rows, prompt.buttons = scroll, rows, {}
 
-	local identity = prompt:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	local identityFont, identitySize, identityFlags = identity:GetFont()
-	identity:SetFont(identityFont, identitySize + 2, identityFlags)
-	identity:SetPoint("BOTTOMLEFT", 14, 75)
-	identity:SetPoint("RIGHT", -14, 0)
+	local identity = UI.Font(prompt, 15)
+	identity:SetPoint("BOTTOMLEFT", 14, 76)
 	identity:SetJustifyH("LEFT")
 	identity:SetWordWrap(false)
 	prompt.identity = identity
 
-	local label = prompt:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	label:SetPoint("BOTTOMLEFT", 14, 54)
+	local killer = UI.Font(prompt, 12, DEATH_ACCENT)
+	killer:SetPoint("BOTTOMRIGHT", -14, 76)
+	killer:SetText("Killing blow")
+	prompt.killer = killer
+
+	local label = UI.Font(prompt, 12, DEATH_MUTED)
+	label:SetPoint("BOTTOMLEFT", 14, 51)
 	label:SetText("Reason (optional)")
-	prompt.reasonLabel = label
-	local reason = CreateFrame("EditBox", nil, prompt, "InputBoxTemplate")
+	local reason = UI.CreateTextInput(prompt, true)
 	reason:SetPoint("LEFT", label, "RIGHT", 12, 0)
-	reason:SetPoint("RIGHT", -18, 0)
+	reason:SetPoint("RIGHT", -14, 0)
 	reason:SetHeight(26)
-	reason:SetAutoFocus(false)
+	reason:SetBackdropColor(0.10, 0.095, 0.09, 1)
+	reason:SetBackdropBorderColor(0.35, 0.28, 0.23, 1)
 	reason:SetScript("OnEscapePressed", reason.ClearFocus)
 	reason:SetScript("OnEnterPressed", reason.ClearFocus)
 	reason:SetScript("OnTextChanged", function(self, userInput)
@@ -673,10 +682,7 @@ local function CreateDeathPrompt()
 
 	prompt.actions = {}
 	for index, kind in ipairs({ "character", "guild" }) do
-		local button = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
-		button:SetSize(145, 24)
-		button:SetPoint("BOTTOMLEFT", 12 + (index - 1) * 150, 12)
-		button:SetScript("OnClick", function()
+		local button = UI.MakeButton(prompt, "", 156, 26, function()
 			local attacker = selectedAttacker
 			if not attacker or not UnitIsDeadOrGhost("player") then return end
 			local name = kind == "character" and attacker.name or attacker.guild
@@ -685,13 +691,12 @@ local function CreateDeathPrompt()
 				RefreshDeathActions()
 				if CUI.optionsWindow and CUI.optionsWindow:IsShown() then CUI:RefreshOptionsWindow() end
 			end
-		end)
+		end, kind == "character" and "primary" or nil)
+		button:SetPoint("BOTTOMLEFT", 14 + (index - 1) * 164, 12)
 		prompt.actions[kind] = button
 	end
-	local dismiss = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
-	dismiss:SetSize(100, 24)
-	dismiss:SetPoint("BOTTOMRIGHT", -12, 12)
-	dismiss:SetScript("OnClick", ClearDeathPrompt)
+	local dismiss = UI.MakeButton(prompt, "Clean kill", 100, 26, ClearDeathPrompt)
+	dismiss:SetPoint("BOTTOMRIGHT", -14, 12)
 	prompt.dismiss = dismiss
 	return prompt
 end
@@ -706,44 +711,55 @@ local function PositionDeathPrompt()
 	end
 end
 
-ApplyDeathPromptFont = function(prompt)
-	local name = CUI.db.profile.killOnSight.alert.font.name
-	local font = LibStub("LibSharedMedia-3.0"):Fetch("font", name)
-	if not font then return end
+local function CreateDeathAttackerRow(parent, index)
+	local button = CreateFrame("Button", nil, parent)
+	button:SetPoint("TOPLEFT", 0, -(index - 1) * DEATH_ROW_HEIGHT)
+	button:SetPoint("TOPRIGHT", 0, -(index - 1) * DEATH_ROW_HEIGHT)
+	button:SetHeight(DEATH_ROW_HEIGHT)
+	button.bg = UI.Fill(button, { 0, 0, 0, 1 })
+	UI.SetRowColor(button, index)
+	button:SetHighlightTexture("Interface/Buttons/WHITE8X8")
+	button:GetHighlightTexture():SetVertexColor(1, 0.43, 0.39, 0.12)
 
-	local function Apply(widget)
-		local _, size, flags = widget:GetFont()
-		widget:SetFont(font, size, flags)
-	end
+	local marker = button:CreateTexture(nil, "ARTWORK")
+	marker:SetPoint("TOPLEFT")
+	marker:SetPoint("BOTTOMLEFT")
+	marker:SetWidth(3)
+	marker:SetColorTexture(unpack(DEATH_ACCENT))
+	button.marker = marker
 
-	Apply(prompt.title)
-	Apply(prompt.identity)
-	Apply(prompt.reasonLabel)
-	Apply(prompt.reason)
-	Apply(prompt.dismiss:GetFontString())
-	for _, button in pairs(prompt.actions) do Apply(button:GetFontString()) end
-	for _, button in ipairs(prompt.buttons) do Apply(button:GetFontString()) end
+	local name = UI.Font(button, 13)
+	name:SetPoint("LEFT", 12, 0)
+	name:SetJustifyH("LEFT")
+	name:SetWordWrap(false)
+	button.nameLabel = name
+
+	local killer = UI.Font(button, 12, DEATH_ACCENT)
+	killer:SetPoint("RIGHT", -10, 0)
+	killer:SetText("Killing blow")
+	button.killer = killer
+	return button
 end
 
 local function ShowDeathPrompt()
 	deathPrompt = deathPrompt or CreateDeathPrompt()
 	local multiple = #deathAttackers > 1
-	local listHeight = multiple and math.min(#deathAttackers, 5) * 24 or 0
-	deathPrompt:SetHeight(136 + listHeight)
+	local listHeight = multiple and math.min(#deathAttackers, 5) * DEATH_ROW_HEIGHT or 0
+	deathPrompt:SetHeight(138 + listHeight)
 	deathPrompt.scroll:SetShown(multiple)
 	deathPrompt.scroll:SetHeight(math.max(1, listHeight))
-	deathPrompt.rows:SetHeight(#deathAttackers * 24)
+	deathPrompt.rows:SetHeight(#deathAttackers * DEATH_ROW_HEIGHT)
 	for index = 1, math.max(#deathPrompt.buttons, #deathAttackers) do
 		local button = deathPrompt.buttons[index]
 		local attacker = multiple and deathAttackers[index]
 		if attacker then
 			if not button then
-				button = CreateFrame("Button", nil, deathPrompt.rows, "UIPanelButtonTemplate")
-				button:SetSize(416, 24)
-				button:SetPoint("TOPLEFT", 0, -(index - 1) * 24)
+				button = CreateDeathAttackerRow(deathPrompt.rows, index)
 				deathPrompt.buttons[index] = button
 			end
-			button:SetText(DeathAttackerName(attacker) .. (attacker.killer and " · Killing blow" or ""))
+			button.nameLabel:SetText(DeathAttackerName(attacker))
+			button.nameLabel:SetPoint("RIGHT", button, "RIGHT", attacker.killer and -97 or -10, 0)
+			button.killer:SetShown(attacker.killer == true)
 			button:SetScript("OnClick", function()
 				selectedAttacker = attacker
 				deathPrompt.reason:SetText(attacker.reason)
@@ -758,7 +774,6 @@ local function ShowDeathPrompt()
 	deathPrompt.scroll:SetVerticalScroll(0)
 	selectedAttacker = deathAttackers[1]
 	RefreshDeathActions()
-	ApplyDeathPromptFont(deathPrompt)
 	PositionDeathPrompt()
 	deathPrompt:Show()
 end
