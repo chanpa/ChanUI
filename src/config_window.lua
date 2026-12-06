@@ -1078,7 +1078,7 @@ function CUI:RefreshOptionsWindow()
 					for index, row in ipairs(item.framePlacementRows) do
 						AddListRow(context.parent, context.width, index, {
 							y = context.y, height = 32, active = row.active, accent = context.parent.uiAccent,
-							text = CUI:ColorText("fff2c58f", row.name) .. row.detail,
+							text = CUI:ColorText("ffffbd68", row.name) .. row.detail,
 							rowColors = FRAME_PLACEMENT_ROW_COLORS,
 							actions = {
 								{ label = "Edit", width = 72, onClick = row.edit },
