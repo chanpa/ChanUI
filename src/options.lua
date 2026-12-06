@@ -961,7 +961,7 @@ function CUI:GetMoveFramesPage()
 	for name, entry in pairs(settings.entries) do
 		rows[#rows + 1] = {
 			name = name, active = name == selectedPlacement,
-			text = name .. " to " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name),
+			detail = " to " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name),
 			edit = function() EditFramePlacement(name) end,
 		}
 	end
