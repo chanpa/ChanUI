@@ -25,4 +25,4 @@ ignore:
   - scripts
   - images
   - README.md
-  - DEATH_PROMPT_REDESIGN_PLAN.md
+  - docs
