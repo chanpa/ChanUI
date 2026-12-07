@@ -46,3 +46,4 @@ luac.out
 .release/
 Libs
 Libs/
+.luarc.json
