@@ -171,24 +171,24 @@ local function StyleTab(button, active, hovered)
 end
 
 local NAVIGATION = {
-	{ key = "socials", label = "Socials", collapsible = true, tabs = {
+	{ key = "socials", label = "Socials", tabs = {
 		{ key = "friendlist", label = "Friendlist", switch = { "enableFriendlist" } },
 		{ key = "guildlist", label = "Guildlist", switch = { "enableGuildlist" }, accent = { 0.28, 0.72, 0.43 } },
 	} },
-	{ key = "killOnSight", label = "Kill on Sight", collapsible = true, switch = { "monitoring", "active" }, tabs = {
+	{ key = "killOnSight", label = "Kill on Sight", switch = { "monitoring", "active" }, tabs = {
 		{ key = "killList", label = "Kill List" },
 		{ key = "settings", label = "Settings" },
 	} },
-	{ key = "blacklist", label = "Allied-player Blacklist", switch = { "active" }, tabs = {
+	{ key = "blacklist", label = "Allied-player Blacklist", sidebarLabel = "Blacklist", switch = { "active" }, tabs = {
 		{ key = "entries", label = "Entries" },
 		{ key = "settings", label = "Settings" },
 	} },
-	{ key = "tweaks", label = "Tweaks", collapsible = true, tabs = {
+	{ key = "tweaks", label = "Tweaks", tabs = {
 		{ key = "gossip", label = "Gossip", switch = { "gossip", "selectForAllNPCs" } },
 		{ key = "staticPopup", label = "Static Popups", switch = { "staticPopup", "enabled" } },
 		{ key = "moveFrames", label = "Move Frames", switch = { "moveFrames", "enabled" } },
 	} },
-	{ key = "profiles", label = "Profiles", collapsible = true, tabs = {
+	{ key = "profiles", label = "Profiles", tabs = {
 		{ key = "profiles", label = "Profile" },
 	} },
 }
@@ -375,7 +375,7 @@ function CUI:CreateOptionsWindow()
 
 	local function AddSidebarRow(section, label, tabKey, switchPath, accent)
 		local labelInset = tabKey and 28 or 14
-		local isHeading = not tabKey and section.collapsible
+		local isHeading = tabKey == nil
 		local button = CreateNavigationButton(sidebarContent, label, 202 - (switchPath and 48 or 0), accent, function()
 			return not isHeading and window.activeTab == section.key and (not tabKey or window.activeSubTab == tabKey)
 		end, function()
@@ -453,11 +453,11 @@ function CUI:CreateOptionsWindow()
 
 	for _, section in ipairs(NAVIGATION) do
 		local accent = TAB_ACCENTS[section.key] or ACCENT
-		AddSidebarRow(section, section.label, nil, section.switch, accent)
+		AddSidebarRow(section, section.sidebarLabel or section.label, nil, section.switch, accent)
 		local tabX = 0
 		for _, tab in ipairs(section.tabs) do
 			local tabAccent = tab.accent or accent
-			if section.collapsible then AddSidebarRow(section, tab.label, tab.key, tab.switch, tabAccent) end
+			AddSidebarRow(section, tab.label, tab.key, tab.switch, tabAccent)
 			local button = CreateNavigationButton(nav, tab.label, 130, tabAccent, function()
 				return window.activeTab == section.key and window.activeSubTab == tab.key
 			end, function() self:SelectOptionsTab(section.key, tab.key) end)

@@ -92,7 +92,7 @@ Every options UI element must have one reusable implementation, including elemen
 ### Existing display elements
 
 - The draggable header sits above an independently scrollable sidebar and page body. The sidebar selects sections and the horizontal strip selects subtabs. Route navigation through `CUI:SelectOptionsTab(key, subTab)` so each section remembers its last subtab.
-- Define sections, ordered subtabs, labels, accent overrides, and optional switch paths in the local `NAVIGATION` table. A switch path is relative to the section in `CUI.configOptions.args`. Use the resolved option’s getter and setter so the sidebar and page share feature behavior.
+- Define sections, ordered subtabs, labels, accent overrides, and optional switch paths in the local `NAVIGATION` table. The sidebar renders each section as a copper collapsible heading and each subtab as an indented row. Use `sidebarLabel` when the page title needs a shorter label to fit beside a switch and the collapse indicator. A switch path is relative to the section in `CUI.configOptions.args`. Use the resolved option’s getter and setter so the sidebar and page share feature behavior.
 - Use `CreateNavigationButton()` and `StyleTab()` for navigation. Preserve the accent underline and highlighted text on the selected item after hover ends.
 - Use the panel, surface, muted text, and border constants in `config_window.lua` alongside the shared controls in `CUI.OptionsUI`.
 - `section = true` groups render as bordered cards with a legend. Nested groups render headings. Disabled groups receive a tinted overlay and status label.
