@@ -1083,10 +1083,24 @@ local function RefreshKillOnSightOptions()
 	if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
 end
 
-GetKillOnSightOptions = function()
-	local alertSettings = CUI.db.profile.killOnSight.alert
+local function GetAlertSoundOption(getSettings, order)
 	local sounds = LSM:HashTable("sound")
 	sounds[""] = "None"
+	return {
+		type = "select",
+		name = "Alert sound",
+		desc = "Choose a SharedMedia sound, or None to disable sound alerts.",
+		width = "full",
+		dialogControl = "LSM30_Sound",
+		values = sounds,
+		order = order,
+		get = function() return getSettings().sound end,
+		set = function(_, value) getSettings().sound = value end,
+	}
+end
+
+GetKillOnSightOptions = function()
+	local alertSettings = CUI.db.profile.killOnSight.alert
 	local function AddEntry(kind)
 		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
 		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
@@ -1199,17 +1213,7 @@ GetKillOnSightOptions = function()
 					get = function() return alertSettings.screen.enabled end,
 					set = function(_, value) alertSettings.screen.enabled = value end,
 				},
-				sound = {
-					type = "select",
-					name = "Alert sound",
-					desc = "Choose a SharedMedia sound, or None to disable sound alerts.",
-					width = "full",
-					dialogControl = "LSM30_Sound",
-					values = sounds,
-					order = 3,
-					get = function() return alertSettings.sound end,
-					set = function(_, value) alertSettings.sound = value end,
-				},
+				sound = GetAlertSoundOption(function() return alertSettings end, 3),
 				font = GetFontWidget(alertSettings.font, function()
 					CUI:UpdateKillOnSightAlertStyle()
 				end),
@@ -1393,6 +1397,7 @@ end
 
 local function GetBlacklistOptions()
 	return {
+		sound = GetAlertSoundOption(function() return CUI.db.profile.blacklist end, 2),
 		active = {
 			type = "toggle", name = "Enable Allied-player Blacklist", order = 1,
 			desc = "Show chat warnings for listed players in your party or raid and add a character menu action.",
@@ -1498,7 +1503,7 @@ local defaultOptions = {
 				positioning = DefaultKillOnSightAlertPosition(),
 			},
 		},
-		blacklist = { active = false, entries = {}, guildSync = {}, guildCache = {} },
+		blacklist = { active = false, sound = "", entries = {}, guildSync = {}, guildCache = {} },
 		moveFrames = { enabled = false, entries = {} },
 		staticPopup = {
 			enabled = false,

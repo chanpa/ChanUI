@@ -12,7 +12,7 @@ end
 local function NewClient(name, network)
 	local client = {
 		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
-		online = true, profile = "Default", menus = {},
+		online = true, profile = "Default", menus = {}, sounds = {},
 	}
 	local addon = {}
 	local function Print(_, ...)
@@ -74,12 +74,21 @@ local function NewClient(name, network)
 		["AceConfigDialog-3.0"] = { GetStatusTable = function() return {} end },
 		["AceConfigRegistry-3.0"] = { NotifyChange = Noop },
 		["AceGUI-3.0"] = { GetWidgetVersion = function() return 1 end },
-		["LibSharedMedia-3.0"] = { HashTable = function() return {} end, List = function() return {} end },
+		["LibSharedMedia-3.0"] = {
+			HashTable = function() return {} end,
+			List = function() return {} end,
+			Fetch = function(_, kind, name)
+				if kind == "sound" and name == "Test Alert" then return "test-alert.ogg" end
+			end,
+		},
 	}
 	local env = setmetatable({
 		LibStub = function(key) return assert(libraries[key], key) end,
 		StaticPopupDialogs = {},
 		DEFAULT_CHAT_FRAME = { AddMessage = Print },
+		PlaySoundFile = function(path, channel)
+			client.sounds[#client.sounds + 1] = { path, channel }
+		end,
 		UnitFullName = function(unit)
 			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
 		end,
@@ -209,6 +218,11 @@ local function PartyWarnings()
 	client.units.party1 = { "Scout", "OtherRealm" }
 	EnableBlacklist(client, true)
 	Equal(#client.messages, 1, "Enabling scans existing cross-faction group members")
+	Contains(client.messages[1], "|cffff2626Allied-player Blacklist:|r", "Only the warning prefix is red")
+	local sound = BlacklistSettings(client).sound
+	Equal(sound.get(), "", "Sound defaults to None")
+	Equal(#client.sounds, 0, "Default warning is silent")
+	sound.set(nil, "Test Alert")
 	Contains(client.messages[1], "Scout", "Warning identifies the character")
 	Contains(client.messages[1], "Loot theft", "Warning includes the reason")
 	client:Fire("GROUP_ROSTER_UPDATE")
@@ -236,6 +250,10 @@ local function PartyWarnings()
 	client.units.party1 = { "Scout", "OtherRealm" }
 	client:Fire("GROUP_ROSTER_UPDATE")
 	Equal(#client.messages, 2, "A new encounter after rejoining warns again")
+	Equal(#client.sounds, 1, "The selected sound plays once for the new encounter")
+	Equal(client.sounds[1][1], "test-alert.ogg", "The sound uses the selected SharedMedia asset")
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.sounds, 1, "Continuous presence does not repeat the sound")
 
 	EnableBlacklist(client, false)
 	client.units.party1 = nil

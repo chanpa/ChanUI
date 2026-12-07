@@ -62,7 +62,7 @@ Guild contributions remain available while their authors are offline. Removing y
 
 ## Allied-player Blacklist
 
-Enable **Allied-player Blacklist** in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder.
+Enable **Blacklist** in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder. Under **Blacklist → Settings**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
 
 On **Entries**, enter a character name and realm, or a first name and surname on WoW: Forever. You can also choose **CUI: Add to Allied-player Blacklist** from a player's unit context menu to prefill the form. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 

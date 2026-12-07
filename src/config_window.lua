@@ -1348,7 +1348,7 @@ function CUI:RefreshOptionsWindow()
 					window.scroll:SetVerticalScroll(math.min(offset, window.scroll:GetVerticalScrollRange()))
 				end
 			else
-				RenderSection({ name = "Monitoring", args = { active = page.args.active } }, 1, false, context)
+				RenderSection({ name = "Monitoring", args = { active = page.args.active, sound = page.args.sound } }, 1, false, context)
 				RenderSection(page.args.guildSync, 1, false, context)
 			end
 		elseif window.activeSubTab == "moveFrames" then

@@ -86,14 +86,21 @@ function CUI:GetBlacklistEntries()
 end
 
 local function Warn(row)
-	if not DEFAULT_CHAT_FRAME then return end
-	local message = "Allied-player Blacklist: " .. PlainText(CUI:FormatBlacklistIdentity(row.name, row.realm))
-	if row.personal and row.personal.reason ~= "" then message = message .. " — " .. PlainText(row.personal.reason) end
-	for _, contribution in ipairs(row.contributions) do
-		message = message .. " · " .. PlainText(contribution.author)
-		if contribution.reason ~= "" then message = message .. ": " .. PlainText(contribution.reason) end
+	if DEFAULT_CHAT_FRAME then
+		local message = CUI:ColorText("ffff2626", "Allied-player Blacklist:")
+			.. " " .. PlainText(CUI:FormatBlacklistIdentity(row.name, row.realm))
+		if row.personal and row.personal.reason ~= "" then message = message .. " — " .. PlainText(row.personal.reason) end
+		for _, contribution in ipairs(row.contributions) do
+			message = message .. " · " .. PlainText(contribution.author)
+			if contribution.reason ~= "" then message = message .. ": " .. PlainText(contribution.reason) end
+		end
+		DEFAULT_CHAT_FRAME:AddMessage(message)
 	end
-	DEFAULT_CHAT_FRAME:AddMessage(message)
+	local sound = CUI.db.profile.blacklist.sound
+	if sound and sound ~= "" then
+		local path = LibStub("LibSharedMedia-3.0"):Fetch("sound", sound, true)
+		if path then PlaySoundFile(path, "Master") end
+	end
 end
 
 local function ScanRoster()
