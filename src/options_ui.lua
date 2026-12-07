@@ -138,8 +138,8 @@ function UI.MakeButton(parent, label, width, height, onClick, variant)
 end
 
 local LIST_ROW_COLORS = {
-	{ 0.15, 0.14, 0.13, 1 },
-	{ 0.10, 0.095, 0.09, 1 },
+	{ 0.13, 0.115, 0.10, 0.76 },
+	{ 0.09, 0.08, 0.07, 0.70 },
 }
 
 function UI.SetRowColor(row, index, colors, activeColor)

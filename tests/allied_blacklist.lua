@@ -1,0 +1,493 @@
+-- Run from the addon root with lua5.1 tests/allied_blacklist.lua.
+local function Noop() end
+
+local function Equal(actual, expected, context)
+	assert(actual == expected, ("%s: expected %s, got %s"):format(context, tostring(expected), tostring(actual)))
+end
+
+local function Contains(actual, expected, context)
+	assert(type(actual) == "string" and actual:find(expected, 1, true), context .. ": expected " .. expected)
+end
+
+local function NewClient(name, network)
+	local client = {
+		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
+		online = true, profile = "Default", menus = {}, sounds = {},
+	}
+	local addon = {}
+	local function Print(_, ...)
+		local parts = { ... }
+		client.messages[#client.messages + 1] = table.concat(parts, " ")
+	end
+	local function RegisterEvent(_, event, handler)
+		client.events[event] = handler or event
+	end
+	function addon:UnregisterEvent(event)
+		client.events[event] = nil
+	end
+	addon.RegisterEvent = RegisterEvent
+	addon.Print = Print
+	addon.RegisterChatCommand = Noop
+	addon.RefreshOptionsWindow = Noop
+	addon.CreateOptionsWindow = Noop
+	addon.SelectOptionsTab = function(_, tab, subtab)
+		client.tab, client.subtab = tab, subtab
+	end
+	addon.KillOnSightEntriesChanged = Noop
+
+	-- The settings schema references unrelated modules during profile setup.
+	for _, method in ipairs({
+		"NormalizeStaticPopupDialogs", "EnableFriendlist", "EnableGuildlist", "DisableFriendlist", "DisableGuildlist",
+		"EnableGossipAutoclick", "UpdateGossipAutoclick", "EnableStaticPopupAutoAccept", "UpdateMoveFrames",
+		"UpdateKillOnSightGuildSync", "UpdateKillOnSightMonitor", "UpdateKillOnSightDeathPrompt",
+	}) do
+		addon[method] = Noop
+	end
+	local function CopyDefaults(values)
+		local copy = {}
+		for key, value in pairs(values) do
+			copy[key] = type(value) == "table" and CopyDefaults(value) or value
+		end
+		return copy
+	end
+	local libraries = {
+		["AceAddon-3.0"] = { NewAddon = function() return addon end },
+		["AceDB-3.0"] = { New = function(_, _, defaults)
+			local db = {
+				profile = CopyDefaults(defaults.profile), char = CopyDefaults(defaults.char),
+				GetCurrentProfile = function() return client.profile end,
+			}
+			local profiles = { Default = db.profile }
+			local callbacks = {}
+			function db.RegisterCallback(owner, event, method)
+				callbacks[event] = function() owner[method](owner) end
+			end
+			function client:SwitchProfile(nextProfile)
+				profiles[nextProfile] = profiles[nextProfile] or CopyDefaults(defaults.profile)
+				self.profile, db.profile = nextProfile, profiles[nextProfile]
+				callbacks.OnProfileChanged()
+			end
+			return db
+		end },
+		["AceDBOptions-3.0"] = { GetOptionsTable = function() return {} end },
+		["AceConfig-3.0"] = { RegisterOptionsTable = Noop },
+		["AceConfigDialog-3.0"] = { GetStatusTable = function() return {} end },
+		["AceConfigRegistry-3.0"] = { NotifyChange = Noop },
+		["AceGUI-3.0"] = { GetWidgetVersion = function() return 1 end },
+		["LibSharedMedia-3.0"] = {
+			HashTable = function() return {} end,
+			List = function() return {} end,
+			Fetch = function(_, kind, name)
+				if kind == "sound" and name == "Test Alert" then return "test-alert.ogg" end
+			end,
+		},
+	}
+	local env = setmetatable({
+		LibStub = function(key) return assert(libraries[key], key) end,
+		StaticPopupDialogs = {},
+		DEFAULT_CHAT_FRAME = { AddMessage = Print },
+		PlaySoundFile = function(path, channel)
+			client.sounds[#client.sounds + 1] = { path, channel }
+		end,
+		UnitFullName = function(unit)
+			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
+		end,
+		UnitGUID = function(unit) return client.units[unit] and client.units[unit][3] end,
+		UnitExists = function(unit) return client.units[unit] ~= nil end,
+		UnitIsPlayer = function(unit) return client.units[unit] ~= nil end,
+		UnitIsUnit = function(first, second) return first == second end,
+		UnitFactionGroup = function(unit) return unit == "player" and "Alliance" or "Horde" end,
+		IsInRaid = function() return client.raid == true end,
+		IsInGroup = function() return client.units.party1 ~= nil or client.raid == true end,
+		GetNumSubgroupMembers = function() return client.units.party1 and 1 or 0 end,
+		GetNumGroupMembers = function()
+			if client.raid then return client.raidSize or 2 end
+			return client.units.party1 and 2 or 0
+		end,
+		GetNormalizedRealmName = function() return "HomeRealm" end,
+		GetRealmName = function() return "HomeRealm" end,
+		IsInGuild = function() return client.guild ~= nil end,
+		GetGuildInfo = function()
+			if client.guild then return client.guild.name, nil, nil, "HomeRealm" end
+		end,
+		GetNumGuildMembers = function() return client.guild and #(client.roster or client.guild.roster) or 0 end,
+		GetGuildRosterInfo = function(index) return (client.roster or client.guild.roster)[index] end,
+		GetTime = function() return network and network.time or 0 end,
+		GetServerTime = function() return 100000 + (network and network.time or 0) end,
+		Menu = { ModifyMenu = function(tag, callback)
+			client.menus[tag] = callback
+			return { Unregister = function() client.menus[tag] = nil end }
+		end },
+		Enum = { SendAddonMessageResult = { Success = 0 } },
+		C_ChatInfo = {
+			RegisterAddonMessagePrefix = function() return true end,
+			SendAddonMessageLogged = function(prefix, message, channel)
+				Equal(channel, "GUILD", "Share only with the current guild")
+				network.packets[#network.packets + 1] = {
+					client = client, prefix = prefix, message = message, sender = name .. "-HomeRealm",
+				}
+				return 0
+			end,
+		},
+		C_Timer = {
+			NewTicker = function(_, callback)
+				local ticker = { callback = callback }
+				function ticker:Cancel() self.cancelled = true end
+				network.tickers[#network.tickers + 1] = ticker
+				return ticker
+			end,
+		},
+		issecretvalue = function(value) return value == client.secret end,
+	}, { __index = _G })
+	env._G = env
+	client.secret = setmetatable({}, { __tostring = function() error("Formatted a secret identity") end })
+
+	function env.CreateFrame()
+		local frame = { events = {}, scripts = {} }
+		client.frames[#client.frames + 1] = frame
+		function frame:RegisterEvent(event) self.events[event] = true end
+		function frame:UnregisterEvent(event) self.events[event] = nil end
+		function frame:UnregisterAllEvents() self.events = {} end
+		function frame:SetScript(script, handler) self.scripts[script] = handler end
+		return frame
+	end
+
+	function client:Fire(event, ...)
+		local handler = self.events[event]
+		if type(handler) == "string" then handler = addon[handler] end
+		if handler then handler(addon, event, ...) end
+		for _, frame in ipairs(self.frames) do
+			if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event, ...) end
+		end
+	end
+
+	function client:CharacterMenu(unit)
+		local buttons = {}
+		local description = {
+			CreateDivider = Noop,
+			CreateButton = function(_, label, callback) buttons[label] = callback end,
+		}
+		local build = self.menus.MENU_UNIT_PARTY
+		if build then build(nil, description, { unit = unit }) end
+		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
+	end
+
+	for _, file in ipairs({ "core", "guild_sync", "blacklist", "blacklist_guild_sync", "options" }) do
+		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
+	end
+	addon:OnInitialize()
+	addon:OnEnable()
+	client.addon = addon
+	return client
+end
+
+local function BlacklistSettings(client)
+	return assert(client.addon.configOptions.args.blacklist, "Missing blacklist settings").args
+end
+
+local function EnableBlacklist(client, enabled)
+	BlacklistSettings(client).active.set(nil, enabled)
+end
+
+local function SaveEntry(client, name, realm, reason)
+	local form = BlacklistSettings(client).entryForm.args
+	form.name.set(nil, name)
+	form.realm.set(nil, realm)
+	form.reason.set(nil, reason)
+	form.save.func()
+end
+
+local function FindEntry(client, name)
+	for _, entry in ipairs(client.addon:GetBlacklistEntries()) do
+		if entry.name == name then return entry end
+	end
+end
+
+local function PartyWarnings()
+	local client = NewClient("Reviewer")
+	client.units.party1 = { "Scout", "OtherRealm" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 0, "Default profile stays quiet")
+
+	EnableBlacklist(client, true)
+	Equal(#client.messages, 0, "An empty list does not warn")
+	client.units.party1 = nil
+	client:Fire("GROUP_ROSTER_UPDATE")
+	SaveEntry(client, "Scout", "OtherRealm", "Loot theft")
+	EnableBlacklist(client, false)
+	client.units.party1 = { "Scout", "OtherRealm" }
+	EnableBlacklist(client, true)
+	Equal(#client.messages, 1, "Enabling scans existing cross-faction group members")
+	Contains(client.messages[1], "|cffff2626Allied-player Blacklist:|r", "Only the warning prefix is red")
+	local sound = BlacklistSettings(client).sound
+	Equal(sound.get(), "", "Sound defaults to None")
+	Equal(#client.sounds, 0, "Default warning is silent")
+	sound.set(nil, "Test Alert")
+	Contains(client.messages[1], "Scout", "Warning identifies the character")
+	Contains(client.messages[1], "Loot theft", "Warning includes the reason")
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 1, "Continuous presence warns once")
+
+	client.raid = true
+	client.units.party1 = nil
+	client.units.raid1 = client.units.player
+	client.units.raid2 = { "Scout", "OtherRealm" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 1, "Moving to a raid slot preserves continuous presence")
+	client.units.raid2 = { "Scout", client.secret }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	client.units.raid2 = { "Scout", "OtherRealm" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 1, "Temporary unreadability does not repeat the warning")
+	client.raid = false
+
+	client.units.party1 = { "Scout", "HomeRealm" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 1, "Same name on another realm is a different character")
+	client.units.party1 = { "Scout", client.secret }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 1, "A secret realm does not match the saved character")
+	client.units.party1 = { "Scout", "OtherRealm" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 2, "A new encounter after rejoining warns again")
+	Equal(#client.sounds, 1, "The selected sound plays once for the new encounter")
+	Equal(client.sounds[1][1], "test-alert.ogg", "The sound uses the selected SharedMedia asset")
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.sounds, 1, "Continuous presence does not repeat the sound")
+
+	EnableBlacklist(client, false)
+	client.units.party1 = nil
+	client:Fire("GROUP_ROSTER_UPDATE")
+	client.units.party1 = { "Scout", "OtherRealm" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 2, "Disabling stops roster warnings")
+end
+
+local function PartyWarningsWithAnUnreadableMember()
+	local client = NewClient("Reviewer")
+	EnableBlacklist(client, true)
+	SaveEntry(client, "Scout", "OtherRealm", "")
+	client.raid, client.raidSize = true, 3
+	client.units.raid1 = client.units.player
+	client.units.raid2 = { "Scout", "OtherRealm", "Player-1-000001" }
+	client.units.raid3 = { client.secret, client.secret, "Player-1-000002" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 1, "Warn for the readable member")
+
+	client.raidSize = 2
+	client.units.raid2, client.units.raid3 = client.units.raid3, nil
+	client:Fire("GROUP_ROSTER_UPDATE")
+	client.raidSize = 3
+	client.units.raid3 = { "Scout", "OtherRealm", "Player-1-000001" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 2, "An unrelated unreadable member does not hide a departure")
+end
+
+local function ContextMenuAndProfiles()
+	local client = NewClient("Reviewer")
+	client.units.party1 = { "Medic", "OtherRealm" }
+	Equal(client:CharacterMenu("party1"), nil, "Disabled blacklist has no context action")
+	EnableBlacklist(client, true)
+
+	client.units.party1 = { client.secret, "OtherRealm" }
+	Equal(client:CharacterMenu("party1"), nil, "Unreadable identities have no add action")
+	client.units.party1 = { "Medic", "OtherRealm" }
+	assert(client:CharacterMenu("party1"), "Party member context menu offers an add action")()
+	Equal(client.tab, "blacklist", "Context action opens the blacklist")
+	Equal(client.subtab, "entries", "Context action opens entry review")
+	Equal(FindEntry(client, "Medic"), nil, "Opening review does not save an entry")
+	local form = BlacklistSettings(client).entryForm.args
+	Equal(form.name.get(), "Medic", "Review prefills the selected name")
+	Equal(form.realm.get(), "OtherRealm", "Review prefills the selected realm")
+	form.save.func()
+	assert(FindEntry(client, "Medic").personal, "Review saves without a reason")
+
+	client:CharacterMenu("party1")()
+	form = BlacklistSettings(client).entryForm.args
+	form.reason.set(nil, "Corrected reason")
+	form.save.func()
+	Equal(FindEntry(client, "Medic").personal.reason, "Corrected reason", "Review updates an existing report")
+
+	client:SwitchProfile("Unconfigured")
+	Equal(BlacklistSettings(client).active.get(), false, "New profile has the feature off")
+	Equal(FindEntry(client, "Medic"), nil, "Reports stay with the profile")
+	Equal(client:CharacterMenu("party1"), nil, "Profile switch removes the menu action")
+	client:SwitchProfile("Default")
+	Equal(FindEntry(client, "Medic").personal.reason, "Corrected reason", "Returning to the profile restores its report")
+end
+
+local function NewGuildNetwork()
+	local network = { time = 0, tickers = {}, packets = {}, clients = {}, sent = 0 }
+	local guild = { name = "Adventurers", roster = {} }
+	function network:AddClient(name)
+		local client = NewClient(name, self)
+		guild.roster[#guild.roster + 1] = name .. "-HomeRealm"
+		self.clients[#self.clients + 1] = client
+		client.guild = guild
+		client:Fire("PLAYER_GUILD_UPDATE", "player")
+		return client
+	end
+
+	function network:Advance(seconds)
+		for _ = 1, seconds do
+			self.time = self.time + 1
+			for _, client in ipairs(self.clients) do
+				if client.online then client:Fire("GUILD_ROSTER_UPDATE") end
+			end
+			for _, ticker in ipairs(self.tickers) do
+				if not ticker.cancelled then ticker.callback() end
+			end
+			local packets = self.packets
+			self.packets = {}
+			for _, packet in ipairs(packets) do
+				if packet.client.online then
+					self.sent = self.sent + 1
+					for _, recipient in ipairs(self.clients) do
+						if recipient.online and recipient.guild == packet.client.guild then
+							recipient:Fire("CHAT_MSG_ADDON_LOGGED", packet.prefix, packet.message, "GUILD", packet.sender)
+						end
+					end
+				end
+			end
+		end
+	end
+	return network
+end
+
+local function Share(client, enabled)
+	BlacklistSettings(client).guildSync.args.enabled.set(nil, enabled)
+end
+
+local function GuildRosterAuthority()
+	local network = NewGuildNetwork()
+	local recipient = network:AddClient("Reviewer")
+	local contributor = network:AddClient("Reporter")
+	EnableBlacklist(recipient, true)
+	EnableBlacklist(contributor, true)
+	SaveEntry(contributor, "Scout", "OtherRealm", "Earlier report")
+	Share(recipient, true)
+	Share(contributor, true)
+	network:Advance(20)
+	assert(FindEntry(recipient, "Scout"), "A validated guild member can publish")
+
+	recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	local _, _, _, status = recipient.addon:GetBlacklistGuildSyncSettings()
+	Equal(status, "Waiting for the guild roster.", "An unreadable roster revokes sender authority")
+	SaveEntry(contributor, "Sentry", "OtherRealm", "")
+	network:Advance(20)
+	Equal(FindEntry(recipient, "Sentry"), nil, "An unreadable roster cannot authorize new reports")
+	assert(FindEntry(recipient, "Scout"), "Earlier reports remain visible while roster authority is unavailable")
+
+	recipient.roster = nil
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	recipient:Fire("PLAYER_GUILD_UPDATE", "player")
+	_, _, _, status = recipient.addon:GetBlacklistGuildSyncSettings()
+	Equal(status, "Waiting for the guild roster.", "A player guild update requires a fresh roster")
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	_, _, _, status = recipient.addon:GetBlacklistGuildSyncSettings()
+	Equal(status, "Guild sync is active.", "A readable roster restores authority")
+	network:Advance(70)
+	assert(FindEntry(recipient, "Sentry"), "Guild sync recovers after roster validation")
+end
+
+local function GuildSnapshots()
+	local network = NewGuildNetwork()
+	local recipient = network:AddClient("Reviewer")
+	local contributor = network:AddClient("Reporter")
+	EnableBlacklist(recipient, true)
+	EnableBlacklist(contributor, true)
+	SaveEntry(recipient, "Scout", "OtherRealm", "Personal report")
+	SaveEntry(contributor, "Scout", "OtherRealm", "Guild report")
+	network:Advance(10)
+	Equal(network.sent, 0, "Enabling the blacklist alone does not share")
+
+	Share(recipient, true)
+	Share(contributor, true)
+	network:Advance(20)
+	local entry = assert(FindEntry(recipient, "Scout"), "Combined list shows the reported character")
+	Equal(entry.personal.reason, "Personal report", "Combined list retains the personal reason")
+	Equal(#entry.contributions, 1, "Combined list also shows one guild report")
+	Contains(entry.contributions[1].author, "Reporter", "Guild report identifies the contributor")
+	Equal(entry.contributions[1].reason, "Guild report", "Guild report retains its reason")
+
+	Share(contributor, false)
+	network:Advance(10)
+	Equal(#FindEntry(recipient, "Scout").contributions, 1, "A contributor pausing does not withdraw earlier reports")
+	contributor.online = false
+	network:Advance(70)
+	Equal(#FindEntry(recipient, "Scout").contributions, 1, "An offline contributor remains visible")
+	Share(recipient, false)
+	local sent = network.sent
+	network:Advance(70)
+	Equal(network.sent, sent, "Pausing stops publishing and fetching")
+	Equal(#FindEntry(recipient, "Scout").contributions, 1, "Pause retains earlier guild reports")
+	recipient.units.party1 = { "Scout", "OtherRealm" }
+	recipient:Fire("GROUP_ROSTER_UPDATE")
+	Contains(recipient.messages[1], "Guild report", "Paused cache still supplies warning reasons")
+
+	BlacklistSettings(recipient).guildSync.args.purge.func()
+	entry = assert(FindEntry(recipient, "Scout"), "Purging preserves the personal entry")
+	Equal(#entry.contributions, 0, "Purging clears received entries")
+	Equal(entry.personal.reason, "Personal report", "Purging preserves the personal reason")
+
+	contributor.online = true
+	Share(contributor, true)
+	Share(recipient, true)
+	network:Advance(70)
+	Equal(#FindEntry(recipient, "Scout").contributions, 1, "Resume can fetch a purged contribution")
+
+	contributor.addon:RemoveBlacklistEntry(FindEntry(contributor, "Scout").personal)
+	network:Advance(20)
+	entry = assert(FindEntry(recipient, "Scout"), "A peer's removal preserves the local entry")
+	Equal(#entry.contributions, 0, "A complete empty snapshot removes the peer's report")
+
+	SaveEntry(contributor, "Sentry", "OtherRealm", "")
+	network:Advance(20)
+	assert(FindEntry(recipient, "Sentry"), "Resumed sharing publishes new entries with no reason")
+	recipient.guild = nil
+	recipient:Fire("PLAYER_GUILD_UPDATE", "player")
+	Equal(FindEntry(recipient, "Sentry"), nil, "Leaving guild hides former contributions")
+	assert(FindEntry(recipient, "Scout").personal, "Leaving guild preserves personal entries")
+
+	recipient.guild = { name = "Another Guild", roster = { "Reviewer-HomeRealm" } }
+	recipient:Fire("PLAYER_GUILD_UPDATE", "player")
+	assert(not BlacklistSettings(recipient).guildSync.args.enabled.get(), "Another guild needs its own consent")
+end
+
+local function KillOnSightGuildSnapshots()
+	local network = NewGuildNetwork()
+	local recipient = network:AddClient("Reviewer")
+	local publisher = network:AddClient("Reporter")
+	for _, client in ipairs({ recipient, publisher }) do
+		client.addon.db.profile.killOnSight.active = true
+		client.addon:SetKillOnSightGuildSync(true)
+	end
+	publisher.addon.db.profile.killOnSight.entries = {
+		{ type = "character", name = "Scout-OtherRealm", reason = "KOS report", author = "Reporter-HomeRealm" },
+	}
+	publisher.addon:KillOnSightGuildEntriesChanged()
+	network:Advance(20)
+	local contributions = recipient.addon:GetKillOnSightGuildContributions()
+	local snapshot = assert(contributions["reporter-homerealm"], "KOS accepts the current guild member's snapshot")
+	Equal(snapshot.entries[1].reason, "KOS report", "KOS preserves its own snapshot format")
+	publisher.addon:SetKillOnSightGuildSync(false)
+	network:Advance(2)
+	Equal(contributions["reporter-homerealm"], nil, "KOS accepts the publisher's withdrawal")
+
+	publisher.addon:SetKillOnSightGuildSync(true)
+	network:Advance(70)
+	assert(contributions["reporter-homerealm"], "KOS can publish again after consent resumes")
+	publisher.online = false
+	table.remove(recipient.guild.roster, 2)
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	Equal(contributions["reporter-homerealm"], nil, "KOS removes data from a publisher who left the guild")
+end
+
+PartyWarnings()
+PartyWarningsWithAnUnreadableMember()
+ContextMenuAndProfiles()
+GuildSnapshots()
+GuildRosterAuthority()
+KillOnSightGuildSnapshots()
+print("Allied-player Blacklist regression checks passed")
