@@ -23,8 +23,7 @@ ignore:
   - .vscode
   - AGENTS.md
   - GLOSSARY.md
-  - docs/agents
-  - docs/adr
+  - docs
   - scripts
   - images
   - README.md

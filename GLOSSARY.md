@@ -41,6 +41,14 @@ An optional **Kill on Sight** setting for matches found on opposing player namep
 **Add to KOS on death**:
 An optional prompt for reviewing identifiable player attackers from the death recap and adding a character or known guild to the **Kill List**.
 
+### Allied-player blacklist
+
+**Allied Player**:
+A player you can cooperate with in World of Warcraft, including a cross-faction party member.
+
+**Allied-player Blacklist**:
+A list of individual allied characters recorded because of incidents such as loot theft or scams. Each entry identifies one character, including their realm where needed, and can carry a reason. Players can opt in to sharing blacklist entries with their guild.
+
 ### Tweaks
 
 **Frame Placement**:
