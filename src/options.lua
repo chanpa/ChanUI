@@ -1,10 +1,6 @@
 local CUI = CUI
 local LSM = LibStub("LibSharedMedia-3.0")
 local UI = CUI.OptionsUI
-local KOS_ROW_COLORS = {
-	{ 0.13, 0.115, 0.10, 0.76 },
-	{ 0.09, 0.08, 0.07, 0.70 },
-}
 local KOS_EXPANDED_COLOR = { 0.23, 0.18, 0.14, 0.88 }
 local KOS_HOVER_COLOR = { 0.28, 0.225, 0.18, 0.90 }
 local KOS_MUTED = { 0.69, 0.65, 0.61 }
@@ -117,7 +113,7 @@ do
 				row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 				row:SetSize(columnWidth, 32)
 				local activeColor = expanded and KOS_EXPANDED_COLOR
-				UI.SetRowColor(row, stripeIndex, KOS_ROW_COLORS, activeColor)
+				UI.SetRowColor(row, stripeIndex, nil, activeColor)
 				row.name:ClearAllPoints()
 				row.name:SetPoint("TOPLEFT", 10, -8)
 				UI.StyleFont(row.name, 13)
@@ -157,7 +153,7 @@ do
 				row.editHit:SetScript("OnEnter", function()
 					row.bg:SetColorTexture(unpack(KOS_HOVER_COLOR))
 				end)
-				row.editHit:SetScript("OnLeave", function() UI.SetRowColor(row, stripeIndex, KOS_ROW_COLORS, activeColor) end)
+				row.editHit:SetScript("OnLeave", function() UI.SetRowColor(row, stripeIndex, nil, activeColor) end)
 				UI.BindAction(row.editHit, function(owner, button)
 					if button == "RightButton" then
 						if not personal then return end
@@ -296,7 +292,7 @@ do
 					empty.accent:Hide()
 						empty:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -y)
 						empty:SetSize(columnWidth, 28)
-					UI.SetRowColor(empty, 1, KOS_ROW_COLORS)
+					UI.SetRowColor(empty, 1)
 					empty.name:ClearAllPoints()
 					empty.name:SetPoint("LEFT", empty, "LEFT", 10, 0)
 					empty.name:SetWidth(columnWidth - 20)
