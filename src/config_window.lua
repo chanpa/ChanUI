@@ -1014,7 +1014,9 @@ function CUI:RefreshOptionsWindow()
 	HideOptionsDropdown()
 	if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 	local scrollOffset = window.scroll:GetVerticalScroll()
+	window.refreshBlacklistEntries = nil
 	if window.content then
+		if window.content.blacklistEntries then UI.ResetPool(window.content.blacklistEntries) end
 		if self.killOnSightTableWidget then self.killOnSightTableWidget.frame:Hide() end
 		UI.ResetPool(window.content)
 		window.content:Hide()
@@ -1318,7 +1320,33 @@ function CUI:RefreshOptionsWindow()
 			RenderGroup({ args = { guildSync = page.args.guildSync, alerts = page.args.alerts } }, 1, false, context)
 		elseif window.activeTab == "blacklist" then
 			if window.activeSubTab == "entries" then
-				RenderGroup({ args = { entryForm = page.args.entryForm, entries = page.args.entries } }, 0, false, context, true)
+				RenderSection(page.args.entryForm, 1, false, context)
+				-- The list has its own pool so incoming reports leave the editor's focus and controls intact.
+				local entries = content.blacklistEntries
+				if not entries then
+					entries = CreateFrame("Frame", nil, content)
+					entries.uiAccent = content.uiAccent
+					UI.InitPool(entries)
+					content.blacklistEntries = entries
+				end
+				entries:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -context.y)
+				entries:SetWidth(width)
+				local function RenderEntries()
+					local listContext = NewContext(entries, width, 0)
+					RenderSection(page.args.entries, 1, false, listContext)
+					entries:SetHeight(listContext.y)
+					return listContext.y
+				end
+				local listTop = context.y
+				context.y = listTop + RenderEntries()
+				window.refreshBlacklistEntries = function()
+					local offset = window.scroll:GetVerticalScroll()
+					UI.ResetPool(entries)
+					content:SetHeight(listTop + RenderEntries() + 10)
+					window.scrollChild:SetHeight(content:GetHeight())
+					window.scroll:UpdateScrollChildRect()
+					window.scroll:SetVerticalScroll(math.min(offset, window.scroll:GetVerticalScrollRange()))
+				end
 			else
 				RenderSection({ name = "Monitoring", args = { active = page.args.active } }, 1, false, context)
 				RenderSection(page.args.guildSync, 1, false, context)

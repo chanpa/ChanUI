@@ -65,7 +65,6 @@ function CUI:SetBlacklistGuildSync(enabled)
 	if not guild then return end
 	self.db.profile.blacklist.guildSync[guild] = enabled and self.db:GetCurrentProfile() or nil
 	self:UpdateBlacklist()
-	self:RefreshBlacklistOptions()
 end
 
 function CUI:PurgeBlacklistGuildContributions()
@@ -83,9 +82,10 @@ end
 local function OnSyncEvent(_, event, prefix, message, channel, sender)
 	if not session or Transport.GuildIdentity() ~= session.guild then return end
 	if event == "GUILD_ROSTER_UPDATE" then
-		local waiting = not session.roster
+		local hadRoster = session.roster ~= nil
+		session.roster = nil
 		Transport.RefreshRoster(session)
-		if waiting and session.roster then CUI:RefreshBlacklistOptions() end
+		if hadRoster ~= (session.roster ~= nil) then CUI:RefreshBlacklistOptions(true) end
 		return
 	end
 	if Transport.Readable(prefix) and prefix == PREFIX and Transport.Readable(channel) and channel == "GUILD" then
@@ -95,11 +95,18 @@ end
 
 local function GuildSyncChanged()
 	CUI:BlacklistEntriesChanged(true)
+	CUI:RefreshBlacklistOptions()
 end
 
 local function UpdateGuildSync()
 	CUI:UpdateBlacklist()
 	CUI:RefreshBlacklistOptions()
+end
+
+function CUI:InvalidateBlacklistGuildRoster()
+	if not session then return end
+	session.roster = nil
+	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 end
 
 function CUI:UpdateBlacklistGuildSync()
@@ -127,6 +134,5 @@ function CUI:UpdateBlacklistGuildSync()
 	watcher:SetScript("OnEvent", OnSyncEvent)
 	watcher:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
 	watcher:RegisterEvent("GUILD_ROSTER_UPDATE")
-	Transport.RefreshRoster(session)
 	Transport.StartSession(session)
 end

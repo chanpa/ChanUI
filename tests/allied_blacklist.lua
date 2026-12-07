@@ -83,6 +83,7 @@ local function NewClient(name, network)
 		UnitFullName = function(unit)
 			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
 		end,
+		UnitGUID = function(unit) return client.units[unit] and client.units[unit][3] end,
 		UnitExists = function(unit) return client.units[unit] ~= nil end,
 		UnitIsPlayer = function(unit) return client.units[unit] ~= nil end,
 		UnitIsUnit = function(first, second) return first == second end,
@@ -91,7 +92,7 @@ local function NewClient(name, network)
 		IsInGroup = function() return client.units.party1 ~= nil or client.raid == true end,
 		GetNumSubgroupMembers = function() return client.units.party1 and 1 or 0 end,
 		GetNumGroupMembers = function()
-			if client.raid then return 2 end
+			if client.raid then return client.raidSize or 2 end
 			return client.units.party1 and 2 or 0
 		end,
 		GetNormalizedRealmName = function() return "HomeRealm" end,
@@ -100,8 +101,8 @@ local function NewClient(name, network)
 		GetGuildInfo = function()
 			if client.guild then return client.guild.name, nil, nil, "HomeRealm" end
 		end,
-		GetNumGuildMembers = function() return client.guild and #client.guild.roster or 0 end,
-		GetGuildRosterInfo = function(index) return client.guild.roster[index] end,
+		GetNumGuildMembers = function() return client.guild and #(client.roster or client.guild.roster) or 0 end,
+		GetGuildRosterInfo = function(index) return (client.roster or client.guild.roster)[index] end,
 		GetTime = function() return network and network.time or 0 end,
 		GetServerTime = function() return 100000 + (network and network.time or 0) end,
 		Menu = { ModifyMenu = function(tag, callback)
@@ -244,6 +245,26 @@ local function PartyWarnings()
 	Equal(#client.messages, 2, "Disabling stops roster warnings")
 end
 
+local function PartyWarningsWithAnUnreadableMember()
+	local client = NewClient("Reviewer")
+	EnableBlacklist(client, true)
+	SaveEntry(client, "Scout", "OtherRealm", "")
+	client.raid, client.raidSize = true, 3
+	client.units.raid1 = client.units.player
+	client.units.raid2 = { "Scout", "OtherRealm", "Player-1-000001" }
+	client.units.raid3 = { client.secret, client.secret, "Player-1-000002" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 1, "Warn for the readable member")
+
+	client.raidSize = 2
+	client.units.raid2, client.units.raid3 = client.units.raid3, nil
+	client:Fire("GROUP_ROSTER_UPDATE")
+	client.raidSize = 3
+	client.units.raid3 = { "Scout", "OtherRealm", "Player-1-000001" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	Equal(#client.messages, 2, "An unrelated unreadable member does not hide a departure")
+end
+
 local function ContextMenuAndProfiles()
 	local client = NewClient("Reviewer")
 	client.units.party1 = { "Medic", "OtherRealm" }
@@ -319,6 +340,39 @@ local function Share(client, enabled)
 	BlacklistSettings(client).guildSync.args.enabled.set(nil, enabled)
 end
 
+local function GuildRosterAuthority()
+	local network = NewGuildNetwork()
+	local recipient = network:AddClient("Reviewer")
+	local contributor = network:AddClient("Reporter")
+	EnableBlacklist(recipient, true)
+	EnableBlacklist(contributor, true)
+	SaveEntry(contributor, "Scout", "OtherRealm", "Earlier report")
+	Share(recipient, true)
+	Share(contributor, true)
+	network:Advance(20)
+	assert(FindEntry(recipient, "Scout"), "A validated guild member can publish")
+
+	recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	local _, _, _, status = recipient.addon:GetBlacklistGuildSyncSettings()
+	Equal(status, "Waiting for the guild roster.", "An unreadable roster revokes sender authority")
+	SaveEntry(contributor, "Sentry", "OtherRealm", "")
+	network:Advance(20)
+	Equal(FindEntry(recipient, "Sentry"), nil, "An unreadable roster cannot authorize new reports")
+	assert(FindEntry(recipient, "Scout"), "Earlier reports remain visible while roster authority is unavailable")
+
+	recipient.roster = nil
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	recipient:Fire("PLAYER_GUILD_UPDATE", "player")
+	_, _, _, status = recipient.addon:GetBlacklistGuildSyncSettings()
+	Equal(status, "Waiting for the guild roster.", "A player guild update requires a fresh roster")
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	_, _, _, status = recipient.addon:GetBlacklistGuildSyncSettings()
+	Equal(status, "Guild sync is active.", "A readable roster restores authority")
+	network:Advance(70)
+	assert(FindEntry(recipient, "Sentry"), "Guild sync recovers after roster validation")
+end
+
 local function GuildSnapshots()
 	local network = NewGuildNetwork()
 	local recipient = network:AddClient("Reviewer")
@@ -383,7 +437,39 @@ local function GuildSnapshots()
 	assert(not BlacklistSettings(recipient).guildSync.args.enabled.get(), "Another guild needs its own consent")
 end
 
+local function KillOnSightGuildSnapshots()
+	local network = NewGuildNetwork()
+	local recipient = network:AddClient("Reviewer")
+	local publisher = network:AddClient("Reporter")
+	for _, client in ipairs({ recipient, publisher }) do
+		client.addon.db.profile.killOnSight.active = true
+		client.addon:SetKillOnSightGuildSync(true)
+	end
+	publisher.addon.db.profile.killOnSight.entries = {
+		{ type = "character", name = "Scout-OtherRealm", reason = "KOS report", author = "Reporter-HomeRealm" },
+	}
+	publisher.addon:KillOnSightGuildEntriesChanged()
+	network:Advance(20)
+	local contributions = recipient.addon:GetKillOnSightGuildContributions()
+	local snapshot = assert(contributions["reporter-homerealm"], "KOS accepts the current guild member's snapshot")
+	Equal(snapshot.entries[1].reason, "KOS report", "KOS preserves its own snapshot format")
+	publisher.addon:SetKillOnSightGuildSync(false)
+	network:Advance(2)
+	Equal(contributions["reporter-homerealm"], nil, "KOS accepts the publisher's withdrawal")
+
+	publisher.addon:SetKillOnSightGuildSync(true)
+	network:Advance(70)
+	assert(contributions["reporter-homerealm"], "KOS can publish again after consent resumes")
+	publisher.online = false
+	table.remove(recipient.guild.roster, 2)
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	Equal(contributions["reporter-homerealm"], nil, "KOS removes data from a publisher who left the guild")
+end
+
 PartyWarnings()
+PartyWarningsWithAnUnreadableMember()
 ContextMenuAndProfiles()
 GuildSnapshots()
+GuildRosterAuthority()
+KillOnSightGuildSnapshots()
 print("Allied-player Blacklist regression checks passed")

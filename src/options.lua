@@ -1299,6 +1299,7 @@ local function GetBlacklistEntryForm(draft)
 			set = function(_, value) draft[key] = value end,
 		}
 	end
+	local feedback = { type = "description", order = 4, name = "", hidden = true }
 	local realm = Field("realm", UsesBlacklistSurnames() and "Surname" or "Realm", 2)
 	if not UsesBlacklistSurnames() then
 		realm.desc = "Leave blank to use your current realm."
@@ -1311,9 +1312,7 @@ local function GetBlacklistEntryForm(draft)
 			name = Field("name", "Character name", 1),
 			realm = realm,
 			reason = Field("reason", "Reason (optional)", 3),
-			error = {
-				type = "description", order = 4, name = "", hidden = true,
-			},
+			error = feedback,
 			save = {
 				type = "execute", name = "Save entry", order = 5, hideName = true, buttonStyle = "primary",
 				func = function()
@@ -1321,7 +1320,6 @@ local function GetBlacklistEntryForm(draft)
 					if saved then
 						SetBlacklistEntryDraft({})
 					else
-						local feedback = CUI.configOptions.args.blacklist.args.entryForm.args.error
 						feedback.name, feedback.hidden = message or "Unable to save entry.", nil
 					end
 				end,
@@ -1345,9 +1343,14 @@ function CUI:PromptBlacklistEntry(name, realm, original)
 	if self.optionsWindow then self.optionsWindow.scroll:SetVerticalScroll(0) end
 end
 
-function CUI:RefreshBlacklistOptions()
+function CUI:RefreshBlacklistOptions(statusOnly)
 	local window = self.optionsWindow
-	if window and window.activeTab == "blacklist" then self:RefreshOptionsWindow() end
+	if not window or window.activeTab ~= "blacklist" or not window:IsShown() then return end
+	if window.activeSubTab ~= "entries" then
+		self:RefreshOptionsWindow()
+	elseif not statusOnly and window.refreshBlacklistEntries then
+		window.refreshBlacklistEntries()
+	end
 end
 
 local function GetBlacklistListRows()

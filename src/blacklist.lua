@@ -48,6 +48,12 @@ local function UnitIdentity(unit)
 	if entry then return entry.name, entry.realm end
 end
 
+local function ReadUnitGUID(unit)
+	if not UnitGUID then return end
+	local ok, guid = pcall(UnitGUID, unit)
+	if ok and not IsSecret(guid) and type(guid) == "string" and guid ~= "" then return guid end
+end
+
 local function PlainText(value)
 	return (value:gsub("|", "||"))
 end
@@ -104,35 +110,48 @@ local function ScanRoster()
 	for _, row in ipairs(CUI:GetBlacklistEntries()) do matches[row.key] = row end
 	local playerName, playerRealm = UnitIdentity("player")
 	local playerKey = playerName and IdentityKey(playerName, playerRealm)
-	local present, incomplete = {}, false
+	local present, unreadableByGUID, unreadableSlots = {}, {}, {}
 	for index = 1, count do
 		local unit = (raid and "raid" or "party") .. index
 		local name, realm = UnitIdentity(unit)
 		if name then
 			local key = IdentityKey(name, realm)
 			if not raid or (playerKey and key ~= playerKey) then
-				present[key] = true
-				if matches[key] and not warned[key] then
-					Warn(matches[key])
-					warned[key] = true
+				local previous = warned[key]
+				if matches[key] or previous then
+					if not previous then Warn(matches[key]) end
+					present[key] = { unit = unit, guid = ReadUnitGUID(unit) or (previous and previous.guid) }
 				end
 			end
 		else
-			incomplete = true
+			local guid = ReadUnitGUID(unit)
+			if guid then unreadableByGUID[guid] = unit end
+			unreadableSlots[unit] = guid or false
 		end
 	end
-	-- An unreadable slot can still contain someone already warned about.
-	if not incomplete then
-		for key in pairs(warned) do
-			if not present[key] then warned[key] = nil end
+	-- Follow a member whose name became unreadable by GUID, or by their last slot when the GUID is unavailable.
+	for key, previous in pairs(warned) do
+		if not present[key] and previous.guid then
+			local unit = unreadableByGUID[previous.guid]
+			if unit then
+				present[key] = { unit = unit, guid = previous.guid }
+				unreadableSlots[unit] = nil
+			end
 		end
 	end
+	for key, previous in pairs(warned) do
+		local guid = unreadableSlots[previous.unit]
+		if not present[key] and (guid == false or (guid and not previous.guid)) then
+			present[key] = { unit = previous.unit, guid = guid or previous.guid }
+			unreadableSlots[previous.unit] = nil
+		end
+	end
+	warned = present
 end
 
 function CUI:BlacklistEntriesChanged(fromGuild)
 	if not fromGuild then self:BlacklistGuildEntriesChanged() end
 	if activeSettings then ScanRoster() end
-	self:RefreshBlacklistOptions()
 end
 
 function CUI:SaveBlacklistEntry(name, realm, reason, original)
@@ -160,6 +179,7 @@ function CUI:RemoveBlacklistEntry(entry)
 		if current == entry then
 			table.remove(self.db.profile.blacklist.entries, index)
 			self:BlacklistEntriesChanged()
+			self:RefreshBlacklistOptions()
 			return
 		end
 	end
@@ -210,6 +230,7 @@ local function OnRosterEvent(_, event, unit)
 		and not unit:match("^party%d+$") and not unit:match("^raid%d+$") then return end
 	if event == "PLAYER_GUILD_UPDATE" then
 		if IsSecret(unit) or (unit and unit ~= "player") then return end
+		CUI:InvalidateBlacklistGuildRoster()
 		CUI:UpdateBlacklistGuildSync()
 		CUI:RefreshBlacklistOptions()
 	elseif event == "PLAYER_ENTERING_WORLD" then

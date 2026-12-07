@@ -148,7 +148,7 @@ local function RefreshRoster(state)
 	end
 	if not roster[state.player] then return end
 	state.roster = roster
-	if not state.prune then return end
+	if not state.evictDepartedPublishers then return end
 	local changed
 	for sender in pairs(state.cache) do
 		if not roster[sender] then
@@ -170,7 +170,7 @@ local function Receive(state, message, sender)
 			Queue(state, "V:" .. state.revision)
 		end
 		return
-	elseif message == "W" and state.prune then
+	elseif message == "W" and state.acceptWithdrawals then
 		state.cache[sender], state.incoming[sender] = nil, nil
 		state.changed()
 		return
@@ -353,7 +353,8 @@ function CUI:UpdateKillOnSightGuildSync()
 		caches[guild] = caches[guild] or {}
 		local state = PrepareSession({
 			guild = guild, settings = settings, player = player, cache = caches[guild],
-			prefix = PREFIX, prune = true, serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
+			prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
+			serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
 			update = function() CUI:UpdateKillOnSightGuildSync() end,
 		})
 		session = state
