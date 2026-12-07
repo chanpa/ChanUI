@@ -26,5 +26,6 @@ ignore:
   - docs/agents
   - docs/adr
   - scripts
+  - tests
   - images
   - README.md

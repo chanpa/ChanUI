@@ -18,6 +18,7 @@ function CUI:OnEnable()
 	self:UpdateKillOnSightGuildSync()
 	self:UpdateKillOnSightMonitor()
 	self:UpdateKillOnSightDeathPrompt()
+	self:UpdateBlacklist()
 end
 
 ---@param fs FontString

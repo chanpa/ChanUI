@@ -1285,6 +1285,163 @@ local function DefaultPosition(frameAnchor, relY)
 	}
 end
 
+local function UsesBlacklistSurnames()
+	return RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled()
+end
+
+local SetBlacklistEntryDraft
+
+local function GetBlacklistEntryForm(draft)
+	local function Field(key, label, order)
+		return {
+			type = "input", name = label, order = order,
+			get = function() return draft[key] or "" end,
+			set = function(_, value) draft[key] = value end,
+		}
+	end
+	local realm = Field("realm", UsesBlacklistSurnames() and "Surname" or "Realm", 2)
+	if not UsesBlacklistSurnames() then
+		realm.desc = "Leave blank to use your current realm."
+	end
+	return {
+		type = "group",
+		name = draft.original and "Edit personal entry" or "Add personal entry",
+		section = true, order = 1,
+		args = {
+			name = Field("name", "Character name", 1),
+			realm = realm,
+			reason = Field("reason", "Reason (optional)", 3),
+			error = {
+				type = "description", order = 4, name = "", hidden = true,
+			},
+			save = {
+				type = "execute", name = "Save entry", order = 5, hideName = true, buttonStyle = "primary",
+				func = function()
+					local saved, message = CUI:SaveBlacklistEntry(draft.name or "", draft.realm or "", draft.reason or "", draft.original)
+					if saved then
+						SetBlacklistEntryDraft({})
+					else
+						local feedback = CUI.configOptions.args.blacklist.args.entryForm.args.error
+						feedback.name, feedback.hidden = message or "Unable to save entry.", nil
+					end
+				end,
+			},
+			clear = {
+				type = "execute", name = draft.original and "Cancel edit" or "Clear form", order = 6, hideName = true,
+				func = function() SetBlacklistEntryDraft({}) end,
+			},
+		},
+	}
+end
+
+SetBlacklistEntryDraft = function(draft)
+	CUI.configOptions.args.blacklist.args.entryForm = GetBlacklistEntryForm(draft)
+end
+
+function CUI:PromptBlacklistEntry(name, realm, original)
+	SetBlacklistEntryDraft({ name = name, realm = realm, reason = original and original.reason, original = original })
+	self:OpenOptions()
+	self:SelectOptionsTab("blacklist", "entries")
+	if self.optionsWindow then self.optionsWindow.scroll:SetVerticalScroll(0) end
+end
+
+function CUI:RefreshBlacklistOptions()
+	local window = self.optionsWindow
+	if window and window.activeTab == "blacklist" then self:RefreshOptionsWindow() end
+end
+
+local function GetBlacklistListRows()
+	local function Attribution(author, reason)
+		author = author:gsub("|", "||")
+		if not reason or reason == "" then return author end
+		return author .. " · " .. reason:gsub("|", "||")
+	end
+	local rows = {}
+	for index, entry in ipairs(CUI:GetBlacklistEntries()) do
+		local details, actions = {}, {}
+		local name, realm, personal = entry.name, entry.realm, entry.personal
+		if personal then
+			details[1] = Attribution("Personal entry", personal.reason)
+			actions = {
+				{
+					label = "Remove", width = 84,
+					baseColor = { 0.30, 0.09, 0.12, 1 },
+					hoverColor = { 0.48, 0.12, 0.16, 1 },
+					onClick = function() CUI:RemoveBlacklistEntry(personal) end,
+				},
+				{
+					label = "Edit", width = 72,
+					onClick = function() CUI:PromptBlacklistEntry(name, realm, personal) end,
+				},
+			}
+		end
+		for _, contribution in ipairs(entry.contributions) do
+			details[#details + 1] = Attribution(contribution.author, contribution.reason)
+		end
+		rows[index] = {
+			text = CUI:FormatBlacklistIdentity(name, realm),
+			height = 32,
+			details = details,
+			actions = actions,
+		}
+	end
+	return rows
+end
+
+local function GetBlacklistOptions()
+	return {
+		active = {
+			type = "toggle", name = "Enable Allied-player Blacklist", order = 1,
+			desc = "Show chat warnings for listed players in your party or raid and add a character menu action.",
+			get = function() return CUI.db.profile.blacklist.active end,
+			set = function(_, value)
+				CUI.db.profile.blacklist.active = value
+				CUI:UpdateBlacklist()
+			end,
+		},
+		entryForm = GetBlacklistEntryForm({}),
+		entries = {
+			type = "group", name = "Blacklist entries", section = true, order = 2,
+			args = {
+				rows = { type = "description", order = 1, name = "No blacklist entries.", getListRows = GetBlacklistListRows },
+			},
+		},
+		guildSync = {
+			type = "group", name = "Guild Sync", section = true, order = 2,
+			args = {
+				enabled = {
+					type = "toggle", name = "Share with current guild", order = 1,
+					desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
+					get = function()
+						local _, _, enabled = CUI:GetBlacklistGuildSyncSettings()
+						return enabled
+					end,
+					set = function(_, enabled) CUI:SetBlacklistGuildSync(enabled) end,
+					disabled = function()
+						local guild = CUI:GetBlacklistGuildSyncSettings()
+						return not guild or not CUI.db.profile.blacklist.active
+					end,
+				},
+				status = {
+					type = "description", order = 2,
+					getText = function()
+						local _, name, _, status = CUI:GetBlacklistGuildSyncSettings()
+						return name and (name .. " · " .. status) or status
+					end,
+				},
+				purge = {
+					type = "execute", name = "Purge received entries", order = 3, hideName = true,
+					disabled = function()
+						local guild, _, enabled = CUI:GetBlacklistGuildSyncSettings()
+						return not guild or enabled
+					end,
+					func = function() CUI:PurgeBlacklistGuildContributions() end,
+				},
+			},
+		},
+	}
+end
+
 local function DefaultKillOnSightAlertPosition()
 	local screenHeight = UIParent and UIParent:GetHeight() or 768
 	return {
@@ -1338,6 +1495,7 @@ local defaultOptions = {
 				positioning = DefaultKillOnSightAlertPosition(),
 			},
 		},
+		blacklist = { active = false, entries = {}, guildSync = {}, guildCache = {} },
 		moveFrames = { enabled = false, entries = {} },
 		staticPopup = {
 			enabled = false,
@@ -1436,6 +1594,12 @@ function CUI:InitializeAce()
 				order = 3,
 				args = GetKillOnSightOptions(),
 			},
+			blacklist = {
+				type = "group",
+				name = "Allied-player Blacklist",
+				order = 4,
+				args = GetBlacklistOptions(),
+			},
 			socials = {
 				type = "group",
 				name = "Socials",
@@ -1452,7 +1616,7 @@ function CUI:InitializeAce()
 				type = "group",
 				name = "Profiles",
 				handler = profiles.handler,
-				order = 4,
+				order = 5,
 				args = profiles.args,
 			},
 		},
@@ -1472,6 +1636,8 @@ function CUI:InitializeAce()
 end
 
 function CUI:ProfileChanged()
+	SetBlacklistEntryDraft({})
+	self:UpdateBlacklist()
 	self:ResetFramePlacementEditor()
 	self:UpdateMoveFrames()
 	self:NormalizeStaticPopupDialogs()
