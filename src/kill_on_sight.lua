@@ -162,13 +162,13 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 		if IsReadable(surname) and Trim(surname) ~= "" then
 			characterName = name .. " " .. surname
 		end
-		local characterLabel = string.format("|cff479bffCUI:|r Add |cff%s%s|r to Kill on Sight", classColorHex, name)
+		local characterLabel = CUI:FormatContextMenuLabel(string.format("Add |cff%s%s|r to Kill on Sight", classColorHex, name))
 		rootDescription:CreateButton(characterLabel, function()
 			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(characterName, "character") end
 		end)
 	end
 	if hasGuild then
-		rootDescription:CreateButton("|cff479bffCUI:|r Add Guild to Kill on Sight", function()
+		rootDescription:CreateButton(CUI:FormatContextMenuLabel("Add Guild to Kill on Sight"), function()
 			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(guild, "guild") end
 		end)
 	end

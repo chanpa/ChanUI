@@ -169,7 +169,7 @@ local function NewClient(name, network)
 		}
 		local build = self.menus.MENU_UNIT_PARTY
 		if build then build(nil, description, { unit = unit }) end
-		return buttons["CUI: Add to Allied-player Blacklist"]
+		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
 	for _, file in ipairs({ "core", "guild_sync", "blacklist", "blacklist_guild_sync", "options" }) do

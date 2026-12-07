@@ -206,7 +206,7 @@ local function AddMenuItem(_, rootDescription, context)
 	if playerName and IdentityKey(name, realm) == IdentityKey(playerName, playerRealm) then return end
 	local profile = activeSettings
 	rootDescription:CreateDivider()
-	rootDescription:CreateButton("CUI: Add to Allied-player Blacklist", function()
+	rootDescription:CreateButton(CUI:FormatContextMenuLabel("Add to Allied-player Blacklist"), function()
 		if activeSettings == profile then
 			local key = IdentityKey(name, realm)
 			for _, entry in ipairs(profile.entries) do

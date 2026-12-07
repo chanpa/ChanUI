@@ -39,6 +39,10 @@ function CUI:ColorText(hex, message)
 	return "|c" .. hex .. tostring(message) .. "|r"
 end
 
+function CUI:FormatContextMenuLabel(label)
+	return self:ColorText("ff479bff", "CUI:") .. " " .. label
+end
+
 function CUI:RGBPercToHex(r, g, b)
 	r = r <= 1 and r >= 0 and r or 0
 	g = g <= 1 and g >= 0 and g or 0
