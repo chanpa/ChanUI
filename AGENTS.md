@@ -2,6 +2,20 @@
 
 Use this guide when adding or changing ChanUI features. Keep new work consistent with the existing addon architecture, settings UI, and lifecycle.
 
+## Agent skills
+
+### Issue tracker
+
+Use GitHub Issues in `chanpa/ChanUI`. See `docs/agents/issue-tracker.md` when publishing specs or managing tickets.
+
+### Triage labels
+
+Use the default label mapping in `docs/agents/triage-labels.md` when triaging issues.
+
+### Domain docs
+
+ChanUI uses a single-context layout. See `docs/agents/domain.md` when exploring the codebase or recording domain decisions.
+
 ## Issue, branch, and pull request workflow
 
 1. **Start with a GitHub issue.** Before making changes, create an issue in `chanpa/ChanUI` with the problem or requested change, the implementation plan, and steps to verify the result. If an issue already covers the work, update it with the plan and verification steps. In Plan mode, include the issue link in the plan response and update the same issue when the plan changes.
