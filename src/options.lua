@@ -15,7 +15,7 @@ do
 	if not AceGUI:GetWidgetVersion(widgetType) then
 		local function RefreshOptions()
 			LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
-			if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
+			CUI:KillListDataChanged()
 		end
 
 		local function Constructor()
@@ -32,7 +32,15 @@ do
 				self.frame:SetWidth(width)
 				self:Render()
 			end
+			widget.HasActiveEditor = function(self)
+				local focus = GetCurrentKeyBoardFocus()
+				for _, row in ipairs(self.rows) do
+					if row.input == focus then return true end
+				end
+				return false
+			end
 			widget.Render = function(self)
+				self.refreshAfterEdit = nil
 				if self.contextMenu then self.contextMenu:Hide() end
 				for _, row in ipairs(self.rows) do
 					row.input:ClearFocus()
@@ -246,6 +254,11 @@ do
 					end)
 					detail.input:SetScript("OnEditFocusLost", function(input)
 						if personal then CUI:SetKillOnSightEntryReason(personal, input:GetText()) end
+						if self.refreshAfterEdit then
+							local refresh = self.refreshAfterEdit
+							self.refreshAfterEdit = nil
+							C_Timer.After(0, refresh)
+						end
 					end)
 					detail.input:SetShown(personal ~= nil)
 					UI.BindAction(detail.remove, function()
@@ -807,6 +820,7 @@ local function GetGossipOptions()
 	return {
 		selectForAllNPCs = {
 			type = "toggle",
+			sidebarOnly = true,
 			name = "Automatically select first option for any NPC",
 			desc = "Current WoW clients hide NPC names and IDs from addon code, so selective matching is unavailable.",
 			width = "full",
@@ -843,6 +857,7 @@ local function GetStaticPopupOptions()
 	return {
 		enabled = {
 			type = "toggle",
+			sidebarOnly = true,
 			name = "Automatically accept selected dialogs",
 			desc = "Click Accept for static popups whose dialog names are listed below.",
 			width = "full",
@@ -961,7 +976,9 @@ function CUI:GetMoveFramesPage()
 	for name, entry in pairs(settings.entries) do
 		rows[#rows + 1] = {
 			name = name, active = name == selectedPlacement,
-			detail = " to " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name),
+			getDetail = function()
+				return " to " .. (entry.destination or "Screen") .. " · " .. self:GetFramePlacementStatus(name)
+			end,
 			edit = function() EditFramePlacement(name) end,
 			remove = function() ConfirmRemoveFramePlacement(settings, name) end,
 		}
@@ -1581,7 +1598,6 @@ local defaultOptions = {
 
 function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
-	self:NormalizeStaticPopupDialogs()
 	local profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db, true)
 
 	-- config
@@ -1640,25 +1656,19 @@ function CUI:InitializeAce()
 end
 
 function CUI:ProfileChanged()
+	self:DiscardOptionsInputFocus()
 	SetBlacklistEntryDraft({})
-	self:UpdateBlacklist()
 	self:ResetFramePlacementEditor()
-	self:UpdateMoveFrames()
-	self:NormalizeStaticPopupDialogs()
+	StaticPopup_Hide("CHANUI_DISCARD_FRAME_PLACEMENT")
+	StaticPopup_Hide("CHANUI_REMOVE_FRAME_PLACEMENT")
+	self.staticPopupDialogInput = nil
+	self.killOnSightExpandedEntry = nil
+	self.killOnSightCharacterName, self.killOnSightCharacterReason = nil, nil
+	self.killOnSightGuildName, self.killOnSightGuildReason = nil, nil
 	self:DisableFriendlist()
 	self:DisableGuildlist()
-	local appearanceSource = self.db.profile.socials.appearanceSource
-	if appearanceSource and appearanceSource ~= "" then
-		self:SyncSocialAppearance(appearanceSource)
-	end
-	self:EnableFriendlist()
-	self:EnableGuildlist()
-	self:UpdateGossipAutoclick()
-	self:EnableStaticPopupAutoAccept()
-	self.killOnSightExpandedEntry = nil
-	self:UpdateKillOnSightGuildSync()
-	self:UpdateKillOnSightMonitor()
-	self:UpdateKillOnSightDeathPrompt()
+	self:ResetKillOnSightProfileState()
+	self:ApplyCurrentProfile()
 	self.configOptions.args.socials.args = GetSocialOptions()
 	self.configOptions.args.tweaks.args = GetTweaksOptions()
 	RefreshKillOnSightOptions()

@@ -90,14 +90,17 @@ function CUI:GetKillOnSightEntries()
 	return combinedEntries
 end
 
+function CUI:ResetKillOnSightProfileState()
+	combinedEntries, combinedProfile, entriesByKey = nil, nil, nil
+	self:SetKillOnSightPreview(false)
+end
+
 function CUI:KillOnSightEntriesChanged(fromGuild, skipRefresh)
 	combinedEntries = nil
 	if not fromGuild then self:KillOnSightGuildEntriesChanged() end
 	self:UpdateKillOnSightMonitor(true)
 	RefreshDeathActions()
-	if not skipRefresh and self.optionsWindow and self.optionsWindow:IsShown() then
-		self:RefreshOptionsWindow()
-	end
+	if not skipRefresh then self:KillListDataChanged() end
 end
 
 function CUI:AddKillOnSightEntry(name, entryType, reason)
@@ -689,7 +692,7 @@ local function CreateDeathPrompt()
 			if name and not FindMatch(name, kind) and CUI:AddKillOnSightEntry(name, kind, attacker.reason) then
 				addedAfterDeath = true
 				RefreshDeathActions()
-				if CUI.optionsWindow and CUI.optionsWindow:IsShown() then CUI:RefreshOptionsWindow() end
+				CUI:KillListDataChanged()
 			end
 		end, kind == "character" and "primary" or nil)
 		button:SetPoint("BOTTOMLEFT", 14 + (index - 1) * 164, 12)

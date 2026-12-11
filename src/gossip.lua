@@ -32,7 +32,3 @@ function CUI:UpdateGossipAutoclick()
 	end
 	gossipFrame:RegisterEvent("GOSSIP_SHOW")
 end
-
-function CUI:EnableGossipAutoclick()
-	self:UpdateGossipAutoclick()
-end

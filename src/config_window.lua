@@ -47,7 +47,10 @@ local function AddListRow(parent, width, index, options)
 	label:SetPoint("LEFT", row, "TOPLEFT", active and options.accent and 12 or 10, -height / 2)
 	label:SetJustifyH("LEFT")
 	label:SetWordWrap(false)
-	label:SetText(options.text or "")
+	local function RefreshText()
+		label:SetText(options.getText and options.getText() or options.text or "")
+	end
+	RefreshText()
 	local actions = options.actions or {}
 	local totalActionWidth = 0
 	for index, action in ipairs(actions) do
@@ -75,7 +78,7 @@ local function AddListRow(parent, width, index, options)
 		details:SetText(table.concat(options.details, "\n"))
 		row:SetHeight(height + details:GetStringHeight() + 8)
 	end
-	return row
+	return row, RefreshText
 end
 
 local function SetCurrentProfile(db, name)
@@ -90,7 +93,6 @@ local function SetCurrentProfile(db, name)
 	if db.sv and db.keys and db.keys.char then
 		db.sv.profileKeys[db.keys.char] = name
 	end
-	if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
 end
 
 local function CreateNumberInput(parent, width, initialValue, onCommit, disabled)
@@ -577,7 +579,7 @@ local function AddPanelLegend(panel, text, accent)
 	return legend
 end
 
-local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
+local function AddControlRow(parent, option, key, y, width, inheritedDisabled, refreshControls)
 	width = ControlRowWidth(option, width)
 	local height = ControlRowHeight(option)
 	local row = Frame(parent, "Frame", "control:" .. option.type)
@@ -604,12 +606,17 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		desc:SetText(option.desc)
 	end
 	local info = MakeInfo(key, option)
-	local ownDisabled = type(option.disabled) == "function" and option.disabled(info) or option.disabled == true
-	local isDisabled = inheritedDisabled or ownDisabled
-	if isDisabled then
-		if label then label:SetTextColor(unpack(MUTED)) end
-		if desc then desc:SetTextColor(0.38, 0.42, 0.49) end
+	local function IsDisabled()
+		return inheritedDisabled or (type(option.disabled) == "function" and option.disabled(info) or option.disabled == true)
 	end
+	local isDisabled = IsDisabled()
+	local function UpdateLabelColors()
+		if label then label:SetTextColor(unpack(isDisabled and MUTED or TEXT)) end
+		if desc then
+			if isDisabled then desc:SetTextColor(0.38, 0.42, 0.49) else desc:SetTextColor(unpack(MUTED)) end
+		end
+	end
+	UpdateLabelColors()
 	local function Get()
 		if type(option.get) == "function" then return option.get(info) end
 		return nil
@@ -637,40 +644,37 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		state:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
 		state:SetPoint("RIGHT", row, "RIGHT", -12, 0)
 		state:SetJustifyH("LEFT")
-		local checked = not not Get()
 		local accent = parent.uiAccent or { 0.28, 0.72, 0.43 }
-		toggle:SetBackdropColor(checked and accent[1] * 0.2 or 0.035, checked and accent[2] * 0.28 or 0.045, checked and accent[3] * 0.2 or 0.06, 1)
-		toggle:SetBackdropBorderColor(checked and accent[1] or 0.28, checked and accent[2] or 0.33, checked and accent[3] or 0.42, 1)
 		toggle.mark = Texture(toggle, "OVERLAY")
 		toggle.mark:SetTexture("Interface\\AddOns\\ChanUI\\media\\checkmark.tga")
 		toggle.mark:SetSize(19, 19)
 		toggle.mark:SetPoint("CENTER")
-		if isDisabled and checked then
-			toggle.mark:SetVertexColor(0.48, 0.51, 0.56)
-		else
-			toggle.mark:SetVertexColor(accent[1] * 0.9 + 0.1, accent[2] * 0.9 + 0.1, accent[3] * 0.9 + 0.1)
+		local function RefreshToggle()
+			local checked = not not Get()
+			isDisabled = IsDisabled()
+			UpdateLabelColors()
+			toggle:SetEnabled(not isDisabled)
+			toggle.mark:SetShown(checked)
+			state:SetText(isDisabled and option.disabledReason and ("Requires " .. option.disabledReason)
+				or (checked and "Enabled" or "Disabled"))
+			state:SetTextColor(unpack(MUTED))
+			if isDisabled then
+				toggle:SetBackdropColor(checked and accent[1] * 0.10 or 0.035, checked and accent[2] * 0.10 or 0.045, checked and accent[3] * 0.10 or 0.06, 1)
+				toggle:SetBackdropBorderColor(accent[1] * 0.52, accent[2] * 0.52, accent[3] * 0.52, 0.72)
+				toggle.mark:SetVertexColor(accent[1] * 0.62 + 0.18, accent[2] * 0.62 + 0.18, accent[3] * 0.62 + 0.18)
+			else
+				toggle:SetBackdropColor(checked and accent[1] * 0.2 or 0.035, checked and accent[2] * 0.28 or 0.045, checked and accent[3] * 0.2 or 0.06, 1)
+				toggle:SetBackdropBorderColor(checked and accent[1] or 0.28, checked and accent[2] or 0.33, checked and accent[3] or 0.42, 1)
+				toggle.mark:SetVertexColor(accent[1] * 0.9 + 0.1, accent[2] * 0.9 + 0.1, accent[3] * 0.9 + 0.1)
+				if checked then state:SetTextColor(math.min(accent[1] + 0.48, 1), math.min(accent[2] + 0.2, 1), math.min(accent[3] + 0.34, 1)) end
+			end
 		end
-		toggle.mark:SetShown(checked)
-		if isDisabled and option.disabledReason then
-			state:SetText("Requires " .. option.disabledReason)
-		else
-			state:SetText(checked and "Enabled" or "Disabled")
-		end
-		if checked and not isDisabled then state:SetTextColor(math.min(accent[1] + 0.48, 1), math.min(accent[2] + 0.2, 1), math.min(accent[3] + 0.34, 1)) end
+		RefreshToggle()
+		if refreshControls then refreshControls[#refreshControls + 1] = RefreshToggle end
 		SetScript(toggle, "OnEnter", function(button)
 			if not isDisabled then button:SetBackdropColor(0.15, 0.2, 0.25, 1) end
 		end)
-		SetScript(toggle, "OnLeave", function(button)
-			button:SetBackdropColor(checked and accent[1] * 0.2 or 0.035, checked and accent[2] * 0.28 or 0.045, checked and accent[3] * 0.2 or 0.06, isDisabled and 0.5 or 1)
-		end)
-		if isDisabled then
-			toggle:Disable()
-			toggle:SetBackdropColor(checked and accent[1] * 0.10 or 0.035, checked and accent[2] * 0.10 or 0.045, checked and accent[3] * 0.10 or 0.06, 1)
-			toggle:SetBackdropBorderColor(accent[1] * 0.52, accent[2] * 0.52, accent[3] * 0.52, 0.72)
-			if checked then toggle.mark:SetVertexColor(accent[1] * 0.62 + 0.18, accent[2] * 0.62 + 0.18, accent[3] * 0.62 + 0.18) end
-			if label then label:SetTextColor(unpack(MUTED)) end
-			state:SetTextColor(unpack(MUTED))
-		end
+		SetScript(toggle, "OnLeave", RefreshToggle)
 	elseif option.type == "input" then
 		local scrollFrame
 		local editParent = row
@@ -957,7 +961,11 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled)
 		SetScript(swatch, "OnEnter", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 		SetScript(swatch, "OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" and label then
-		label:SetText(option.getText and option.getText() or option.name or "")
+		local function RefreshDescription()
+			label:SetText(option.getText and option.getText() or option.name or "")
+		end
+		RefreshDescription()
+		if refreshControls and option.getText then refreshControls[#refreshControls + 1] = RefreshDescription end
 		if option.bindLabel then option.bindLabel(label) end
 	end
 	return height
@@ -1002,10 +1010,58 @@ local function RenderColumns(parent, width, top, columns, renderColumn)
 	return top + height
 end
 
+local function VisibleOptionsPage(tab, subTab)
+	local window = CUI.optionsWindow
+	if window and window:IsShown() and not window.refreshing and window.activeTab == tab and window.activeSubTab == subTab then
+		return window
+	end
+end
+
+function CUI:FramePlacementStatusesChanged(changed)
+	local window = VisibleOptionsPage("tweaks", "moveFrames")
+	if not window then return end
+	for name in pairs(changed) do
+		local refresh = window.framePlacementRows[name]
+		if refresh then refresh() end
+	end
+end
+
+function CUI:KillListDataChanged()
+	local window = VisibleOptionsPage("killOnSight", "killList")
+	if window and window.refreshKillList then window.refreshKillList() end
+	window = VisibleOptionsPage("killOnSight", "settings")
+	if window then
+		for _, refresh in ipairs(window.guildSyncControls) do refresh() end
+	end
+end
+
+function CUI:DiscardOptionsInputFocus()
+	local window = self.optionsWindow
+	local focus = window and GetCurrentKeyBoardFocus()
+	local parent = focus
+	while parent do
+		if parent == window.content then
+			focus:SetScript("OnEditFocusLost", nil)
+			focus:ClearFocus()
+			return
+		end
+		parent = parent:GetParent()
+	end
+end
+
+local function UpdateOptionsScroll(window, content, scrollOffset)
+	window.scrollChild:SetSize(content:GetWidth(), content:GetHeight())
+	window.scroll:UpdateScrollChildRect()
+	window.scroll:SetVerticalScroll(math.min(scrollOffset, window.scroll:GetVerticalScrollRange()))
+end
+
 function CUI:RefreshOptionsWindow()
 	local window = self.optionsWindow
 	if not window or not window:IsShown() or not self.configOptions or window.refreshing then return end
 	window.refreshing = true
+	window.refreshKillList = nil
+	window.framePlacementRows = {}
+	window.guildSyncControls = {}
 	for _, button in ipairs(window.navigationButtons) do
 		if button.sectionKey then button:SetShown(button.sectionKey == window.activeTab) end
 		button:UpdateSelection(button:IsMouseOver())
@@ -1038,7 +1094,7 @@ function CUI:RefreshOptionsWindow()
 		return { parent = parent, width = contextWidth, y = startY or 0 }
 	end
 	local RenderGroup
-	local function RenderSection(group, depth, inheritedDisabled, context)
+	local function RenderSection(group, depth, inheritedDisabled, context, refreshControls)
 		local sectionTop = context.y
 		if context.parent == content and context.y == 0 then sectionTop = 10 end
 		local card, body = CreateSectionPanel(context.parent, context.width, sectionTop, 0)
@@ -1049,6 +1105,7 @@ function CUI:RefreshOptionsWindow()
 		body:SetPoint("TOPLEFT", card, "TOPLEFT", SECTION_SIDE_PADDING, -innerTop)
 		body:SetWidth(innerWidth)
 		local inner = NewContext(body, innerWidth, 0)
+		inner.refreshControls = refreshControls
 		RenderGroup(group, depth, inheritedDisabled, inner, true)
 		local endsWithSection = inner.sectionEnd and inner.y == inner.sectionEnd + SECTION_GAP
 		local bodyHeight = endsWithSection and inner.sectionEnd or inner.y
@@ -1061,6 +1118,7 @@ function CUI:RefreshOptionsWindow()
 		if disabledReason then card:SetAlpha(0.55) end
 		context.sectionEnd = sectionTop + cardHeight
 		context.y = context.sectionEnd + SECTION_GAP
+		return card, body
 	end
 	RenderGroup = function(group, depth, inheritedDisabled, context, omitHeading)
 		local startY = context.y
@@ -1071,7 +1129,7 @@ function CUI:RefreshOptionsWindow()
 		local children = SortedOptions(group.args)
 		for _, child in ipairs(children) do
 			local item = child.option
-			if not item.hidden then
+			if not item.hidden and not item.sidebarOnly then
 				if item.columns then
 					context.y = RenderColumns(context.parent, context.width, context.y, item.columns,
 						function(column, columnWidth, control)
@@ -1101,9 +1159,9 @@ function CUI:RefreshOptionsWindow()
 					end
 				elseif item.framePlacementRows then
 					for index, row in ipairs(item.framePlacementRows) do
-						AddListRow(context.parent, context.width, index, {
+						local _, refresh = AddListRow(context.parent, context.width, index, {
 							y = context.y, height = 32, active = row.active, accent = context.parent.uiAccent,
-							text = CUI:ColorText("ffffbd68", row.name) .. row.detail,
+							getText = function() return CUI:ColorText("ffffbd68", row.name) .. row.getDetail() end,
 							rowColors = FRAME_PLACEMENT_ROW_COLORS,
 							actions = {
 								{ label = "Edit", width = 72, onClick = row.edit },
@@ -1112,6 +1170,7 @@ function CUI:RefreshOptionsWindow()
 									hoverColor = { 0.48, 0.12, 0.16, 1 } },
 							},
 						})
+						window.framePlacementRows[row.name] = refresh
 						context.y = context.y + 36
 					end
 				elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
@@ -1160,7 +1219,7 @@ function CUI:RefreshOptionsWindow()
 						context.y = context.y + 34
 					end
 				else
-					local rowHeight = AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
+					local rowHeight = AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled, context.refreshControls)
 					context.y = context.y + rowHeight + 6
 				end
 			end
@@ -1311,13 +1370,37 @@ function CUI:RefreshOptionsWindow()
 				RenderSection(page.args[form.key], 2, false, formContext)
 				return formContext.y
 			end)
-			RenderSection({ name = "Entries", args = { entriesTable = page.args.entriesTable } }, 1, false, context)
+			local card, body = RenderSection({ name = "Entries", args = { entriesTable = page.args.entriesTable } }, 1, false, context)
+			local widget = self.killOnSightTableWidget
+			if widget then
+				-- Entries is the final section. Its height can change without rebuilding the entry forms.
+				local profile = self.db.profile
+				local function RefreshEntries()
+					if window.refreshKillList ~= RefreshEntries or self.db.profile ~= profile
+						or not VisibleOptionsPage("killOnSight", "killList") then return end
+					if widget:HasActiveEditor() then
+						widget.refreshAfterEdit = RefreshEntries
+						return
+					end
+					local previousHeight = widget.frame:GetHeight()
+					widget:Render()
+					local delta = widget.frame:GetHeight() - previousHeight
+					if delta == 0 then return end
+					local scrollOffset = window.scroll:GetVerticalScroll()
+					body:SetHeight(body:GetHeight() + delta)
+					card:SetHeight(card:GetHeight() + delta)
+					content:SetHeight(content:GetHeight() + delta)
+					UpdateOptionsScroll(window, content, scrollOffset)
+				end
+				window.refreshKillList = RefreshEntries
+			end
 		elseif window.activeTab == "killOnSight" then
 			local monitoring = page.args.monitoring
 			RenderSection({ name = monitoring.name, args = {
 				enabled = monitoring.args.enabled, deathPrompt = monitoring.args.deathPrompt,
 			} }, 1, false, context)
-			RenderGroup({ args = { guildSync = page.args.guildSync, alerts = page.args.alerts } }, 1, false, context)
+			RenderSection(page.args.guildSync, 2, false, context, window.guildSyncControls)
+			RenderSection(page.args.alerts, 2, false, context)
 		elseif window.activeTab == "blacklist" then
 			if window.activeSubTab == "entries" then
 				RenderSection(page.args.entryForm, 1, false, context)
@@ -1358,18 +1441,12 @@ function CUI:RefreshOptionsWindow()
 				RenderSection({ name = "Frame placement", args = editor }, 1, false, context)
 			end
 		else
-			local group = page.args[window.activeSubTab]
-			local args = window.activeSubTab == "gossip" and { instancesOnly = group.args.instancesOnly }
-				or { dialogInput = group.args.dialogInput, dialogList = group.args.dialogList }
-			local disabled = window.activeSubTab == "gossip" and not group.args.selectForAllNPCs.get()
-			RenderSection({ name = group.name, args = args }, 1, disabled, context)
+			RenderSection(page.args[window.activeSubTab], 1, false, context)
 		end
 		content:SetHeight(math.max(context.y + 10, 1))
 	end
 	content:Show()
-	window.scrollChild:SetSize(width, content:GetHeight())
-	window.scroll:UpdateScrollChildRect()
-	window.scroll:SetVerticalScroll(math.min(scrollOffset, window.scroll:GetVerticalScrollRange()))
+	UpdateOptionsScroll(window, content, scrollOffset)
 	local showingKillOnSightSettings = window.activeTab == "killOnSight" and window.activeSubTab == "settings"
 	if self.SetKillOnSightPreview and (showingKillOnSightSettings or window.showingKillOnSightSettings) then
 		self:SetKillOnSightPreview(showingKillOnSightSettings)

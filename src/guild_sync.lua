@@ -311,7 +311,7 @@ function CUI:KillOnSightGuildEntriesChanged()
 	if session then session.publish = true end
 end
 
-function CUI:UpdateKillOnSightGuildSync()
+function CUI:UpdateKillOnSightGuildSync(applyingProfile)
 	local settings = self.db.profile.killOnSight
 	local guild = GuildIdentity()
 	local player = PlayerKey(self:GetKillOnSightPlayer())
@@ -321,7 +321,7 @@ function CUI:UpdateKillOnSightGuildSync()
 	session = nil
 	if watcher then watcher:UnregisterAllEvents() end
 	if not settings.active or not next(settings.guildSync) then
-		if hadSession then UpdateView() end
+		if hadSession and not applyingProfile then UpdateView() end
 		return
 	end
 
@@ -365,7 +365,7 @@ function CUI:UpdateKillOnSightGuildSync()
 		watcher:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
 		StartSession(state)
 	end
-	if hadSession or session then UpdateView() end
+	if not applyingProfile and (hadSession or session) then UpdateView() end
 end
 
 -- Both features use the same chunk transport with distinct consent and storage.

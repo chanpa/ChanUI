@@ -6,16 +6,21 @@ function CUI:OnInitialize()
 end
 
 function CUI:OnEnable()
+	self:ApplyCurrentProfile()
+end
+
+function CUI:ApplyCurrentProfile()
+	self:NormalizeStaticPopupDialogs()
 	local appearanceSource = self.db.profile.socials.appearanceSource
 	if appearanceSource and appearanceSource ~= "" then
 		self:SyncSocialAppearance(appearanceSource)
 	end
 	self:EnableFriendlist()
 	self:EnableGuildlist()
-	self:EnableGossipAutoclick()
+	self:UpdateGossipAutoclick()
 	self:EnableStaticPopupAutoAccept()
 	self:UpdateMoveFrames()
-	self:UpdateKillOnSightGuildSync()
+	self:UpdateKillOnSightGuildSync(true)
 	self:UpdateKillOnSightMonitor()
 	self:UpdateKillOnSightDeathPrompt()
 	self:UpdateBlacklist()
