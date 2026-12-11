@@ -818,6 +818,13 @@ end
 
 local function GetGossipOptions()
 	return {
+		description = {
+			type = "description",
+			name = "",
+			hideName = true,
+			desc = "Gossip is the dialogue menu you see when talking to some NPCs. ChanUI can automatically choose the first option.",
+			order = 0,
+		},
 		selectForAllNPCs = {
 			type = "toggle",
 			sidebarOnly = true,
@@ -855,6 +862,13 @@ end
 
 local function GetStaticPopupOptions()
 	return {
+		description = {
+			type = "description",
+			name = "",
+			hideName = true,
+			desc = "Static popups are confirmation dialogs, such as the prompt to reset instances. ChanUI can automatically accept the dialogs you list here.",
+			order = 0,
+		},
 		enabled = {
 			type = "toggle",
 			sidebarOnly = true,
