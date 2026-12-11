@@ -21,15 +21,18 @@ local function IdentityKey(name, realm)
 	return lower(name) .. "-" .. lower((realm:gsub("%s", "")))
 end
 
+local function IdentitySeparator()
+	return UsesRegionalNames() and (CHARACTERNAME_SURNAME_SEPARATOR or " ") or "-"
+end
+
 function CUI:FormatBlacklistIdentity(name, realm)
-	local separator = UsesRegionalNames() and (CHARACTERNAME_SURNAME_SEPARATOR or " ") or "-"
-	return name .. separator .. realm
+	return name .. IdentitySeparator() .. realm
 end
 
 local function NormalizeEntry(name, realm, reason)
 	name, realm, reason = Trim(name), Trim(realm), Trim(reason)
 	if name == "" or #name > 64 or name:find("[%s%c|%-]") or name == UNKNOWNOBJECT then
-		return nil, "Enter a character name without the realm or surname."
+		return nil, "Enter a valid character name."
 	end
 	if realm == "" or #realm > 96 or realm:find("[%c|]") then
 		return nil, UsesRegionalNames() and "Enter a surname." or "Enter a realm."
@@ -161,9 +164,14 @@ function CUI:BlacklistEntriesChanged(fromGuild)
 	if activeSettings then ScanRoster() end
 end
 
-function CUI:SaveBlacklistEntry(name, realm, reason, original)
-	if Trim(realm) == "" and not IsSecret(realm) and not UsesRegionalNames() then realm = GetNormalizedRealmName() end
-	local entry, errorMessage = NormalizeEntry(name, realm, reason)
+function CUI:SaveBlacklistEntry(identity, reason, original)
+	identity = Trim(identity)
+	local first, last = identity:find(IdentitySeparator(), 1, true)
+	if not first then
+		return false, UsesRegionalNames() and "Enter a character name as Firstname Lastname."
+			or "Enter a character name as Charname-Realm."
+	end
+	local entry, errorMessage = NormalizeEntry(identity:sub(1, first - 1), identity:sub(last + 1), reason)
 	if not entry then return false, errorMessage end
 	local entries = self.db.profile.blacklist.entries
 	local key = IdentityKey(entry.name, entry.realm)

@@ -64,7 +64,7 @@ Guild contributions remain available while their authors are offline. Removing y
 
 Enable **Blacklist** in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder. Under **Blacklist → Settings**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
 
-On **Entries**, enter a character name and realm, or a first name and surname on WoW: Forever. You can also choose **CUI: Add to Allied-player Blacklist** from a player's unit context menu to prefill the form. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
+On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a player's unit context menu to prefill the form. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
 On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. The entries page groups reports for each character and shows who contributed each one.
 
