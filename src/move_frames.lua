@@ -2,10 +2,15 @@ local CUI = CUI
 local moved = {}
 local statuses = {}
 local listener
-local events = { "PLAYER_ENTERING_WORLD", "ADDON_LOADED", "PLAYER_REGEN_ENABLED" }
 
 local function IsSecret(value)
 	return issecretvalue and issecretvalue(value)
+end
+
+local function GetAnchoringRestriction(frame)
+	local check = frame.IsAnchoringRestricted
+	if IsSecret(check) then return true end
+	return check and check(frame)
 end
 
 local function Resolve(name)
@@ -22,8 +27,8 @@ local function Resolve(name)
 	if not isFrame then return "invalid", nil, name .. " is not a frame" end
 	local forbidden = frame.IsForbidden and frame:IsForbidden()
 	if IsSecret(forbidden) or forbidden then return "invalid", nil, restriction end
-	local restricted = frame.IsAnchoringRestricted and frame:IsAnchoringRestricted()
-	if IsSecret(restricted) or restricted then return "invalid", nil, restriction end
+	local ok, restricted = pcall(GetAnchoringRestriction, frame)
+	if not ok or IsSecret(restricted) or restricted then return "invalid", nil, restriction end
 	return "ready", frame
 end
 
@@ -32,9 +37,15 @@ local function IsProtected(frame)
 	return IsSecret(protected) or protected
 end
 
+local function GetReadablePointCount(frame)
+	local count = frame:GetNumPoints()
+	if IsSecret(count) then error("Restricted anchor count") end
+	return count
+end
+
 local function Capture(frame)
 	local points = {}
-	for index = 1, frame:GetNumPoints() do
+	for index = 1, GetReadablePointCount(frame) do
 		local point = { n = 5, frame:GetPoint(index) }
 		for field = 1, point.n do
 			if IsSecret(point[field]) then error("Restricted anchor") end
@@ -57,11 +68,12 @@ local function ChangePoints(frame, points)
 end
 
 local function DependsOn(frame, source, visited)
+	if IsSecret(frame) then error("Restricted anchor dependency") end
 	if frame == source then return true end
 	if not frame or visited[frame] then return false end
 	visited[frame] = true
 	if DependsOn(frame:GetParent(), source, visited) then return true end
-	for index = 1, frame:GetNumPoints() do
+	for index = 1, GetReadablePointCount(frame) do
 		local _, relative = frame:GetPoint(index)
 		if DependsOn(relative, source, visited) then return true end
 	end
@@ -88,9 +100,14 @@ function CUI:ValidateFramePlacement(draft, previous)
 		local entry = nextName ~= previous and entries[nextName]
 		nextName = entry and entry.destination
 	end
-	for _, frameName in ipairs({ name, destination }) do
-		local outcome, _, problem = Resolve(frameName)
-		if outcome == "invalid" then return nil, problem end
+	local outcome, frame, problem = Resolve(name)
+	if outcome == "invalid" then return nil, problem end
+	local destinationOutcome, relative, destinationProblem = Resolve(destination or "UIParent")
+	if destinationOutcome == "invalid" then return nil, destinationProblem end
+	if frame and relative then
+		local ok, cycle = pcall(DependsOn, relative, frame, {})
+		if not ok then return nil, "Could not verify the destination's anchors." end
+		if cycle then return nil, "Choose a destination that does not create an anchor cycle." end
 	end
 	return {
 		name = name, destination = destination, point = draft.point,
@@ -108,13 +125,14 @@ end
 function CUI:UpdateMoveFrames()
 	local settings = self.db.profile.moveFrames
 	local desired = settings.enabled and settings.entries or {}
-	local active, pending = {}, false
+	local active, pending, waiting = {}, false, false
 	for name, entry in pairs(desired) do
 		if entry.enabled then active[name] = entry end
 	end
 
 	for name, state in pairs(moved) do
-		if state.profile ~= settings or not active[name] or _G[name] ~= state.frame then
+		local current = _G[name]
+		if state.profile ~= settings or not active[name] or IsSecret(current) or current ~= state.frame then
 			if InCombatLockdown() and IsProtected(state.frame) then
 				pending = true
 			else
@@ -124,7 +142,8 @@ function CUI:UpdateMoveFrames()
 		end
 	end
 
-	wipe(statuses)
+	local previousStatuses = statuses
+	statuses = {}
 	local function Apply(name)
 		if statuses[name] then return statuses[name] == "Applied" end
 		statuses[name] = "Anchor cycle"
@@ -134,9 +153,17 @@ function CUI:UpdateMoveFrames()
 			return false
 		end
 		local outcome, frame, problem = Resolve(name)
-		if outcome ~= "ready" then statuses[name] = problem return false end
+		if outcome ~= "ready" then
+			waiting = waiting or outcome == "waiting"
+			statuses[name] = problem
+			return false
+		end
 		local destinationOutcome, relative, relativeProblem = Resolve(entry.destination or "UIParent")
-		if destinationOutcome ~= "ready" then statuses[name] = relativeProblem return false end
+		if destinationOutcome ~= "ready" then
+			waiting = waiting or destinationOutcome == "waiting"
+			statuses[name] = relativeProblem
+			return false
+		end
 
 		local state = moved[name]
 		if state and (state.profile ~= settings or state.frame ~= frame) then
@@ -167,16 +194,27 @@ function CUI:UpdateMoveFrames()
 	end
 
 	for name in pairs(active) do Apply(name) end
-	if next(active) or pending then
+	if listener then listener:UnregisterAllEvents() end
+	local hasActive = next(active) ~= nil
+	if hasActive or pending then
 		if not listener then
 			listener = CreateFrame("Frame")
 			listener:SetScript("OnEvent", function()
-				CUI:UpdateMoveFrames()
-				CUI:FramePlacementStatusesChanged()
+				local changed = CUI:UpdateMoveFrames()
+				if next(changed) then CUI:FramePlacementStatusesChanged(changed) end
 			end)
 		end
-		for _, event in ipairs(events) do listener:RegisterEvent(event) end
-	elseif listener then
-		listener:UnregisterAllEvents()
+		if hasActive then listener:RegisterEvent("PLAYER_ENTERING_WORLD") end
+		if waiting then listener:RegisterEvent("ADDON_LOADED") end
+		if pending then listener:RegisterEvent("PLAYER_REGEN_ENABLED") end
 	end
+
+	local changed = {}
+	for name, status in pairs(statuses) do
+		if previousStatuses[name] ~= status then changed[name] = true end
+	end
+	for name in pairs(previousStatuses) do
+		if not statuses[name] then changed[name] = true end
+	end
+	return changed
 end

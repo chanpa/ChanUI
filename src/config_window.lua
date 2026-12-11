@@ -1004,10 +1004,13 @@ local function VisibleOptionsPage(tab, subTab)
 	end
 end
 
-function CUI:FramePlacementStatusesChanged()
+function CUI:FramePlacementStatusesChanged(changed)
 	local window = VisibleOptionsPage("tweaks", "moveFrames")
 	if not window then return end
-	for _, refresh in ipairs(window.framePlacementRows) do refresh() end
+	for name in pairs(changed) do
+		local refresh = window.framePlacementRows[name]
+		if refresh then refresh() end
+	end
 end
 
 function CUI:KillListDataChanged()
@@ -1142,7 +1145,7 @@ function CUI:RefreshOptionsWindow()
 									hoverColor = { 0.48, 0.12, 0.16, 1 } },
 							},
 						})
-						window.framePlacementRows[#window.framePlacementRows + 1] = refresh
+						window.framePlacementRows[row.name] = refresh
 						context.y = context.y + 36
 					end
 				elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
@@ -1346,9 +1349,12 @@ function CUI:RefreshOptionsWindow()
 			local widget = self.killOnSightTableWidget
 			if widget then
 				-- Entries is the final section. Its height can change without rebuilding the entry forms.
-				window.refreshKillList = function()
+				local profile = self.db.profile
+				local function RefreshEntries()
+					if window.refreshKillList ~= RefreshEntries or self.db.profile ~= profile
+						or not VisibleOptionsPage("killOnSight", "killList") then return end
 					if widget:HasActiveEditor() then
-						widget.refreshAfterEdit = true
+						widget.refreshAfterEdit = RefreshEntries
 						return
 					end
 					local previousHeight = widget.frame:GetHeight()
@@ -1361,6 +1367,7 @@ function CUI:RefreshOptionsWindow()
 					content:SetHeight(content:GetHeight() + delta)
 					UpdateOptionsScroll(window, content, scrollOffset)
 				end
+				window.refreshKillList = RefreshEntries
 			end
 		elseif window.activeTab == "killOnSight" then
 			local monitoring = page.args.monitoring

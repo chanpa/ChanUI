@@ -259,8 +259,9 @@ do
 					detail.input:SetScript("OnEditFocusLost", function(input)
 						if personal then CUI:SetKillOnSightEntryReason(personal, input:GetText()) end
 						if self.refreshAfterEdit then
+							local refresh = self.refreshAfterEdit
 							self.refreshAfterEdit = nil
-							C_Timer.After(0, function() CUI:KillListDataChanged() end)
+							C_Timer.After(0, refresh)
 						end
 					end)
 					detail.input:SetShown(personal ~= nil)
