@@ -4,16 +4,32 @@ local statuses = {}
 local listener
 local events = { "PLAYER_ENTERING_WORLD", "ADDON_LOADED", "PLAYER_REGEN_ENABLED" }
 
+local function IsSecret(value)
+	return issecretvalue and issecretvalue(value)
+end
+
 local function Resolve(name)
 	local frame = _G[name]
-	if issecretvalue and issecretvalue(frame) then return nil, "Frame is restricted" end
-	if frame == nil then return nil, "Waiting for " .. name end
-	if (type(frame) ~= "table" and type(frame) ~= "userdata") or
-		type(frame.IsObjectType) ~= "function" or not frame:IsObjectType("Frame") then
-		return nil, name .. " is not a frame"
+	local restriction = name .. " is restricted"
+	if IsSecret(frame) then return "invalid", nil, restriction end
+	if frame == nil then return "waiting", nil, "Waiting for " .. name end
+	if (type(frame) ~= "table" and type(frame) ~= "userdata") or type(frame.IsObjectType) ~= "function" then
+		return "invalid", nil, name .. " is not a frame"
 	end
-	if frame.IsForbidden and frame:IsForbidden() then return nil, name .. " is restricted" end
-	return frame
+
+	local isFrame = frame:IsObjectType("Frame")
+	if IsSecret(isFrame) then return "invalid", nil, restriction end
+	if not isFrame then return "invalid", nil, name .. " is not a frame" end
+	local forbidden = frame.IsForbidden and frame:IsForbidden()
+	if IsSecret(forbidden) or forbidden then return "invalid", nil, restriction end
+	local restricted = frame.IsAnchoringRestricted and frame:IsAnchoringRestricted()
+	if IsSecret(restricted) or restricted then return "invalid", nil, restriction end
+	return "ready", frame
+end
+
+local function IsProtected(frame)
+	local protected = frame:IsProtected()
+	return IsSecret(protected) or protected
 end
 
 local function Capture(frame)
@@ -21,7 +37,7 @@ local function Capture(frame)
 	for index = 1, frame:GetNumPoints() do
 		local point = { n = 5, frame:GetPoint(index) }
 		for field = 1, point.n do
-			if issecretvalue and issecretvalue(point[field]) then error("Restricted anchor") end
+			if IsSecret(point[field]) then error("Restricted anchor") end
 		end
 		points[index] = point
 	end
@@ -73,8 +89,8 @@ function CUI:ValidateFramePlacement(draft, previous)
 		nextName = entry and entry.destination
 	end
 	for _, frameName in ipairs({ name, destination }) do
-		local frame, problem = Resolve(frameName)
-		if not frame and problem ~= "Waiting for " .. frameName then return nil, problem end
+		local outcome, _, problem = Resolve(frameName)
+		if outcome == "invalid" then return nil, problem end
 	end
 	return {
 		name = name, destination = destination, point = draft.point,
@@ -99,7 +115,7 @@ function CUI:UpdateMoveFrames()
 
 	for name, state in pairs(moved) do
 		if state.profile ~= settings or not active[name] or _G[name] ~= state.frame then
-			if InCombatLockdown() and state.frame:IsProtected() then
+			if InCombatLockdown() and IsProtected(state.frame) then
 				pending = true
 			else
 				local ok, restored = pcall(ChangePoints, state.frame, state.original)
@@ -117,15 +133,10 @@ function CUI:UpdateMoveFrames()
 			statuses[name] = "Destination placement unavailable"
 			return false
 		end
-		local frame, problem = Resolve(name)
-		if not frame then statuses[name] = problem return false end
-		local relative, relativeProblem
-		if entry.destination then
-			relative, relativeProblem = Resolve(entry.destination)
-		else
-			relative = UIParent
-		end
-		if not relative then statuses[name] = relativeProblem return false end
+		local outcome, frame, problem = Resolve(name)
+		if outcome ~= "ready" then statuses[name] = problem return false end
+		local destinationOutcome, relative, relativeProblem = Resolve(entry.destination or "UIParent")
+		if destinationOutcome ~= "ready" then statuses[name] = relativeProblem return false end
 
 		local state = moved[name]
 		if state and (state.profile ~= settings or state.frame ~= frame) then
@@ -136,16 +147,14 @@ function CUI:UpdateMoveFrames()
 			statuses[name] = "Applied"
 			return true
 		end
-		if InCombatLockdown() and (frame:IsProtected() or relative:IsProtected()) then
+		if InCombatLockdown() and (IsProtected(frame) or IsProtected(relative)) then
 			pending = true
 			statuses[name] = "Waiting for combat to end"
 			return false
 		end
 
 		local ok, applied = pcall(function()
-			if (frame.IsAnchoringRestricted and frame:IsAnchoringRestricted()) or
-				(relative.IsAnchoringRestricted and relative:IsAnchoringRestricted()) or
-				DependsOn(relative, frame, {}) then return false end
+			if DependsOn(relative, frame, {}) then return false end
 			local original = state and state.original or Capture(frame)
 			if not ChangePoints(frame, { { n = 5, entry.point, relative, entry.relativePoint, entry.x, entry.y } }) then
 				return false
@@ -163,10 +172,7 @@ function CUI:UpdateMoveFrames()
 			listener = CreateFrame("Frame")
 			listener:SetScript("OnEvent", function()
 				CUI:UpdateMoveFrames()
-				local window = CUI.optionsWindow
-				if not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) and window and window:IsShown() and window.activeTab == "tweaks" and window.activeSubTab == "moveFrames" then
-					CUI:RefreshOptionsWindow()
-				end
+				CUI:FramePlacementStatusesChanged()
 			end)
 		end
 		for _, event in ipairs(events) do listener:RegisterEvent(event) end
