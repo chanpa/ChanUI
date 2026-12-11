@@ -1285,10 +1285,6 @@ local function DefaultPosition(frameAnchor, relY)
 	}
 end
 
-local function UsesBlacklistSurnames()
-	return RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled()
-end
-
 local SetBlacklistEntryDraft
 
 local function GetBlacklistEntryForm(draft)
@@ -1299,24 +1295,21 @@ local function GetBlacklistEntryForm(draft)
 			set = function(_, value) draft[key] = value end,
 		}
 	end
-	local feedback = { type = "description", order = 4, name = "", hidden = true }
-	local realm = Field("realm", UsesBlacklistSurnames() and "Surname" or "Realm", 2)
-	if not UsesBlacklistSurnames() then
-		realm.desc = "Leave blank to use your current realm."
-	end
+	local feedback = { type = "description", order = 3, name = "", hidden = true }
+	local name = Field("name", "Character name", 1)
+	name.desc = "Enter Firstname Lastname on WoW: Forever or Charname-Realm on Retail."
 	return {
 		type = "group",
 		name = draft.original and "Edit personal entry" or "Add personal entry",
 		section = true, order = 1,
 		args = {
-			name = Field("name", "Character name", 1),
-			realm = realm,
-			reason = Field("reason", "Reason (optional)", 3),
+			name = name,
+			reason = Field("reason", "Reason (optional)", 2),
 			error = feedback,
 			save = {
-				type = "execute", name = "Save entry", order = 5, hideName = true, buttonStyle = "primary",
+				type = "execute", name = "Save entry", order = 4, hideName = true, buttonStyle = "primary",
 				func = function()
-					local saved, message = CUI:SaveBlacklistEntry(draft.name or "", draft.realm or "", draft.reason or "", draft.original)
+					local saved, message = CUI:SaveBlacklistEntry(draft.name or "", draft.reason or "", draft.original)
 					if saved then
 						SetBlacklistEntryDraft({})
 					else
@@ -1325,7 +1318,7 @@ local function GetBlacklistEntryForm(draft)
 				end,
 			},
 			clear = {
-				type = "execute", name = draft.original and "Cancel edit" or "Clear form", order = 6, hideName = true,
+				type = "execute", name = draft.original and "Cancel edit" or "Clear form", order = 5, hideName = true,
 				func = function() SetBlacklistEntryDraft({}) end,
 			},
 		},
@@ -1337,7 +1330,7 @@ SetBlacklistEntryDraft = function(draft)
 end
 
 function CUI:PromptBlacklistEntry(name, realm, original)
-	SetBlacklistEntryDraft({ name = name, realm = realm, reason = original and original.reason, original = original })
+	SetBlacklistEntryDraft({ name = self:FormatBlacklistIdentity(name, realm), reason = original and original.reason, original = original })
 	self:OpenOptions()
 	self:SelectOptionsTab("blacklist", "entries")
 	if self.optionsWindow then self.optionsWindow.scroll:SetVerticalScroll(0) end

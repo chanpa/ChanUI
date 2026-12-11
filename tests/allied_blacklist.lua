@@ -9,7 +9,7 @@ local function Contains(actual, expected, context)
 	assert(type(actual) == "string" and actual:find(expected, 1, true), context .. ": expected " .. expected)
 end
 
-local function NewClient(name, network)
+local function NewClient(name, network, regionalNames)
 	local client = {
 		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
 		online = true, profile = "Default", menus = {}, sounds = {},
@@ -89,6 +89,7 @@ local function NewClient(name, network)
 		PlaySoundFile = function(path, channel)
 			client.sounds[#client.sounds + 1] = { path, channel }
 		end,
+		RegionalUniqueNamesEnabled = function() return regionalNames end,
 		UnitFullName = function(unit)
 			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
 		end,
@@ -189,10 +190,9 @@ local function EnableBlacklist(client, enabled)
 	BlacklistSettings(client).active.set(nil, enabled)
 end
 
-local function SaveEntry(client, name, realm, reason)
+local function SaveEntry(client, name, reason)
 	local form = BlacklistSettings(client).entryForm.args
 	form.name.set(nil, name)
-	form.realm.set(nil, realm)
 	form.reason.set(nil, reason)
 	form.save.func()
 end
@@ -213,7 +213,7 @@ local function PartyWarnings()
 	Equal(#client.messages, 0, "An empty list does not warn")
 	client.units.party1 = nil
 	client:Fire("GROUP_ROSTER_UPDATE")
-	SaveEntry(client, "Scout", "OtherRealm", "Loot theft")
+	SaveEntry(client, "Scout-OtherRealm", "Loot theft")
 	EnableBlacklist(client, false)
 	client.units.party1 = { "Scout", "OtherRealm" }
 	EnableBlacklist(client, true)
@@ -266,7 +266,7 @@ end
 local function PartyWarningsWithAnUnreadableMember()
 	local client = NewClient("Reviewer")
 	EnableBlacklist(client, true)
-	SaveEntry(client, "Scout", "OtherRealm", "")
+	SaveEntry(client, "Scout-OtherRealm", "")
 	client.raid, client.raidSize = true, 3
 	client.units.raid1 = client.units.player
 	client.units.raid2 = { "Scout", "OtherRealm", "Player-1-000001" }
@@ -283,22 +283,28 @@ local function PartyWarningsWithAnUnreadableMember()
 	Equal(#client.messages, 2, "An unrelated unreadable member does not hide a departure")
 end
 
-local function ContextMenuAndProfiles()
-	local client = NewClient("Reviewer")
-	client.units.party1 = { "Medic", "OtherRealm" }
+local function ContextMenuAndProfiles(regionalNames)
+	local client = NewClient("Reviewer", nil, regionalNames)
+	local realm = regionalNames and "Surname" or "OtherRealm"
+	local identity = regionalNames and "Medic Surname" or "Medic-OtherRealm"
+	client.units.party1 = { "Medic", realm }
 	Equal(client:CharacterMenu("party1"), nil, "Disabled blacklist has no context action")
 	EnableBlacklist(client, true)
 
-	client.units.party1 = { client.secret, "OtherRealm" }
+	SaveEntry(client, "Scout", "")
+	Contains(BlacklistSettings(client).entryForm.args.error.name, regionalNames and "Firstname Lastname" or "Charname-Realm", "Missing separator explains the client format")
+	Equal(#client.addon:GetBlacklistEntries(), 0, "Incomplete identity does not save")
+
+	client.units.party1 = { client.secret, realm }
 	Equal(client:CharacterMenu("party1"), nil, "Unreadable identities have no add action")
-	client.units.party1 = { "Medic", "OtherRealm" }
+	client.units.party1 = { "Medic", realm }
 	assert(client:CharacterMenu("party1"), "Party member context menu offers an add action")()
 	Equal(client.tab, "blacklist", "Context action opens the blacklist")
 	Equal(client.subtab, "entries", "Context action opens entry review")
 	Equal(FindEntry(client, "Medic"), nil, "Opening review does not save an entry")
 	local form = BlacklistSettings(client).entryForm.args
-	Equal(form.name.get(), "Medic", "Review prefills the selected name")
-	Equal(form.realm.get(), "OtherRealm", "Review prefills the selected realm")
+	Equal(form.name.get(), identity, "Review prefills the full character name")
+	Equal(form.realm, nil, "The form has no separate realm or surname field")
 	form.save.func()
 	assert(FindEntry(client, "Medic").personal, "Review saves without a reason")
 
@@ -364,7 +370,7 @@ local function GuildRosterAuthority()
 	local contributor = network:AddClient("Reporter")
 	EnableBlacklist(recipient, true)
 	EnableBlacklist(contributor, true)
-	SaveEntry(contributor, "Scout", "OtherRealm", "Earlier report")
+	SaveEntry(contributor, "Scout-OtherRealm", "Earlier report")
 	Share(recipient, true)
 	Share(contributor, true)
 	network:Advance(20)
@@ -374,7 +380,7 @@ local function GuildRosterAuthority()
 	recipient:Fire("GUILD_ROSTER_UPDATE")
 	local _, _, _, status = recipient.addon:GetBlacklistGuildSyncSettings()
 	Equal(status, "Waiting for the guild roster.", "An unreadable roster revokes sender authority")
-	SaveEntry(contributor, "Sentry", "OtherRealm", "")
+	SaveEntry(contributor, "Sentry-OtherRealm", "")
 	network:Advance(20)
 	Equal(FindEntry(recipient, "Sentry"), nil, "An unreadable roster cannot authorize new reports")
 	assert(FindEntry(recipient, "Scout"), "Earlier reports remain visible while roster authority is unavailable")
@@ -397,8 +403,8 @@ local function GuildSnapshots()
 	local contributor = network:AddClient("Reporter")
 	EnableBlacklist(recipient, true)
 	EnableBlacklist(contributor, true)
-	SaveEntry(recipient, "Scout", "OtherRealm", "Personal report")
-	SaveEntry(contributor, "Scout", "OtherRealm", "Guild report")
+	SaveEntry(recipient, "Scout-OtherRealm", "Personal report")
+	SaveEntry(contributor, "Scout-OtherRealm", "Guild report")
 	network:Advance(10)
 	Equal(network.sent, 0, "Enabling the blacklist alone does not share")
 
@@ -442,7 +448,7 @@ local function GuildSnapshots()
 	entry = assert(FindEntry(recipient, "Scout"), "A peer's removal preserves the local entry")
 	Equal(#entry.contributions, 0, "A complete empty snapshot removes the peer's report")
 
-	SaveEntry(contributor, "Sentry", "OtherRealm", "")
+	SaveEntry(contributor, "Sentry-OtherRealm", "")
 	network:Advance(20)
 	assert(FindEntry(recipient, "Sentry"), "Resumed sharing publishes new entries with no reason")
 	recipient.guild = nil
@@ -486,7 +492,8 @@ end
 
 PartyWarnings()
 PartyWarningsWithAnUnreadableMember()
-ContextMenuAndProfiles()
+ContextMenuAndProfiles(false)
+ContextMenuAndProfiles(true)
 GuildSnapshots()
 GuildRosterAuthority()
 KillOnSightGuildSnapshots()
