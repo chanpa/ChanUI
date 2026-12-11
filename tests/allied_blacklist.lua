@@ -35,8 +35,9 @@ local function NewClient(name, network, regionalNames)
 	end
 	addon.KillOnSightEntriesChanged = Noop
 
-	-- The settings schema references unrelated modules during profile setup.
+	-- The settings schema and Profile lifecycle reference unrelated modules.
 	for _, method in ipairs({
+		"DiscardOptionsInputFocus", "ResetKillOnSightProfileState",
 		"NormalizeStaticPopupDialogs", "EnableFriendlist", "EnableGuildlist", "DisableFriendlist", "DisableGuildlist",
 		"EnableGossipAutoclick", "UpdateGossipAutoclick", "EnableStaticPopupAutoAccept", "UpdateMoveFrames",
 		"UpdateKillOnSightGuildSync", "UpdateKillOnSightMonitor", "UpdateKillOnSightDeathPrompt",
@@ -85,6 +86,7 @@ local function NewClient(name, network, regionalNames)
 	local env = setmetatable({
 		LibStub = function(key) return assert(libraries[key], key) end,
 		StaticPopupDialogs = {},
+		StaticPopup_Hide = Noop,
 		DEFAULT_CHAT_FRAME = { AddMessage = Print },
 		PlaySoundFile = function(path, channel)
 			client.sounds[#client.sounds + 1] = { path, channel }
