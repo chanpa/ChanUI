@@ -7,6 +7,7 @@ local TAB_ACCENTS = {
 	socials = { 0.28, 0.82, 0.70 },
 	tweaks = { 0.98, 0.70, 0.34 },
 	killOnSight = { 1, 0.43, 0.39 },
+	blacklist = { 0.53, 0.74, 0.95 },
 	profiles = { 0.69, 0.55, 1 },
 }
 local WINDOW_BORDER = { 0.35, 0.28, 0.23, 1 }
@@ -43,7 +44,7 @@ local function AddListRow(parent, width, index, options)
 	end
 	local label = Font(row, options.fontSize or 12, active and (options.activeTextColor or TEXT) or (options.textColor or TEXT))
 	if active and options.activeFontSize then label:SetFont(OPTIONS_FONT, options.activeFontSize, options.activeFontFlags or "OUTLINE") end
-	label:SetPoint("LEFT", row, "LEFT", active and options.accent and 12 or 10, 0)
+	label:SetPoint("LEFT", row, "TOPLEFT", active and options.accent and 12 or 10, -height / 2)
 	label:SetJustifyH("LEFT")
 	label:SetWordWrap(false)
 	local function RefreshText()
@@ -56,11 +57,11 @@ local function AddListRow(parent, width, index, options)
 		totalActionWidth = totalActionWidth + (action.width or 84)
 		if index > 1 then totalActionWidth = totalActionWidth + (action.gap or 8) end
 	end
-	label:SetPoint("RIGHT", row, "RIGHT", -(totalActionWidth > 0 and totalActionWidth + 18 or 8), 0)
+	label:SetPoint("RIGHT", row, "TOPRIGHT", -(totalActionWidth > 0 and totalActionWidth + 18 or 8), -height / 2)
 	local rightOffset = 6
 	for _, action in ipairs(actions) do
 		local button = MakeButton(row, action.label, action.width or 84, action.height or 26, action.onClick)
-		button:SetPoint("RIGHT", row, "RIGHT", -rightOffset, 0)
+		button:SetPoint("RIGHT", row, "TOPRIGHT", -rightOffset, -height / 2)
 		rightOffset = rightOffset + (action.width or 84) + (action.gap or 8)
 		if action.baseColor then
 			button.bg:SetColorTexture(unpack(action.baseColor))
@@ -68,6 +69,14 @@ local function AddListRow(parent, width, index, options)
 			SetScript(button, "OnLeave", function() button.bg:SetColorTexture(unpack(action.baseColor)) end)
 		end
 		if action.disabled then button:SetEnabled(false) end
+	end
+	if options.details and #options.details > 0 then
+		local details = Font(row, 12, MUTED)
+		details:SetPoint("TOPLEFT", row, "TOPLEFT", 18, -height)
+		details:SetWidth(math.max(width - 28, 1))
+		details:SetJustifyH("LEFT")
+		details:SetText(table.concat(options.details, "\n"))
+		row:SetHeight(height + details:GetStringHeight() + 8)
 	end
 	return row, RefreshText
 end
@@ -164,20 +173,24 @@ local function StyleTab(button, active, hovered)
 end
 
 local NAVIGATION = {
-	{ key = "socials", label = "Socials", collapsible = true, tabs = {
+	{ key = "socials", label = "Socials", tabs = {
 		{ key = "friendlist", label = "Friendlist", switch = { "enableFriendlist" } },
 		{ key = "guildlist", label = "Guildlist", switch = { "enableGuildlist" }, accent = { 0.28, 0.72, 0.43 } },
 	} },
-	{ key = "killOnSight", label = "Kill on Sight", collapsible = true, switch = { "monitoring", "active" }, tabs = {
+	{ key = "killOnSight", label = "Kill on Sight", switch = { "monitoring", "active" }, tabs = {
 		{ key = "killList", label = "Kill List" },
 		{ key = "settings", label = "Settings" },
 	} },
-	{ key = "tweaks", label = "Tweaks", collapsible = true, tabs = {
+	{ key = "blacklist", label = "Allied-player Blacklist", sidebarLabel = "Blacklist", switch = { "active" }, tabs = {
+		{ key = "entries", label = "Entries" },
+		{ key = "settings", label = "Settings" },
+	} },
+	{ key = "tweaks", label = "Tweaks", tabs = {
 		{ key = "gossip", label = "Gossip", switch = { "gossip", "selectForAllNPCs" } },
 		{ key = "staticPopup", label = "Static Popups", switch = { "staticPopup", "enabled" } },
 		{ key = "moveFrames", label = "Move Frames", switch = { "moveFrames", "enabled" } },
 	} },
-	{ key = "profiles", label = "Profiles", collapsible = true, tabs = {
+	{ key = "profiles", label = "Profiles", tabs = {
 		{ key = "profiles", label = "Profile" },
 	} },
 }
@@ -364,7 +377,7 @@ function CUI:CreateOptionsWindow()
 
 	local function AddSidebarRow(section, label, tabKey, switchPath, accent)
 		local labelInset = tabKey and 28 or 14
-		local isHeading = not tabKey and section.collapsible
+		local isHeading = tabKey == nil
 		local button = CreateNavigationButton(sidebarContent, label, 202 - (switchPath and 48 or 0), accent, function()
 			return not isHeading and window.activeTab == section.key and (not tabKey or window.activeSubTab == tabKey)
 		end, function()
@@ -442,11 +455,11 @@ function CUI:CreateOptionsWindow()
 
 	for _, section in ipairs(NAVIGATION) do
 		local accent = TAB_ACCENTS[section.key] or ACCENT
-		AddSidebarRow(section, section.label, nil, section.switch, accent)
+		AddSidebarRow(section, section.sidebarLabel or section.label, nil, section.switch, accent)
 		local tabX = 0
 		for _, tab in ipairs(section.tabs) do
 			local tabAccent = tab.accent or accent
-			if section.collapsible then AddSidebarRow(section, tab.label, tab.key, tab.switch, tabAccent) end
+			AddSidebarRow(section, tab.label, tab.key, tab.switch, tabAccent)
 			local button = CreateNavigationButton(nav, tab.label, 130, tabAccent, function()
 				return window.activeTab == section.key and window.activeSubTab == tab.key
 			end, function() self:SelectOptionsTab(section.key, tab.key) end)
@@ -1057,7 +1070,9 @@ function CUI:RefreshOptionsWindow()
 	HideOptionsDropdown()
 	if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 	local scrollOffset = window.scroll:GetVerticalScroll()
+	window.refreshBlacklistEntries = nil
 	if window.content then
+		if window.content.blacklistEntries then UI.ResetPool(window.content.blacklistEntries) end
 		if self.killOnSightTableWidget then self.killOnSightTableWidget.frame:Hide() end
 		UI.ResetPool(window.content)
 		window.content:Hide()
@@ -1131,6 +1146,16 @@ function CUI:RefreshOptionsWindow()
 					end
 					if childDisabled and not groupDisabled and not (item.section and item.disabledReason) then
 						AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
+					end
+				elseif item.getListRows then
+					local rows = item.getListRows()
+					if #rows == 0 then
+						context.y = context.y + AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
+					end
+					for index, options in ipairs(rows) do
+						options.y = context.y
+						local row = AddListRow(context.parent, context.width, index, options)
+						context.y = context.y + row:GetHeight() + 4
 					end
 				elseif item.framePlacementRows then
 					for index, row in ipairs(item.framePlacementRows) do
@@ -1376,6 +1401,39 @@ function CUI:RefreshOptionsWindow()
 			} }, 1, false, context)
 			RenderSection(page.args.guildSync, 2, false, context, window.guildSyncControls)
 			RenderSection(page.args.alerts, 2, false, context)
+		elseif window.activeTab == "blacklist" then
+			if window.activeSubTab == "entries" then
+				RenderSection(page.args.entryForm, 1, false, context)
+				-- The list has its own pool so incoming reports leave the editor's focus and controls intact.
+				local entries = content.blacklistEntries
+				if not entries then
+					entries = CreateFrame("Frame", nil, content)
+					entries.uiAccent = content.uiAccent
+					UI.InitPool(entries)
+					content.blacklistEntries = entries
+				end
+				entries:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -context.y)
+				entries:SetWidth(width)
+				local function RenderEntries()
+					local listContext = NewContext(entries, width, 0)
+					RenderSection(page.args.entries, 1, false, listContext)
+					entries:SetHeight(listContext.y)
+					return listContext.y
+				end
+				local listTop = context.y
+				context.y = listTop + RenderEntries()
+				window.refreshBlacklistEntries = function()
+					local offset = window.scroll:GetVerticalScroll()
+					UI.ResetPool(entries)
+					content:SetHeight(listTop + RenderEntries() + 10)
+					window.scrollChild:SetHeight(content:GetHeight())
+					window.scroll:UpdateScrollChildRect()
+					window.scroll:SetVerticalScroll(math.min(offset, window.scroll:GetVerticalScrollRange()))
+				end
+			else
+				RenderSection({ name = "Monitoring", args = { active = page.args.active, sound = page.args.sound } }, 1, false, context)
+				RenderSection(page.args.guildSync, 1, false, context)
+			end
 		elseif window.activeSubTab == "moveFrames" then
 			local saved, editor = self:GetMoveFramesPage()
 			RenderSection({ name = "Saved frames", args = saved }, 1, false, context)

@@ -23,6 +23,7 @@ function CUI:ApplyCurrentProfile()
 	self:UpdateKillOnSightGuildSync(true)
 	self:UpdateKillOnSightMonitor()
 	self:UpdateKillOnSightDeathPrompt()
+	self:UpdateBlacklist()
 end
 
 ---@param fs FontString
@@ -41,6 +42,10 @@ function CUI:ColorText(hex, message)
 		return
 	end
 	return "|c" .. hex .. tostring(message) .. "|r"
+end
+
+function CUI:FormatContextMenuLabel(label)
+	return self:ColorText("ff479bff", "CUI:") .. " " .. label
 end
 
 function CUI:RGBPercToHex(r, g, b)

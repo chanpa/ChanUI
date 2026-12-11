@@ -31,7 +31,7 @@ local function PlayerKey(name)
 	return name:gsub("%s", ""):lower()
 end
 
-function CUI:GetKillOnSightPlayer()
+local function PlayerName()
 	local name, realm = UnitFullName("player")
 	if not Readable(name) or name == "" then return end
 	if UsesRegionalNames() then
@@ -40,6 +40,10 @@ function CUI:GetKillOnSightPlayer()
 	end
 	if not Readable(realm) or realm == "" then realm = GetNormalizedRealmName() end
 	return Readable(realm) and realm ~= "" and (name .. "-" .. realm) or name
+end
+
+function CUI:GetKillOnSightPlayer()
+	return PlayerName()
 end
 
 local function GuildIdentity()
@@ -103,8 +107,8 @@ local function Revision(blob)
 	return string.format("%x-%x-%x", #blob, first, second)
 end
 
-local function Send(message)
-	local ok, result = pcall(C_ChatInfo.SendAddonMessageLogged, PREFIX, message, "GUILD")
+local function Send(message, prefix)
+	local ok, result = pcall(C_ChatInfo.SendAddonMessageLogged, prefix, message, "GUILD")
 	if not ok then return end
 	local results = Enum.SendAddonMessageResult
 	if result == results.Success then return true end
@@ -117,7 +121,7 @@ local function Queue(state, message, onSent)
 end
 
 local function Publish(state)
-	local blob = Serialize(CUI.db.profile.killOnSight.entries)
+	local blob = state.serialize(state.settings.entries)
 	if #blob > CHUNK_SIZE * MAX_CHUNKS then
 		state.status = "Your list is too large to share."
 		state.blob, state.revision = nil, nil
@@ -144,6 +148,7 @@ local function RefreshRoster(state)
 	end
 	if not roster[state.player] then return end
 	state.roster = roster
+	if not state.evictDepartedPublishers then return end
 	local changed
 	for sender in pairs(state.cache) do
 		if not roster[sender] then
@@ -151,7 +156,7 @@ local function RefreshRoster(state)
 			changed = true
 		end
 	end
-	if changed then UpdateView() end
+	if changed then state.changed() end
 end
 
 local function Receive(state, message, sender)
@@ -165,9 +170,9 @@ local function Receive(state, message, sender)
 			Queue(state, "V:" .. state.revision)
 		end
 		return
-	elseif message == "W" then
+	elseif message == "W" and state.acceptWithdrawals then
 		state.cache[sender], state.incoming[sender] = nil, nil
-		UpdateView()
+		state.changed()
 		return
 	end
 
@@ -212,16 +217,16 @@ local function Receive(state, message, sender)
 	if transfer.count ~= total then return end
 	state.incoming[sender] = nil
 	local blob = table.concat(transfer.chunks)
-	local entries = Revision(blob) == transfer.revision and Deserialize(blob)
+	local entries = Revision(blob) == transfer.revision and state.deserialize(blob)
 	if entries then
 		state.cache[sender] = { revision = transfer.revision, publisher = state.roster[sender], entries = entries }
-		UpdateView()
+		state.changed()
 	end
 end
 
 local function Tick(state)
 	if GuildIdentity() ~= state.guild then
-		CUI:UpdateKillOnSightGuildSync()
+		state.update()
 		return
 	end
 	local now = GetTime()
@@ -235,14 +240,41 @@ local function Tick(state)
 	local packet = state.queue[1]
 	if not packet or not state.roster then return end
 	local result
-	if packet.expires > now then result = Send(packet.message) end
+	if packet.expires > now then result = Send(packet.message, state.prefix) end
 	if result == false then return end
 	table.remove(state.queue, 1)
 	if result and packet.onSent then packet.onSent() end
 	if result == nil and packet.expires > now and not state.status then
 		state.status = "The client rejected a guild sync message."
-		UpdateView()
+		state.changed()
 	end
+end
+
+local function RegisterPrefix(prefix)
+	if not C_ChatInfo or not C_ChatInfo.RegisterAddonMessagePrefix or not C_ChatInfo.SendAddonMessageLogged
+		or not Enum or not Enum.SendAddonMessageResult then return false end
+	local registered = C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+	local results = Enum.RegisterAddonMessagePrefixResult
+	return registered == true or (results and (registered == results.Success or registered == results.DuplicatePrefix))
+end
+
+local function PrepareSession(state)
+	state.queue, state.incoming, state.lastTransfer = {}, {}, {}
+	state.request, state.nextReply, state.nextHello = 0, 0, 0
+	state.token = tostring(GetServerTime()) .. "-" .. math.random(10000, 99999)
+	return state
+end
+
+local function StartSession(state)
+	Publish(state)
+	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
+	state.ticker = C_Timer.NewTicker(1, function()
+		if state.publish then
+			state.publish = nil
+			Publish(state)
+		end
+		Tick(state)
+	end)
 end
 
 function CUI:GetKillOnSightGuildContributions()
@@ -269,7 +301,7 @@ function CUI:SetKillOnSightGuildSync(enabled)
 	local settings = self.db.profile.killOnSight
 	local withdrawals = self.db.char.kosWithdrawals
 	if not enabled and HasConsent(settings, guild) then
-		withdrawals[guild] = not (session and session.guild == guild and Send("W")) or nil
+		withdrawals[guild] = not (session and session.guild == guild and Send("W", PREFIX)) or nil
 	end
 	settings.guildSync[guild] = enabled and self.db:GetCurrentProfile() or nil
 	self:UpdateKillOnSightGuildSync()
@@ -316,34 +348,37 @@ function CUI:UpdateKillOnSightGuildSync(applyingProfile)
 	watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 	watcher:RegisterEvent("PLAYER_GUILD_UPDATE")
 	watcher:RegisterEvent("GUILD_ROSTER_UPDATE")
-	if guild and player and HasConsent(settings, guild) and C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix
-		and C_ChatInfo.SendAddonMessageLogged and Enum and Enum.SendAddonMessageResult then
-		local registered = C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
-		local results = Enum.RegisterAddonMessagePrefixResult
-		if registered == true or (results and (registered == results.Success or registered == results.DuplicatePrefix)) then
-			local caches = self.db.char.kosGuildCache
-			caches[guild] = caches[guild] or {}
-			local state = {
-				guild = guild, settings = settings, player = player, cache = caches[guild],
-				queue = {}, incoming = {}, lastTransfer = {}, request = 0, nextReply = 0, nextHello = 0,
-				token = tostring(GetServerTime()) .. "-" .. math.random(10000, 99999),
-			}
-			session = state
-			local withdrawals = self.db.char.kosWithdrawals
-			if withdrawals[guild] then
-				Queue(state, "W", function() withdrawals[guild] = nil end)
-			end
-			Publish(state)
-			watcher:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
-			if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
-			state.ticker = C_Timer.NewTicker(1, function()
-				if state.publish then
-					state.publish = nil
-					Publish(state)
-				end
-				Tick(state)
-			end)
+	if guild and player and HasConsent(settings, guild) and RegisterPrefix(PREFIX) then
+		local caches = self.db.char.kosGuildCache
+		caches[guild] = caches[guild] or {}
+		local state = PrepareSession({
+			guild = guild, settings = settings, player = player, cache = caches[guild],
+			prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
+			serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
+			update = function() CUI:UpdateKillOnSightGuildSync() end,
+		})
+		session = state
+		local withdrawals = self.db.char.kosWithdrawals
+		if withdrawals[guild] then
+			Queue(state, "W", function() withdrawals[guild] = nil end)
 		end
+		watcher:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
+		StartSession(state)
 	end
 	if not applyingProfile and (hadSession or session) then UpdateView() end
 end
+
+-- Both features use the same chunk transport with distinct consent and storage.
+CUI.GuildSyncTransport = {
+	GuildIdentity = GuildIdentity,
+	PlayerKey = PlayerKey,
+	PlayerName = PlayerName,
+	Readable = Readable,
+	Encode = Encode,
+	Decode = Decode,
+	RefreshRoster = RefreshRoster,
+	Receive = Receive,
+	RegisterPrefix = RegisterPrefix,
+	PrepareSession = PrepareSession,
+	StartSession = StartSession,
+}

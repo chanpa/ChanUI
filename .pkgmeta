@@ -25,5 +25,6 @@ ignore:
   - GLOSSARY.md
   - docs
   - scripts
+  - tests
   - images
   - README.md
