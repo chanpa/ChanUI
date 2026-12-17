@@ -29,6 +29,7 @@ local function NewClient(name, network, regionalNames)
 	addon.Print = Print
 	addon.RegisterChatCommand = Noop
 	addon.RefreshOptionsWindow = Noop
+	addon.RefreshBlacklistOptions = Noop
 	addon.CreateOptionsWindow = Noop
 	addon.SelectOptionsTab = function(_, tab, subtab)
 		client.tab, client.subtab = tab, subtab
@@ -320,7 +321,9 @@ local function SettingsPages()
 	local settings = pages.Resolve("killOnSight", "settings")
 	CheckChildren(settings.groups[1], "Alert for nearby list matches, Example preference, Show Add to KOS on death")
 	Equal(settings.liveGuildSync, kos.guildSync, "Refresh the rendered Guild Sync controls")
-	CheckChildren(pages.Resolve("blacklist", "settings").groups[1], "Alert sound")
+	local blacklist = pages.Resolve("blacklist", "settings")
+	CheckChildren(blacklist.groups[1], "Alert sound")
+	Equal(blacklist.liveGuildSync, blacklist.groups[2], "Refresh Blacklist Guild Sync controls in place")
 	CheckChildren(pages.Resolve("tweaks", "gossip").groups[1], ", Only in instances")
 	CheckChildren(pages.Resolve("tweaks", "staticPopup").groups[1], ", Dialog name, DIALOGS")
 	for _, list in ipairs({ "friendlist", "guildlist" }) do
@@ -862,7 +865,18 @@ local function KillListEditor()
 	local env = reviewer.env
 	local focus, pending
 	env.GetCurrentKeyBoardFocus = function() return focus end
-	env.C_Timer.After = function(_, callback) pending = callback end
+	local held = false
+	env.IsMouseButtonDown = function() return held end
+	env.C_Timer.NewTimer = function(_, callback)
+		assert(not pending, "Only one redraw should be queued")
+		pending = callback
+		return { Cancel = function() pending = nil end }
+	end
+	local function Tick()
+		local callback = pending
+		pending = nil
+		if callback then callback() end
+	end
 	local methods = {
 		SetText = function(self, text) self.value = text end,
 		GetText = function(self) return self.value end,
@@ -900,8 +914,37 @@ local function KillListEditor()
 	Equal(detail.input:GetText(), "Draft", "A report preserves the focused reason")
 	focus:SetText("Personal")
 	focus:ClearFocus()
-	if pending then pending() end
+	Tick()
 	Contains(detail.reason:GetText(), "Report", "An unchanged blur displays the incoming report")
+	focus = detail.input
+	focus:SetText("Committed")
+	held = true
+	focus:ClearFocus()
+	reviewer.addon:AddKillOnSightEntry("Archer", "character", "Other")
+	Tick()
+	Equal(editor.rows[2].reason:GetText(), "Personal", "Blur does not rebind the held row")
+	Equal(editor.rows[2].name:GetText(), "Scout", "A held action keeps its target through the next frame")
+	Equal(reviewer.addon.db.profile.killOnSight.entries[1].reason, "Committed", "Blur saves before release")
+	held = false
+	reviewer:Fire("GLOBAL_MOUSE_UP", "LeftButton")
+	detail.remove.scripts.OnClick()
+	Tick()
+	Equal(editor.rows[2].name:GetText(), "Archer", "The first click removes Scout and shows the latest rows")
+	Equal(#reviewer.addon.db.profile.killOnSight.entries, 1, "Only the pressed personal entry was removed")
+	editor.rows[2].editHit.scripts.OnClick()
+	focus = detail.input
+	focus:SetText("Old Profile draft")
+	reviewer:SwitchProfile("Another")
+	Equal(focus, nil, "A Profile switch discards the separate editor's focus")
+	Equal(editor.rows[2].name:GetText(), "No character entries", "An acquired editor follows the Profile")
+	reviewer:SwitchProfile("Default")
+	Equal(editor.rows[2].reason:GetText(), "Other", "Discarding the draft preserves the original reason")
+	held = true
+	reviewer.addon:AddKillOnSightEntry("Archer", "character", "Cancelled press")
+	held = false
+	reviewer:Fire("GLOBAL_MOUSE_UP", "LeftButton")
+	Tick()
+	Equal(editor.rows[2].reason:GetText(), "Cancelled press", "Releasing outside the action still refreshes")
 	editor:OnRelease()
 	reviewer.addon:AddKillOnSightEntry("Scout", "character", "Replacement")
 	Equal(detail.input:GetText(), "", "Released editors stay unbound")

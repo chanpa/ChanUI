@@ -10,8 +10,14 @@ local KOS_COLUMN_ACCENTS = {
 }
 
 local AceGUI = LibStub("AceGUI-3.0")
+local editors = {}
+local function ResetKillListEditors()
+	for editor in pairs(editors) do
+		if editor ~= CUI.killOnSightTableWidget then editor:Render() end
+	end
+end
+
 do
-	local editors = {}
 	function CUI:NotifyKillListEditors()
 		self:KillListDataChanged()
 		for editor, refresh in pairs(editors) do
@@ -34,8 +40,11 @@ do
 			widget.OnAcquire = function(self)
 				local function Refresh()
 					if editors[self] ~= Refresh then return end
+					if UI.DeferListRefresh(frame, Refresh) then return end
 					if self:HasActiveEditor() then
-						self.refreshAfterEdit = Refresh
+						self.refreshAfterEdit = function()
+							UI.DeferListRefresh(frame, Refresh, true)
+						end
 					else
 						self:Render()
 					end
@@ -63,6 +72,7 @@ do
 				return false
 			end
 			widget.ResetRows = function(self)
+				UI.CancelListRefresh(frame)
 				self.refreshAfterEdit = nil
 				if self.contextMenu then self.contextMenu:Hide() end
 				for _, row in ipairs(self.rows) do
@@ -280,13 +290,12 @@ do
 					detail.input:SetScript("OnEditFocusLost", function(input)
 						-- Defer redraw through the same path as an incoming report so a pending click can complete.
 						self.committing = true
-						local changed = CUI:SetKillOnSightEntryReason(personal, input:GetText())
+						CUI:SetKillOnSightEntryReason(personal, input:GetText())
 						self.committing = nil
-						if changed then LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI") end
 						if self.refreshAfterEdit then
 							local refresh = self.refreshAfterEdit
 							self.refreshAfterEdit = nil
-							C_Timer.After(0, refresh)
+							refresh()
 						end
 					end)
 					detail.input:SetShown(personal ~= nil)
@@ -1400,16 +1409,6 @@ function CUI:PromptBlacklistEntry(name, realm, original)
 	if self.optionsWindow then self.optionsWindow.scroll:SetVerticalScroll(0) end
 end
 
-function CUI:RefreshBlacklistOptions(statusOnly)
-	local window = self.optionsWindow
-	if not window or window.activeTab ~= "blacklist" or not window:IsShown() then return end
-	if window.activeSubTab ~= "entries" then
-		self:RefreshOptionsWindow()
-	elseif not statusOnly and window.refreshBlacklistEntries then
-		window.refreshBlacklistEntries()
-	end
-end
-
 local function GetBlacklistListRows()
 	local function Attribution(author, reason)
 		author = author:gsub("|", "||")
@@ -1716,6 +1715,7 @@ function CUI:ProfileChanged()
 	self:DisableFriendlist()
 	self:DisableGuildlist()
 	self:ApplyCurrentProfile()
+	ResetKillListEditors()
 	self.configOptions.args.socials.args = GetSocialOptions()
 	self.configOptions.args.tweaks.args = GetTweaksOptions()
 	RefreshKillOnSightOptions()
