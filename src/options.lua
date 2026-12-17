@@ -11,11 +11,20 @@ local KOS_COLUMN_ACCENTS = {
 
 local AceGUI = LibStub("AceGUI-3.0")
 do
+	local editors = {}
+	function CUI:NotifyKillListEditors()
+		self:KillListDataChanged()
+		for editor, refresh in pairs(editors) do
+			-- The standalone window owns its editor's layout and deferred refresh.
+			if editor ~= self.killOnSightTableWidget then refresh() end
+		end
+	end
+
 	local widgetType = "ChanUIKillOnSightTable"
 	if not AceGUI:GetWidgetVersion(widgetType) then
 		local function RefreshOptions()
 			LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
-			CUI:KillListDataChanged()
+			CUI:NotifyKillListEditors()
 		end
 
 		local function Constructor()
@@ -23,14 +32,27 @@ do
 			frame:Hide()
 			local widget = { frame = frame, type = widgetType, rows = {} }
 			widget.OnAcquire = function(self)
+				local function Refresh()
+					if editors[self] ~= Refresh then return end
+					if self:HasActiveEditor() then
+						self.refreshAfterEdit = Refresh
+					else
+						self:Render()
+					end
+				end
+				editors[self] = Refresh
 				self:Render()
+			end
+			widget.OnRelease = function(self)
+				editors[self] = nil
+				self:ResetRows()
 			end
 			widget.SetText = function() end
 			widget.SetFontObject = function() end
 			widget.SetDisabled = function() end
 			widget.OnWidthSet = function(self, width)
 				self.frame:SetWidth(width)
-				self:Render()
+				if editors[self] then editors[self]() end
 			end
 			widget.HasActiveEditor = function(self)
 				if self.committing then return true end
@@ -40,17 +62,20 @@ do
 				end
 				return false
 			end
-			widget.Render = function(self)
+			widget.ResetRows = function(self)
 				self.refreshAfterEdit = nil
 				if self.contextMenu then self.contextMenu:Hide() end
 				for _, row in ipairs(self.rows) do
-					row.input:ClearFocus()
 					row.input:SetScript("OnEnterPressed", nil)
 					row.input:SetScript("OnEditFocusLost", nil)
+					row.input:ClearFocus()
 					row.input:SetText("")
 					UI.BindAction(row.editHit, nil, false)
 					UI.BindAction(row.remove, nil, false)
 				end
+			end
+			widget.Render = function(self)
+				self:ResetRows()
 				local entries = CUI:GetKillOnSightEntries()
 				local width = math.max(self.frame:GetWidth(), 300)
 				local y = 0
@@ -163,6 +188,11 @@ do
 					row.bg:SetColorTexture(unpack(KOS_HOVER_COLOR))
 				end)
 				row.editHit:SetScript("OnLeave", function() UI.SetRowColor(row, stripeIndex, nil, activeColor) end)
+				local function RemoveEntry()
+					CUI.killOnSightExpandedEntry = nil
+					CUI:RemoveKillOnSightEntry(personal)
+					LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+				end
 				UI.BindAction(row.editHit, function(owner, button)
 					if button == "RightButton" then
 						if not personal then return end
@@ -198,10 +228,8 @@ do
 						menu:SetScript("OnEnter", function(frame) frame:SetBackdropColor(0.24, 0.10, 0.12, 1) end)
 						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.075, 0.065, 0.06, 1) end)
 						menu:SetScript("OnClick", function(frame)
-							CUI.killOnSightExpandedEntry = nil
 							frame:Hide()
-							CUI:RemoveKillOnSightEntry(personal)
-							LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+							RemoveEntry()
 						end)
 						menu:SetScript("OnUpdate", function(frame, elapsed)
 							if frame:IsMouseOver() or owner:IsMouseOver() then
@@ -262,11 +290,7 @@ do
 						end
 					end)
 					detail.input:SetShown(personal ~= nil)
-					UI.BindAction(detail.remove, function()
-						CUI.killOnSightExpandedEntry = nil
-						CUI:RemoveKillOnSightEntry(personal)
-						LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
-					end, personal ~= nil)
+					UI.BindAction(detail.remove, RemoveEntry, personal ~= nil)
 					detail.remove:SetShown(personal ~= nil)
 					detail.reason:ClearAllPoints()
 					if personal then

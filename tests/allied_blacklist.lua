@@ -74,7 +74,11 @@ local function NewClient(name, network, regionalNames)
 		["AceConfig-3.0"] = { RegisterOptionsTable = Noop },
 		["AceConfigDialog-3.0"] = { GetStatusTable = function() return {} end },
 		["AceConfigRegistry-3.0"] = { NotifyChange = Noop },
-		["AceGUI-3.0"] = { GetWidgetVersion = function() return 1 end },
+		["AceGUI-3.0"] = {
+			GetWidgetVersion = Noop,
+			RegisterWidgetType = function(_, kind, constructor) client[kind] = constructor end,
+			RegisterAsWidget = function(_, widget) return widget end,
+		},
 		["LibSharedMedia-3.0"] = {
 			HashTable = function() return {} end,
 			List = function() return {} end,
@@ -184,12 +188,13 @@ local function NewClient(name, network, regionalNames)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
-	for _, file in ipairs({ "core", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options" }) do
+	for _, file in ipairs({ "core", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
 	addon:OnInitialize()
 	addon:OnEnable()
 	client.addon = addon
+	client.env = env
 	return client
 end
 
@@ -497,10 +502,18 @@ local function KillListEdits()
 		}, { unit = "target" })
 		return buttons
 	end
+	reviewer.units.target[2] = reviewer.secret
+	reviewer.targetGuild = "Watch"
+	Equal(#MenuActions(), 1, "Restricted surname leaves only the readable guild action")
+	reviewer.targetGuild, reviewer.units.target[2] = nil, nil
 	local add = assert(MenuActions()[1])
 	local rows = addon.GetKillOnSightEntries
 	addon.GetKillOnSightEntries = function() error("Matching requested display rows") end
+	reviewer.units.target[2] = reviewer.secret
 	add()
+	Equal(#reviewer.messages, 0, "Restricted surname prevents first-name matches")
+	reviewer.units.target[2] = nil
+	reviewer:Fire("PLAYER_TARGET_CHANGED")
 	Equal(#reviewer.messages, 1, "Adding a visible target triggers a match")
 	assert(addon:AddKillOnSightEntry("  SCOUT ", "character", "Personal"))
 	local personal = settings.entries[1]
@@ -558,6 +571,58 @@ local function KillListEdits()
 	assert(not addon:RemoveKillOnSightEntry(stale))
 	Equal(stale.reason, "Guild", "Stale edits leave prior profile intact")
 	Equal(#addon:GetKillOnSightEntries(), 0, "Profile change discards merged data")
+end
+
+local function KillListEditor()
+	local network = NewGuildNetwork()
+	local reviewer = network:AddClient("Reviewer")
+	local publisher = network:AddClient("Publisher")
+	for _, client in ipairs(network.clients) do
+		client.addon.db.profile.killOnSight.active = true
+		client.addon:SetKillOnSightGuildSync(true)
+	end
+	local env = reviewer.env
+	local focus, pending
+	env.GetCurrentKeyBoardFocus = function() return focus end
+	env.C_Timer.After = function(_, callback) pending = callback end
+	local methods = {
+		SetText = function(self, text) self.value = text end,
+		GetText = function(self) return self.value end,
+		GetWidth = function() return 800 end,
+		GetHeight = function() return 22 end,
+		GetStringHeight = function() return 14 end,
+		ClearFocus = function(self)
+			if focus ~= self then return end
+			focus = nil
+			if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+		end,
+	}
+	for _, method in ipairs({
+		"SetPoint", "ClearAllPoints", "SetAllPoints", "SetSize", "SetWidth", "SetHeight", "SetColorTexture",
+		"SetFont", "SetTextColor", "SetJustifyH", "SetWordWrap", "Show", "SetShown", "SetEnabled",
+		"SetAutoFocus", "SetTextInsets", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "RegisterForClicks",
+	}) do methods[method] = Noop end
+	local create = env.CreateFrame
+	function env.CreateFrame() return setmetatable(create(), { __index = methods }) end
+	methods.CreateTexture, methods.CreateFontString = env.CreateFrame, env.CreateFrame
+
+	reviewer.addon:AddKillOnSightEntry("Scout", "character", "Personal")
+	local editor = reviewer.ChanUIKillOnSightTable()
+	editor:OnAcquire()
+	editor.rows[2].editHit.scripts.OnClick()
+	local detail = editor.rows[3]
+	focus = detail.input
+	focus:SetText("Draft")
+	publisher.addon:AddKillOnSightEntry("Scout", "character", "Report")
+	network:Advance(30)
+	Equal(detail.input:GetText(), "Draft", "A report preserves the focused reason")
+	focus:SetText("Personal")
+	focus:ClearFocus()
+	if pending then pending() end
+	Contains(detail.reason:GetText(), "Report", "An unchanged blur displays the incoming report")
+	editor:OnRelease()
+	reviewer.addon:AddKillOnSightEntry("Scout", "character", "Replacement")
+	Equal(detail.input:GetText(), "", "Released editors stay unbound")
 end
 
 local function KillOnSightGuildSnapshots()
@@ -758,6 +823,7 @@ ContextMenuAndProfiles(true)
 GuildSnapshots()
 GuildRosterAuthority()
 KillListEdits()
+KillListEditor()
 KillOnSightGuildSnapshots()
 IndependentGuildSessions()
 print("Allied-player Blacklist regression checks passed")
