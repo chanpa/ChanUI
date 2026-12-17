@@ -1,5 +1,6 @@
 local CUI = CUI
 local view = CUI:CreateSocialListView("friendlist", "ChanUIFriendsRootFrame", "ChanUIFriendListFrame", "ChanUIFriends", "Friend")
+local GRID_ALIGNMENT = { "LEFT", "LEFT", "LEFT", "LEFT", "LEFT", "CENTER", "CENTER", "LEFT" }
 
 local CLIENT_TRANSLATIONS = {
 	wow_retail = "The War Within",
@@ -47,8 +48,8 @@ local WOW = CUI:CreateSocialLayout({
 	{ label = "Name", key = "name", field = "characterName", format = function(name, friend)
 		return CUI:CreateSocialNameString(friend.characterClass, name)
 	end },
-	{ label = "Zone", key = "zone", field = "characterZone", align = "CENTER" },
-	{ label = "Realm", key = "realm", field = "realmName", align = "CENTER", format = function(realm, friend)
+	{ label = "Zone", key = "zone", field = "characterZone" },
+	{ label = "Realm", key = "realm", field = "realmName", format = function(realm, friend)
 		return CUI:CreateSocialRealmString(friend.characterFaction, realm)
 	end },
 	{ label = "Note", field = "note" },
@@ -58,15 +59,15 @@ local OTHER = CUI:CreateSocialLayout({
 	STATUS,
 	REAL_ID,
 	{}, {}, {},
-	{ label = "Activity", key = "activity", field = "richPresence", align = "CENTER" },
-	{ align = "CENTER" },
+	{ label = "Activity", key = "activity", field = "richPresence" },
+	{},
 	{ label = "Note", key = "note", field = "note" },
 })
 
 function view:Render(groups, sortingByClient, onSort, onClick)
 	-- All games share the same tooltip grid.
-	local cols = #WOW.align
-	local tooltip = self:BeginTooltip(cols, unpack(WOW.align))
+	local cols = #GRID_ALIGNMENT
+	local tooltip = self:BeginTooltip(cols, unpack(GRID_ALIGNMENT))
 
 	CUI:CreateHelpRow(tooltip, "Left-Click to whisper", cols, self.headerFont)
 	CUI:CreateHelpRow(tooltip, "Ctrl-Left-Click to invite", cols, self.headerFont)

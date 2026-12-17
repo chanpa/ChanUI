@@ -1,16 +1,17 @@
 local CUI = CUI
 local view = CUI:CreateSocialListView("guildlist", "ChanUIGuildiesRootFrame", "ChanUIGuildlistFrame", "ChanUIGuildies", "Guildie")
+local GRID_ALIGNMENT = { "CENTER", "LEFT", "LEFT", "CENTER", "LEFT", "LEFT", "LEFT" }
 
 local function GuildLayout(realm)
 	return CUI:CreateSocialLayout({
-		{ align = "CENTER", format = function(_, member)
+		{ format = function(_, member)
 			return CUI:CreateSocialStatusString(member.isAFK, member.isDND, member.isMobile)
 		end },
 		{ label = "Lvl", key = "level", field = "level", format = function(level) return CUI:CreateSocialLevelString(level) end },
 		{ label = "Name", key = "name", field = "name", format = function(name, member)
 			return CUI:CreateSocialNameString(member.class, name)
 		end },
-		{ label = "Zone", key = "zone", field = "zone", align = "CENTER" },
+		{ label = "Zone", key = "zone", field = "zone" },
 		realm,
 		{ label = "Note", field = "note" },
 		{ label = "Rank", key = "rank", field = "rank", sortField = "rankIndex" },
@@ -24,8 +25,8 @@ local FOREVER = GuildLayout({})
 
 function view:Render(roster, sorting, isForever, onSort, onClick)
 	local layout = isForever and FOREVER or MAINLINE
-	local cols = #layout.align
-	local tooltip = self:BeginTooltip(cols, unpack(layout.align))
+	local cols = #GRID_ALIGNMENT
+	local tooltip = self:BeginTooltip(cols, unpack(GRID_ALIGNMENT))
 
 	CUI:CreateHelpRow(tooltip, "Left-Click to whisper", cols, self.headerFont)
 	CUI:CreateHelpRow(tooltip, "Ctrl-Left-Click to invite", cols, self.headerFont)

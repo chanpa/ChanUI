@@ -149,8 +149,13 @@ local function Friends()
 		Friends()
 	end, function(_, friend) clicked = friend end)
 end
+local friendAlignment = "LEFT,LEFT,LEFT,LEFT,LEFT,CENTER,CENTER,LEFT"
+CUI.FriendlistView:Render({ Fen = friends.Fen }, byClient, Noop, Noop)
+assert(table.concat(result.align, ",") == friendAlignment)
+assert(result[1].heading[6].text == "Activity" and result[1][1][6] == "Arena")
+
 Friends()
-assert(table.concat(result.align, ",") == "LEFT,LEFT,LEFT,LEFT,LEFT,CENTER,CENTER,LEFT")
+assert(table.concat(result.align, ",") == friendAlignment)
 assert(table.concat(result[1][1], "|") == "|Z|1||Bob|Zoo|A|aa")
 assert(table.concat(result[2][1], "|") == "|Z||||Arena||Test")
 Click(1, 8)

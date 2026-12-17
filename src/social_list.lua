@@ -335,10 +335,9 @@ end
 
 -- Compile the ordered cells once. A missing key marks a display-only cell.
 function CUI:CreateSocialLayout(columns)
-	local layout = { align = {} }
+	local layout = {}
 	local headings, keys, fields = {}, {}, {}
 	for i, column in ipairs(columns) do
-		layout.align[i] = column.align or "LEFT"
 		headings[i] = column.label or ""
 		if column.key then
 			keys[i] = column.key
