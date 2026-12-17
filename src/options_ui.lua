@@ -8,6 +8,40 @@ local SURFACE = { 0.13, 0.12, 0.115, 0.98 }
 
 UI.font = OPTIONS_FONT
 
+-- Rows act on button-up. Keep their bindings through a held press, including
+-- a release outside the button, then let OnClick finish before rendering.
+function UI.CancelListRefresh(frame)
+	if frame.refreshTimer then
+		frame.refreshTimer:Cancel()
+		frame.refreshTimer = nil
+	end
+	if frame.waitingForRelease then
+		frame:UnregisterEvent("GLOBAL_MOUSE_UP")
+		frame:SetScript("OnEvent", nil)
+		frame.waitingForRelease = nil
+	end
+end
+
+function UI.DeferListRefresh(frame, refresh, afterEdit)
+	if frame.refreshTimer or frame.waitingForRelease then return true end
+	if afterEdit then
+		frame.refreshTimer = C_Timer.NewTimer(0, function()
+			frame.refreshTimer = nil
+			refresh()
+		end)
+	elseif IsMouseButtonDown() then
+		frame.waitingForRelease = true
+		frame:SetScript("OnEvent", function()
+			UI.CancelListRefresh(frame)
+			UI.DeferListRefresh(frame, refresh, true)
+		end)
+		frame:RegisterEvent("GLOBAL_MOUSE_UP")
+	else
+		return false
+	end
+	return true
+end
+
 -- Each page keeps its own controls. An element stays with its original
 -- parent and role, even when the page renders a different set of options.
 function UI.InitPool(root)

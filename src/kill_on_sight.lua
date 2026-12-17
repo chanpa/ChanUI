@@ -3,7 +3,8 @@ local UI = CUI.OptionsUI
 
 local SOUND_COOLDOWN = 5
 
-local monitor
+local monitor, RescanUnits
+local monitoring = false
 local alertedUnits = {}
 local alertedIdentityCounts = {}
 local soundCooldowns = {}
@@ -24,11 +25,10 @@ local function Trim(value)
 	return type(value) == "string" and value:match("^%s*(.-)%s*$") or ""
 end
 
-local combinedEntries, entriesByKey
-local combinedProfile
+local killList
 
 local function EntryKey(kind, name)
-	return kind .. ":" .. name:lower()
+	return kind .. ":" .. Trim(name):lower()
 end
 
 local function GetClassColorHex(lookup, identity)
@@ -44,31 +44,25 @@ local function PlainText(text)
 	return (text:gsub("|", "||"))
 end
 
-function CUI:GetKillOnSightEntries()
-	local settings = self.db.profile.killOnSight
-	if combinedEntries and combinedProfile == settings then return combinedEntries end
-	combinedProfile, combinedEntries, entriesByKey = settings, {}, {}
-	local player = self:GetKillOnSightPlayer()
+local function GetKillList()
+	local settings = CUI.db.profile.killOnSight
+	if killList and killList.settings == settings then return killList end
+	local list = { settings = settings, targets = {}, byKey = {} }
 	local function Add(entry, publisher)
 		local kind = entry.type or "character"
 		local key = EntryKey(kind, entry.name)
-		local row = entriesByKey[key]
-		if not row then
-			row = { key = key, type = kind, name = PlainText(entry.name), reason = "", authors = {}, details = {} }
-			entriesByKey[key] = row
-			combinedEntries[#combinedEntries + 1] = row
+		local target = list.byKey[key]
+		if not target then
+			target = { key = key, type = kind, name = Trim(entry.name), reason = "", reports = {} }
+			list.byKey[key] = target
+			list.targets[#list.targets + 1] = target
 		end
-		if not publisher then row.personal = entry end
-		local reason = PlainText(entry.reason or "")
-		if row.reason == "" then row.reason = reason end
-		local author = entry.author
-		local label = author and ((player and author:lower() == player:lower()) and "you" or PlainText(author))
-			or (publisher and ("Original author unknown · Shared by " .. PlainText(publisher)) or "Original author unknown")
-		row.authors[label] = author ~= nil
-		row.details[#row.details + 1] = label .. (reason ~= "" and (" · " .. reason) or "")
+		if not publisher then target.personal = entry end
+		if target.reason == "" then target.reason = Trim(entry.reason) end
+		target.reports[#target.reports + 1] = { entry = entry, publisher = publisher }
 	end
 	for _, entry in ipairs(settings.entries) do Add(entry) end
-	local cache = self:GetKillOnSightGuildContributions() or {}
+	local cache = CUI:GetKillOnSightGuildContributions() or {}
 	local publishers = {}
 	for sender in pairs(cache) do publishers[#publishers + 1] = sender end
 	table.sort(publishers)
@@ -76,9 +70,36 @@ function CUI:GetKillOnSightEntries()
 		local snapshot = cache[sender]
 		for _, entry in ipairs(snapshot.entries) do Add(entry, snapshot.publisher) end
 	end
-	for _, row in ipairs(combinedEntries) do
+	killList = list
+	return list
+end
+
+local function FindMatch(value, entryType)
+	if IsReadable(value) then return GetKillList().byKey[EntryKey(entryType, value)] end
+end
+
+function CUI:GetKillOnSightEntries()
+	local list = GetKillList()
+	if list.rows then return list.rows end
+	local player = self:GetKillOnSightPlayer()
+	local rows = {}
+	for _, target in ipairs(list.targets) do
+		local row = {
+			key = target.key, type = target.type, personal = target.personal,
+			name = PlainText(target.name), reason = PlainText(target.reason), details = {},
+		}
+		rows[#rows + 1] = row
+		local authors = {}
+		for _, report in ipairs(target.reports) do
+			local author, publisher = report.entry.author, report.publisher
+			local label = author and ((player and author:lower() == player:lower()) and "you" or PlainText(author))
+				or (publisher and ("Original author unknown · Shared by " .. PlainText(publisher)) or "Original author unknown")
+			authors[label] = author ~= nil
+			local reason = PlainText(report.entry.reason or "")
+			row.details[#row.details + 1] = label .. (reason ~= "" and (" · " .. reason) or "")
+		end
 		local known, unknown = {}, {}
-		for author, isKnown in pairs(row.authors) do
+		for author, isKnown in pairs(authors) do
 			local labels = isKnown and known or unknown
 			labels[#labels + 1] = author
 		end
@@ -87,57 +108,53 @@ function CUI:GetKillOnSightEntries()
 		if known[1] then table.insert(unknown, 1, "Added by " .. table.concat(known, ", ")) end
 		row.attribution = table.concat(unknown, "\n")
 	end
-	return combinedEntries
+	list.rows = rows
+	return rows
 end
 
-function CUI:ResetKillOnSightProfileState()
-	combinedEntries, combinedProfile, entriesByKey = nil, nil, nil
-	self:SetKillOnSightPreview(false)
-end
-
-function CUI:KillOnSightEntriesChanged(fromGuild, skipRefresh)
-	combinedEntries = nil
+function CUI:KillOnSightEntriesChanged(fromGuild)
+	killList = nil
 	if not fromGuild then self:KillOnSightGuildEntriesChanged() end
-	self:UpdateKillOnSightMonitor(true)
+	RescanUnits()
 	RefreshDeathActions()
-	if not skipRefresh then self:KillListDataChanged() end
+	self:NotifyKillListEditors()
 end
 
 function CUI:AddKillOnSightEntry(name, entryType, reason)
 	name = Trim(name)
 	if name == "" or (entryType ~= "character" and entryType ~= "guild") then return false end
 	local entries = self.db.profile.killOnSight.entries
-	local key = EntryKey(entryType, name)
-	for _, entry in ipairs(entries) do
-		if EntryKey(entry.type or "character", entry.name) == key then
-			if reason == nil then return false end
-			self:SetKillOnSightEntryReason(entry, Trim(reason))
-			return true
-		end
+	local target = FindMatch(name, entryType)
+	if target and target.personal then
+		return self:SetKillOnSightEntryReason(target.personal, reason)
 	end
 	entries[#entries + 1] = { type = entryType, name = name, reason = Trim(reason), author = self:GetKillOnSightPlayer() }
-	self:KillOnSightEntriesChanged(false, reason ~= nil)
+	self:KillOnSightEntriesChanged(false)
 	return true
 end
 
 function CUI:SetKillOnSightEntryReason(entry, reason)
+	if reason == nil then return false end
+	reason = Trim(reason)
 	for _, current in ipairs(self.db.profile.killOnSight.entries) do
 		if current == entry and (entry.reason or "") ~= reason then
 			entry.reason = reason
-			self:KillOnSightEntriesChanged(false, true)
-			return
+			self:KillOnSightEntriesChanged(false)
+			return true
 		end
 	end
+	return false
 end
 
 function CUI:RemoveKillOnSightEntry(entry)
 	for index, current in ipairs(self.db.profile.killOnSight.entries) do
 		if current == entry then
 			table.remove(self.db.profile.killOnSight.entries, index)
-			self:KillOnSightEntriesChanged(false, true)
-			return
+			self:KillOnSightEntriesChanged(false)
+			return true
 		end
 	end
+	return false
 end
 
 local function AddKillOnSightMenuItems(_, rootDescription, contextData)
@@ -151,20 +168,19 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 
 	local name, surname = GetUnitName(unit)
 	local guild = GetUnitGuild(unit)
-	local hasCharacter = IsReadable(name) and Trim(name) ~= ""
-	local hasGuild = IsReadable(guild) and Trim(guild) ~= ""
-	if not hasCharacter and not hasGuild then
-		return
+	local characterName = IsReadable(name) and Trim(name) or ""
+	if characterName ~= "" and IsReadable(surname) and Trim(surname) ~= "" then
+		characterName = characterName .. " " .. Trim(surname)
 	end
-
-	local classColorHex = GetClassColorHex(UnitClass, unit) or "ffffff"
+	local characterEntry = FindMatch(characterName, "character")
+	local guildEntry = FindMatch(guild, "guild")
+	local hasCharacter = characterName ~= "" and not (characterEntry and characterEntry.personal)
+	local hasGuild = IsReadable(guild) and Trim(guild) ~= "" and not (guildEntry and guildEntry.personal)
+	if not hasCharacter and not hasGuild then return end
 
 	rootDescription:CreateDivider()
 	if hasCharacter then
-		local characterName = name
-		if IsReadable(surname) and Trim(surname) ~= "" then
-			characterName = name .. " " .. surname
-		end
+		local classColorHex = GetClassColorHex(UnitClass, unit) or "ffffff"
 		local characterLabel = CUI:FormatContextMenuLabel(string.format("Add |cff%s%s|r to Kill on Sight", classColorHex, name))
 		rootDescription:CreateButton(characterLabel, function()
 			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(characterName, "character") end
@@ -198,21 +214,22 @@ local function BuildKillOnSightMessage(entry, label, reasonOnNewLine, characterN
 	local settings = CUI.db.profile.killOnSight.alert
 	local labelHex = CUI:RGBPercToHex(unpack(settings.labelColor))
 	local nameHex = CUI:RGBPercToHex(unpack(settings.nameColor))
+	local name, reason = PlainText(entry.name), PlainText(entry.reason or "")
 	local message
 	if entry.type == "guild" and IsReadable(characterName) and characterName ~= "" then
 		local separator = reasonOnNewLine and "\n" or " "
 		message = string.format(
 			"|cff%sKill on Sight:|r |cff%s%s|r%s|cff%sIn guild:|r |cff%s%s|r",
-			labelHex, nameHex, characterName, separator, labelHex, nameHex, entry.name
+			labelHex, nameHex, characterName, separator, labelHex, nameHex, name
 		)
 	else
-		message = string.format("|cff%s%s Kill on Sight:|r |cff%s%s|r", labelHex, label, nameHex, entry.name)
+		message = string.format("|cff%s%s Kill on Sight:|r |cff%s%s|r", labelHex, label, nameHex, name)
 	end
-	if entry.reason and entry.reason ~= "" then
+	if reason ~= "" then
 		if reasonOnNewLine and entry.type ~= "guild" then
-			message = message .. "\n|cff" .. labelHex .. entry.reason .. "|r"
+			message = message .. "\n|cff" .. labelHex .. reason .. "|r"
 		else
-			message = message .. " |cff" .. labelHex .. "(" .. entry.reason .. ")|r"
+			message = message .. " |cff" .. labelHex .. "(" .. reason .. ")|r"
 		end
 	end
 	return message
@@ -335,20 +352,12 @@ IsReadable = function(value)
 	return not (issecretvalue and issecretvalue(value)) and type(value) == "string"
 end
 
-local function FindMatch(value, entryType)
-	if not IsReadable(value) then
-		return nil
-	end
-	CUI:GetKillOnSightEntries()
-	return entriesByKey[EntryKey(entryType, value)]
-end
-
 GetUnitName = function(unit)
 	if type(UnitName) ~= "function" then
 		return nil
 	end
 	local ok, name, surname = pcall(UnitName, unit)
-	if ok then
+	if ok and IsReadable(name) and not (issecretvalue and issecretvalue(surname)) then
 		return name, surname
 	end
 end
@@ -452,67 +461,56 @@ local function CheckNameplate(unit)
 	end
 end
 
-local function ScanVisibleNameplates()
-	if not UnitExists then
-		return
-	end
-	for index = 1, 40 do
-		local unit = "nameplate" .. index
-		if UnitExists(unit) then
-			CheckNameplate(unit)
+RescanUnits = function()
+	if not monitoring then return end
+	if UnitExists then
+		for index = 1, 40 do
+			local unit = "nameplate" .. index
+			if UnitExists(unit) then CheckNameplate(unit) end
 		end
+	end
+	CheckNameplate("target")
+	CheckNameplate("focus")
+	CheckNameplate("mouseover")
+end
+
+local function OnMonitorEvent(_, event, unit)
+	if event == "PLAYER_GUILD_UPDATE" then
+		RescanUnits()
+	elseif event == "PLAYER_TARGET_CHANGED" then
+		CheckNameplate("target")
+	elseif event == "PLAYER_FOCUS_CHANGED" then
+		CheckNameplate("focus")
+	elseif event == "UPDATE_MOUSEOVER_UNIT" then
+		CheckNameplate("mouseover")
+	elseif not IsReadable(unit) then
+		return
+	elseif event == "NAME_PLATE_UNIT_ADDED" then
+		CheckNameplate(unit)
+	elseif event == "NAME_PLATE_UNIT_REMOVED" then
+		ClearUnitAlert(unit)
+	elseif event == "UNIT_NAME_UPDATE" and (unit == "target" or unit == "focus"
+		or unit == "mouseover" or unit:match("^nameplate%d+$")) then
+		CheckNameplate(unit)
 	end
 end
 
-function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
-	local settings = self.db.profile.killOnSight
-	UpdateKillOnSightMenu(settings.active)
-	if not settings.active or not settings.enabled then
-		if monitor then
-			monitor:UnregisterAllEvents()
-			monitor:SetScript("OnEvent", nil)
-			monitor:Hide()
-			monitor = nil
-		end
-		wipe(alertedUnits)
-		wipe(alertedIdentityCounts)
-		wipe(soundCooldowns)
-		if not settings.active then
-			previewActive = false
-		end
-		alertGeneration = alertGeneration + 1
-		if alertTimer then alertTimer:Cancel(); alertTimer = nil end
-		if not previewActive then
-			if alertFrame then alertFrame:Hide() end
-		end
-		return
-	end
-
-	if not monitor then
-		monitor = CreateFrame("Frame")
-		monitor:SetScript("OnEvent", function(_, event, unit)
-			if event == "NAME_PLATE_UNIT_ADDED" then
-				CheckNameplate(unit)
-			elseif event == "NAME_PLATE_UNIT_REMOVED" then
-				ClearUnitAlert(unit)
-			elseif event == "PLAYER_GUILD_UPDATE" then
-				ScanVisibleNameplates()
-				CheckNameplate("target")
-				CheckNameplate("focus")
-				CheckNameplate("mouseover")
-			elseif event == "PLAYER_TARGET_CHANGED" then
-				CheckNameplate("target")
-			elseif event == "PLAYER_FOCUS_CHANGED" then
-				CheckNameplate("focus")
-			elseif event == "UPDATE_MOUSEOVER_UNIT" then
-				CheckNameplate("mouseover")
-			elseif unit then
-				CheckNameplate(unit)
-			end
-		end)
-	end
-
+local function StopMonitoring()
+	if not monitoring then return end
+	monitoring = false
 	monitor:UnregisterAllEvents()
+	monitor:SetScript("OnEvent", nil)
+	monitor:Hide()
+	wipe(alertedUnits)
+	wipe(alertedIdentityCounts)
+	wipe(soundCooldowns)
+end
+
+local function StartMonitoring()
+	if monitoring then return end
+	monitoring = true
+	monitor = monitor or CreateFrame("Frame")
+	monitor:SetScript("OnEvent", OnMonitorEvent)
 	monitor:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	monitor:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 	monitor:RegisterEvent("UNIT_NAME_UPDATE")
@@ -520,15 +518,7 @@ function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	monitor:RegisterEvent("PLAYER_TARGET_CHANGED")
 	monitor:RegisterEvent("PLAYER_FOCUS_CHANGED")
 	monitor:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-	if not keepAlertedUnits then
-		wipe(alertedUnits)
-		wipe(alertedIdentityCounts)
-		wipe(soundCooldowns)
-	end
-	ScanVisibleNameplates()
-	CheckNameplate("target")
-	CheckNameplate("focus")
-	CheckNameplate("mouseover")
+	RescanUnits()
 end
 
 local DEATH_ACCENT = { 1, 0.43, 0.39 }
@@ -691,8 +681,7 @@ local function CreateDeathPrompt()
 			local name = kind == "character" and attacker.name or attacker.guild
 			if name and not FindMatch(name, kind) and CUI:AddKillOnSightEntry(name, kind, attacker.reason) then
 				addedAfterDeath = true
-				RefreshDeathActions()
-				CUI:KillListDataChanged()
+				prompt.dismiss.text:SetText("Done")
 			end
 		end, kind == "character" and "primary" or nil)
 		button:SetPoint("BOTTOMLEFT", 14 + (index - 1) * 164, 12)
@@ -801,17 +790,43 @@ local function OnDeathEvent(_, event)
 	end
 end
 
-function CUI:UpdateKillOnSightDeathPrompt()
-	ClearDeathPrompt()
-	if deathEvents then deathEvents:UnregisterAllEvents() end
-	local settings = self.db.profile.killOnSight
-	if not settings.active or not settings.deathPrompt or not (C_DeathRecap and C_DeathRecap.GetRecapEvents) then return end
-	if not deathEvents then
-		deathEvents = CreateFrame("Frame")
-		deathEvents:SetScript("OnEvent", OnDeathEvent)
+local watchingDeaths = false
+
+local function WatchDeaths(enabled)
+	if enabled == watchingDeaths then return end
+	watchingDeaths = enabled
+	if not enabled then
+		deathEvents:UnregisterAllEvents()
+		deathEvents:SetScript("OnEvent", nil)
+		deathEvents:Hide()
+		ClearDeathPrompt()
+		return
 	end
+	deathEvents = deathEvents or CreateFrame("Frame")
+	deathEvents:SetScript("OnEvent", OnDeathEvent)
 	deathEvents:RegisterEvent("PLAYER_DEAD")
 	deathEvents:RegisterEvent("PLAYER_ALIVE")
 	deathEvents:RegisterEvent("PLAYER_UNGHOST")
 	deathEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+end
+
+function CUI:UpdateKillOnSight(applyingProfile)
+	local settings = self.db.profile.killOnSight
+	local nearby = settings.active and settings.enabled
+	local deaths = settings.active and settings.deathPrompt and C_DeathRecap and type(C_DeathRecap.GetRecapEvents) == "function"
+
+	if applyingProfile then killList = nil end
+	if applyingProfile or not deaths then WatchDeaths(false) end
+	if applyingProfile or not settings.active then
+		self:SetKillOnSightPreview(false)
+	elseif monitoring and not nearby then
+		self:SetKillOnSightPreview(previewActive)
+	end
+	if applyingProfile or not nearby then StopMonitoring() end
+
+	UpdateKillOnSightMenu(settings.active)
+	-- An initial scan needs contributions for the current Profile and guild.
+	self:UpdateKillOnSightGuildSync(applyingProfile)
+	if nearby then StartMonitoring() end
+	if deaths then WatchDeaths(true) end
 end

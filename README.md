@@ -2,7 +2,7 @@
 
 Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality of life tools.
 
-Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want.
+Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
 ## Social lists
 
@@ -39,7 +39,9 @@ Maintain character and guild entries with a reason. The list is saved with the c
 
 ![Kill on Sight character and guild lists](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-lists.png?raw=true)
 
-When Kill on Sight is enabled, an opposing player's context menu can add their character or guild to the list. Nearby-match alerts have a separate setting, so you can use the context-menu actions without monitoring nearby players.
+When Kill on Sight is enabled, an opposing player's context menu can add their character or guild to the list. The menu hides targets you already listed personally. Adding the same target again from an open menu preserves your reason. Clear the reason in the expanded row to erase it. Nearby-match alerts have a separate setting, so you can use the context-menu actions without monitoring nearby players.
+
+Turning off Kill on Sight hides enemy menu actions, clears pending death prompts and pauses nearby alerts and Guild Sync. Your preferences and existing guild consent are preserved. Editing a reason keeps the current alert cooldown.
 
 Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The sound plays at most once every five seconds per matched player. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
 
@@ -69,6 +71,8 @@ Use the **Blacklist** switch in the `/cui` sidebar to get chat reminders about c
 On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a player's unit context menu to prefill the form. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
 On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. The entries page groups reports for each character and shows who contributed each one.
+
+If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
 
 Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears those local copies and preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
 

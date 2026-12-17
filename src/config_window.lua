@@ -181,6 +181,14 @@ local function CreateNavigationButton(parent, label, width, accent, isSelected, 
 	return button
 end
 
+local function InvalidateEntries(window)
+	local section = window.entries
+	if not section then return end
+	window.entries = nil
+	UI.CancelListRefresh(section.frame)
+	if section.editor then section.editor.refreshAfterEdit = nil end
+end
+
 function CUI:CreateOptionsWindow()
 	if self.optionsWindow then
 		if self.optionsWindow:IsShown() then
@@ -447,6 +455,7 @@ function CUI:CreateOptionsWindow()
 
 	window:SetScript("OnShow", function() self:RefreshOptionsWindow() end)
 	window:SetScript("OnHide", function()
+		InvalidateEntries(window)
 		HideOptionsDropdown()
 		if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 		if window.showingKillOnSightSettings and self.SetKillOnSightPreview then
@@ -617,7 +626,9 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			UpdateLabelColors()
 			toggle:SetEnabled(not isDisabled)
 			toggle.mark:SetShown(checked)
-			state:SetText(isDisabled and option.disabledReason and ("Requires " .. option.disabledReason)
+			local reason = isDisabled and option.disabledReason
+			if type(reason) == "function" then reason = reason(info) end
+			state:SetText(reason and ("Requires " .. reason)
 				or (checked and "Enabled" or "Disabled"))
 			state:SetTextColor(unpack(MUTED))
 			if isDisabled then
@@ -737,6 +748,9 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			if type(option.func) == "function" then option.func(info) end
 			CUI:RefreshOptionsWindow()
 		end, not isDisabled and option.buttonStyle)
+		if refreshControls then
+			refreshControls[#refreshControls + 1] = function() button:SetEnabled(not IsDisabled()) end
+		end
 		if option.bindButton then option.bindButton(button) end
 		button:SetPoint("TOPLEFT", option.buttonInset or 12, -controlTop)
 		button:SetEnabled(not isDisabled)
@@ -990,7 +1004,7 @@ end
 
 function CUI:KillListDataChanged()
 	local window = VisibleOptionsPage("killOnSight", "killList")
-	if window and window.refreshKillList then window.refreshKillList() end
+	if window and window.entries then window.entries.refresh() end
 	self:RefreshKillOnSightGuildSyncControls()
 end
 
@@ -1001,8 +1015,19 @@ function CUI:RefreshKillOnSightGuildSyncControls()
 	end
 end
 
+function CUI:RefreshBlacklistOptions(statusOnly)
+	local window = VisibleOptionsPage("blacklist", "settings")
+	if window then
+		for _, refresh in ipairs(window.guildSyncControls) do refresh() end
+	elseif not statusOnly then
+		window = VisibleOptionsPage("blacklist", "entries")
+		if window and window.entries then window.entries.refresh() end
+	end
+end
+
 function CUI:DiscardOptionsInputFocus()
 	local window = self.optionsWindow
+	if window then InvalidateEntries(window) end
 	local focus = window and GetCurrentKeyBoardFocus()
 	local parent = focus
 	while parent do
@@ -1021,11 +1046,38 @@ local function UpdateOptionsScroll(window, content, scrollOffset)
 	window.scroll:SetVerticalScroll(math.min(scrollOffset, window.scroll:GetVerticalScrollRange()))
 end
 
+-- Entries is the final section on both list pages. Only its height affects the page below the forms.
+local function BindEntries(window, frame, render, editor)
+	local profile, content = CUI.db.profile, window.content
+	local section = { editor = editor, frame = editor and editor.frame or frame }
+	window.entries = section
+
+	local function AfterEdit()
+		UI.DeferListRefresh(section.frame, section.refresh, true)
+	end
+
+	function section.refresh()
+		if window.entries ~= section or CUI.db.profile ~= profile then return end
+		if UI.DeferListRefresh(section.frame, section.refresh) then return end
+		if editor and editor:HasActiveEditor() then
+			editor.refreshAfterEdit = AfterEdit
+			return
+		end
+		local offset = window.scroll:GetVerticalScroll()
+		local height = frame:GetHeight()
+		render()
+		local delta = frame:GetHeight() - height
+		if delta == 0 then return end
+		content:SetHeight(content:GetHeight() + delta)
+		UpdateOptionsScroll(window, content, offset)
+	end
+end
+
 function CUI:RefreshOptionsWindow()
 	local window = self.optionsWindow
 	if not window or not window:IsShown() or not self.configOptions or window.refreshing then return end
 	window.refreshing = true
-	window.refreshKillList = nil
+	InvalidateEntries(window)
 	window.framePlacementRows = {}
 	window.guildSyncControls = {}
 	for _, button in ipairs(window.navigationButtons) do
@@ -1036,7 +1088,6 @@ function CUI:RefreshOptionsWindow()
 	HideOptionsDropdown()
 	if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 	local scrollOffset = window.scroll:GetVerticalScroll()
-	window.refreshBlacklistEntries = nil
 	if window.content then
 		if window.content.blacklistEntries then UI.ResetPool(window.content.blacklistEntries) end
 		if self.killOnSightTableWidget then self.killOnSightTableWidget.frame:Hide() end
@@ -1174,7 +1225,7 @@ function CUI:RefreshOptionsWindow()
 					widget.frame:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 0, -context.y)
 					widget.frame:SetFrameLevel(context.parent:GetFrameLevel() + 1)
 					widget.frame:SetWidth(context.width)
-					widget:OnWidthSet(context.width)
+					widget:Render()
 					widget.frame:Show()
 					context.y = context.y + widget.frame:GetHeight() + 16
 				else
@@ -1333,26 +1384,13 @@ function CUI:RefreshOptionsWindow()
 			local card, body = RenderSection(page.entries, 1, false, context)
 			local widget = self.killOnSightTableWidget
 			if widget then
-				-- Entries is the final section. Its height can change without rebuilding the entry forms.
-				local profile = self.db.profile
-				local function RefreshEntries()
-					if window.refreshKillList ~= RefreshEntries or self.db.profile ~= profile
-						or not VisibleOptionsPage("killOnSight", "killList") then return end
-					if widget:HasActiveEditor() then
-						widget.refreshAfterEdit = RefreshEntries
-						return
-					end
-					local previousHeight = widget.frame:GetHeight()
+				BindEntries(window, card, function()
+					local height = widget.frame:GetHeight()
 					widget:Render()
-					local delta = widget.frame:GetHeight() - previousHeight
-					if delta == 0 then return end
-					local scrollOffset = window.scroll:GetVerticalScroll()
+					local delta = widget.frame:GetHeight() - height
 					body:SetHeight(body:GetHeight() + delta)
 					card:SetHeight(card:GetHeight() + delta)
-					content:SetHeight(content:GetHeight() + delta)
-					UpdateOptionsScroll(window, content, scrollOffset)
-				end
-				window.refreshKillList = RefreshEntries
+				end, widget)
 			end
 		elseif page.entryForm then
 			RenderSection(page.entryForm, 1, false, context)
@@ -1372,16 +1410,11 @@ function CUI:RefreshOptionsWindow()
 				entries:SetHeight(listContext.y)
 				return listContext.y
 			end
-			local listTop = context.y
-			context.y = listTop + RenderEntries()
-			window.refreshBlacklistEntries = function()
-				local offset = window.scroll:GetVerticalScroll()
+			context.y = context.y + RenderEntries()
+			BindEntries(window, entries, function()
 				UI.ResetPool(entries)
-				content:SetHeight(listTop + RenderEntries() + 10)
-				window.scrollChild:SetHeight(content:GetHeight())
-				window.scroll:UpdateScrollChildRect()
-				window.scroll:SetVerticalScroll(math.min(offset, window.scroll:GetVerticalScrollRange()))
-			end
+				RenderEntries()
+			end)
 		else
 			for _, group in ipairs(page.groups) do
 				if group.section then

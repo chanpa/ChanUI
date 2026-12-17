@@ -4,8 +4,6 @@ local CHUNK_SIZE = 190
 local MAX_CHUNKS = 256
 local TRANSFER_TIMEOUT = 600
 local TRANSFER_INTERVAL = 5
-local session
-local watcher
 
 -- H discovers peers, V advertises a revision, R requests it, D carries a chunk, and W withdraws it.
 -- All packets stay on GUILD, with R addressed to one publisher and D tied to a request token.
@@ -123,6 +121,11 @@ end
 
 local function Publish(state)
 	local blob = state.serialize(state.settings.entries)
+	if blob == state.blob and not state.status then return end
+	-- A throttled or interrupted transfer must not advertise or send stale edits.
+	for index = #state.queue, 1, -1 do
+		if state.queue[index].message:match("^[VD]:") then table.remove(state.queue, index) end
+	end
 	if #blob > CHUNK_SIZE * MAX_CHUNKS then
 		state.status = "Your list is too large to share."
 		state.blob, state.revision = nil, nil
@@ -167,6 +170,9 @@ local function RefreshRoster(state)
 		return
 	end
 	state.roster = roster
+	for sender in pairs(state.incoming) do
+		if not roster[sender] then state.incoming[sender] = nil end
+	end
 	if not state.evictDepartedPublishers then return end
 	local changed
 	for sender in pairs(state.cache) do
@@ -244,9 +250,9 @@ local function Receive(state, message, sender)
 end
 
 local function Tick(state)
-	if GuildIdentity() ~= state.guild then
-		state.update()
-		return
+	if state.publish then
+		state.publish = nil
+		Publish(state)
 	end
 	local now = GetTime()
 	for sender, transfer in pairs(state.incoming) do
@@ -258,6 +264,10 @@ local function Tick(state)
 	end
 	local packet = state.queue[1]
 	if not packet or not state.roster then return end
+	if packet.requestTarget and not state.roster[packet.requestTarget] then
+		table.remove(state.queue, 1)
+		return
+	end
 	-- A discarded request may already have reached the publisher. Respect its
 	-- per-peer limit while letting unrelated packets through.
 	if packet.requestTarget and now < (state.nextRequest[packet.requestTarget] or 0) then
@@ -284,36 +294,138 @@ local function RegisterPrefix(prefix)
 	return registered == true or (results and (registered == results.Success or registered == results.DuplicatePrefix))
 end
 
-local function PrepareSession(state)
-	state.queue, state.incoming, state.lastTransfer, state.nextRequest = {}, {}, {}, {}
-	state.request, state.nextReply, state.nextHello = 0, 0, 0
-	state.token = tostring(GetServerTime()) .. "-" .. math.random(10000, 99999)
-	return state
+local function RequestRoster()
+	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 end
 
-local function StartSession(state)
-	Publish(state)
-	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
-	state.ticker = C_Timer.NewTicker(1, function()
-		if state.publish then
-			state.publish = nil
-			Publish(state)
+-- Keep one reusable event frame per feature. A transfer belongs to exactly
+-- one active Profile, player and guild, even if the Profile is copied in place.
+local function NewSession(config)
+	local session = {}
+	local state, watcher
+
+	local function Current()
+		return state and state.profile == CUI.db.profile and state.profileName == CUI.db:GetCurrentProfile()
+			and state.guild == GuildIdentity() and state.player == PlayerKey(PlayerName())
+	end
+
+	local function OnEvent(_, event, prefix, message, channel, sender)
+		if event == "CHAT_MSG_ADDON_LOGGED" then
+			if Readable(prefix) and prefix == config.prefix and Readable(channel) and channel == "GUILD" and Current() then
+				Receive(state, message, sender)
+			end
+			return
 		end
-		Tick(state)
-	end)
+		if event == "PLAYER_GUILD_UPDATE" then
+			local unit = prefix
+			if (issecretvalue and issecretvalue(unit)) or (unit and unit ~= "player") then return end
+		end
+		local previous = state
+		if not Current() then config.update() end
+		if not state then return end
+		local hadRoster = state.roster ~= nil
+		if event == "PLAYER_GUILD_UPDATE" and previous == state then
+			InvalidateRoster(state)
+			RequestRoster()
+		elseif event == "GUILD_ROSTER_UPDATE" then
+			RefreshRoster(state)
+		end
+		if state and hadRoster ~= (state.roster ~= nil) then config.statusChanged() end
+	end
+
+	local function Stop()
+		if state then state.ticker:Cancel() end
+		state = nil
+		if watcher then
+			watcher:UnregisterAllEvents()
+			watcher:SetScript("OnEvent", nil)
+		end
+	end
+
+	function session.Update(settings, guild, consent, applyingProfile)
+		if not applyingProfile and settings.active and consent and Current() and state.settings == settings then return false end
+		local wasRunning = state ~= nil
+		Stop()
+		if not settings.active or not next(settings.guildSync) then return wasRunning end
+
+		-- Listen for guild information even if it isn't available at login.
+		watcher = watcher or CreateFrame("Frame")
+		watcher:SetScript("OnEvent", OnEvent)
+		watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+		watcher:RegisterEvent("PLAYER_GUILD_UPDATE")
+		watcher:RegisterEvent("GUILD_ROSTER_UPDATE")
+		if not guild or not consent then return wasRunning end
+		local player = PlayerKey(PlayerName())
+		if not player or not RegisterPrefix(config.prefix) then return wasRunning end
+
+		state = {
+			profile = CUI.db.profile, profileName = CUI.db:GetCurrentProfile(),
+			guild = guild, player = player, settings = settings, cache = config.cache(settings, guild),
+			prefix = config.prefix, serialize = config.serialize, deserialize = config.deserialize,
+			evictDepartedPublishers = config.evictDepartedPublishers, acceptWithdrawals = config.acceptWithdrawals,
+			changed = config.changed, queue = {}, incoming = {}, lastTransfer = {}, nextRequest = {},
+			request = 0, nextReply = 0, nextHello = 0,
+			token = tostring(GetServerTime()) .. "-" .. math.random(10000, 99999),
+		}
+		if config.pendingWithdrawal then
+			local clear = config.pendingWithdrawal(guild)
+			if clear then Queue(state, "W", clear) end
+		end
+		Publish(state)
+		watcher:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
+		local running = state
+		state.ticker = C_Timer.NewTicker(1, function()
+			if running ~= state then return end
+			if not Current() then config.update() return end
+			Tick(state)
+		end)
+		RequestRoster()
+		return true
+	end
+
+	function session.RequestPublication()
+		if state then state.publish = true end
+	end
+
+	function session.Status()
+		if not Current() then return "Guild sync is unavailable." end
+		if not state.roster then return "Waiting for the guild roster." end
+		return state.status or "Guild sync is active."
+	end
+
+	function session.Contributions()
+		if Current() then return state.cache end
+	end
+
+	function session.Withdraw()
+		return Current() and Send("W", config.prefix)
+	end
+
+	return session
 end
+
+local session = NewSession({
+	prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
+	serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
+	update = function() CUI:UpdateKillOnSightGuildSync() end,
+	statusChanged = function() CUI:RefreshKillOnSightGuildSyncControls() end,
+	cache = function(_, guild)
+		local caches = CUI.db.char.kosGuildCache
+		caches[guild] = caches[guild] or {}
+		return caches[guild]
+	end,
+	pendingWithdrawal = function(guild)
+		local withdrawals = CUI.db.char.kosWithdrawals
+		if withdrawals[guild] then return function() withdrawals[guild] = nil end end
+	end,
+})
 
 function CUI:GetKillOnSightGuildContributions()
-	return session and session.cache
+	return session.Contributions()
 end
 
 local function HasConsent(settings, guild)
 	return guild and settings.guildSync[guild] == CUI.db:GetCurrentProfile()
-end
-
-local function SessionStatus(state)
-	if not state.roster then return "Waiting for the guild roster." end
-	return state.status or "Guild sync is active."
 end
 
 function CUI:GetKillOnSightGuildSyncSettings()
@@ -321,8 +433,7 @@ function CUI:GetKillOnSightGuildSyncSettings()
 	local settings = self.db.profile.killOnSight
 	local status = "Waiting for guild information."
 	if guild then status = "Guild sync is off." end
-	if session then status = SessionStatus(session) end
-	if HasConsent(settings, guild) and not session then status = "Guild sync is unavailable." end
+	if HasConsent(settings, guild) then status = session.Status() end
 	return guild, name, HasConsent(settings, guild) == true, status
 end
 
@@ -332,89 +443,26 @@ function CUI:SetKillOnSightGuildSync(enabled)
 	local settings = self.db.profile.killOnSight
 	local withdrawals = self.db.char.kosWithdrawals
 	if not enabled and HasConsent(settings, guild) then
-		withdrawals[guild] = not (session and session.guild == guild and Send("W", PREFIX)) or nil
+		withdrawals[guild] = not session.Withdraw() or nil
 	end
 	settings.guildSync[guild] = enabled and self.db:GetCurrentProfile() or nil
 	self:UpdateKillOnSightGuildSync()
 end
 
 function CUI:KillOnSightGuildEntriesChanged()
-	if session then session.publish = true end
+	session.RequestPublication()
 end
 
 function CUI:UpdateKillOnSightGuildSync(applyingProfile)
 	local settings = self.db.profile.killOnSight
 	local guild = GuildIdentity()
-	local player = PlayerKey(self:GetKillOnSightPlayer())
-	if session and session.guild == guild and session.settings == settings and settings.active and HasConsent(settings, guild) then return end
-	local hadSession = session ~= nil
-	if session then session.ticker:Cancel() end
-	session = nil
-	if watcher then watcher:UnregisterAllEvents() end
-	if not settings.active or not next(settings.guildSync) then
-		if hadSession and not applyingProfile then UpdateView() end
-		return
-	end
-
-	if not watcher then
-		watcher = CreateFrame("Frame")
-		watcher:SetScript("OnEvent", function(_, event, prefix, message, channel, sender)
-			if event == "CHAT_MSG_ADDON_LOGGED" then
-				if session and Readable(prefix) and prefix == PREFIX and Readable(channel) and channel == "GUILD"
-					and GuildIdentity() == session.guild then Receive(session, message, sender) end
-				return
-			end
-			CUI:UpdateKillOnSightGuildSync()
-			if session and event == "PLAYER_GUILD_UPDATE" then
-				if session.roster then
-					InvalidateRoster(session)
-					CUI:RefreshKillOnSightGuildSyncControls()
-				end
-				if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
-			end
-			if session and event == "GUILD_ROSTER_UPDATE" then
-				local hadRoster = session.roster ~= nil
-				RefreshRoster(session)
-				if hadRoster ~= (session.roster ~= nil) then CUI:RefreshKillOnSightGuildSyncControls() end
-			end
-		end)
-	end
-	watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
-	watcher:RegisterEvent("PLAYER_GUILD_UPDATE")
-	watcher:RegisterEvent("GUILD_ROSTER_UPDATE")
-	if guild and player and HasConsent(settings, guild) and RegisterPrefix(PREFIX) then
-		local caches = self.db.char.kosGuildCache
-		caches[guild] = caches[guild] or {}
-		local state = PrepareSession({
-			guild = guild, settings = settings, player = player, cache = caches[guild],
-			prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
-			serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
-			update = function() CUI:UpdateKillOnSightGuildSync() end,
-		})
-		session = state
-		local withdrawals = self.db.char.kosWithdrawals
-		if withdrawals[guild] then
-			Queue(state, "W", function() withdrawals[guild] = nil end)
-		end
-		watcher:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
-		StartSession(state)
-	end
-	if not applyingProfile and (hadSession or session) then UpdateView() end
+	local changed = session.Update(settings, guild, HasConsent(settings, guild), applyingProfile)
+	if changed and not applyingProfile then UpdateView() end
 end
 
--- Both features use the same chunk transport with distinct consent and storage.
 CUI.GuildSyncTransport = {
 	GuildIdentity = GuildIdentity,
-	SessionStatus = SessionStatus,
-	PlayerKey = PlayerKey,
-	PlayerName = PlayerName,
-	Readable = Readable,
 	Encode = Encode,
 	Decode = Decode,
-	InvalidateRoster = InvalidateRoster,
-	RefreshRoster = RefreshRoster,
-	Receive = Receive,
-	RegisterPrefix = RegisterPrefix,
-	PrepareSession = PrepareSession,
-	StartSession = StartSession,
+	NewSession = NewSession,
 }
