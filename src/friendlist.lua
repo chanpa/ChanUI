@@ -153,12 +153,12 @@ end
 
 local function UpdateFriendsRootText()
 	CreateFriendsTable()
-	CUI:SetFriendsText(CUI:CreateSocialOnlineString("Friends", online))
+	view:SetText(CUI:CreateSocialOnlineString("Friends", online))
 end
 
 local function ShowFriendlist()
 	if online <= 0 then
-		CUI:SetFriendsText(CUI:CreateSocialOnlineString("Friends", 0))
+		view:SetText(CUI:CreateSocialOnlineString("Friends", 0))
 		return
 	end
 
@@ -176,36 +176,6 @@ local function ShowFriendlist()
 	end, ClickOnFriend)
 end
 
-function CUI:SetFriendsFont()
-	view:SetHeaderFont()
-end
-
-function CUI:SetFriendsText(message)
-	view:SetText(message)
-end
-
-function CUI:SetFriendsRootStyle()
-	view:SetStyle()
-end
-
-function CUI:SetFriendsRootPosition()
-	view:SetPosition()
-end
-
-function CUI:UpdateFriendlist()
-	self:SetFriendsFont()
-	self:SetFriendsText()
-	self:SetFriendsRootStyle()
-	self:SetFriendsRootPosition()
-end
-
-function CUI:RefreshFriendlistAppearance()
-	if not view.root then return end
-	view:ReleaseTooltip()
-	self:SetFriendlistFont()
-	self:UpdateFriendlist()
-end
-
 function CUI:DisableFriendlist()
 	view:Destroy()
 	online = 0
@@ -215,10 +185,6 @@ function CUI:DisableFriendlist()
 	self:UnregisterEvent("BN_FRIEND_ACCOUNT_OFFLINE")
 	self:UnregisterEvent("BN_FRIEND_INFO_CHANGED")
 	self:UnregisterEvent("BN_INFO_CHANGED")
-end
-
-function CUI:SetFriendlistFont()
-	view:SetListFont()
 end
 
 function CUI:EnableFriendlist()
@@ -234,7 +200,6 @@ function CUI:EnableFriendlist()
 	self:RegisterEvent("BN_FRIEND_INFO_CHANGED", CreateFriendsTable)
 	self:RegisterEvent("BN_INFO_CHANGED", CreateFriendsTable)
 	self:CreatePopupDialog(POPUP_SET_NOTE_NAME, "Note", "Accept", "Cancel", BNSetFriendNote)
-	self:SetFriendlistFont()
 
 	CreateFriendsTable()
 	view:Create(ShowFriendlist)

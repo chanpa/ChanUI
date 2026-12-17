@@ -9,7 +9,7 @@ local function Contains(actual, expected, context)
 	assert(type(actual) == "string" and actual:find(expected, 1, true), context .. ": expected " .. expected)
 end
 
-local function NewClient(name, network, regionalNames)
+local function NewClient(name, network, regionalNames, loadSocials)
 	local client = {
 		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
 		online = true, profile = "Default", menus = {}, sounds = {}, timers = {},
@@ -252,6 +252,24 @@ local function NewClient(name, network, regionalNames)
 	for _, file in ipairs({ "core", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
+	if loadSocials then
+		libraries["LibQTip-2.0"] = {}
+		env.BNGetNumFriends = function() return 0 end
+		env.C_GuildInfo = { GuildRoster = Noop }
+		for _, file in ipairs({ "social_list", "friendlist_view", "guildlist_view", "friendlist", "guildlist" }) do
+			setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
+		end
+		addon.CreatePopupDialog = Noop
+		addon.CreateSocialRoot = function()
+			local text = { Show = Noop, Hide = Noop, GetText = function() return "Online" end }
+			return { ChanUIHeaderText = text, Show = Noop, Hide = Noop, SetScript = Noop }
+		end
+		addon.SetFont = function(_, text, _, size) text.size = size end
+		addon.CreateSocialListFonts = function(_, _, font) return font.size end
+		addon.UpdateSocialRootText = function(_, text, _, header) text.inset = header.border.inset end
+		addon.UpdateSocialRootStyle = function(_, root, header) root.texture = header.backdrop.texture end
+		addon.UpdateSocialRootPosition = Noop
+	end
 	addon:OnInitialize()
 	addon:OnEnable()
 	client.addon = addon
@@ -365,6 +383,65 @@ local function SettingsPages()
 	monitoring.deathPrompt.set(nil, true)
 	master.set(nil, false)
 	assert(monitoring.deathPrompt.disabled() and monitoring.deathPrompt.get())
+end
+
+local function MatchAppearance(source, target, label, follower)
+	local client = NewClient("Reviewer", { tickers = {} }, false, true)
+	local addon = client.addon
+	local socials = addon.db.profile.socials
+	local options = addon.configOptions.args.socials.args
+	local from, to = options[source].args, options[target].args
+	local link = options[target .. "Appearance"].args.match
+	local view = addon[follower .. "View"]
+	local sorting = { { column = "name", direction = "desc" } }
+	socials[target].sorting = sorting
+	to.positioning.args.anchor.set(nil, "BOTTOM")
+	to.positioning.args.relX.set(nil, 47)
+	options["enable" .. label].set(nil, true)
+	from.header.args.font.args.size.set(nil, 18)
+	Equal(addon[label .. "View"].text.size, 18, "Live source header font")
+	link.set(nil, true)
+	assert(link.get() and to.header.disabled() and to.list.disabled())
+	Equal(to.header.disabledReason, "Matches " .. label .. " appearance", "Link explanation")
+	Equal(to.header.args.font.args.size.get(), 18, "Immediate copy")
+	from.list.args.border.args.size.set(nil, 7)
+	from.list.args.font.args.size.set(nil, 15)
+	from.list.args.backdrop.args.color.set(nil, 0.2, 0.3, 0.4, 1)
+	local color = socials[target].list.backdrop.color
+	assert(color ~= socials[source].list.backdrop.color and color[2] == 0.3)
+	Equal(view.root, nil, "Disabled follower stays dormant")
+	options["enable" .. follower].set(nil, true)
+	Equal(view.text.size, 18, "Copied header font on enable")
+	Equal(view.normalFont, 15, "Copied list font on enable")
+	Equal(to.list.args.border.args.size.get(), 7, "Border follows while disabled")
+	from.header.args.border.args.inset.set(nil, 6)
+	from.header.args.backdrop.args.texture.set(nil, "Paper")
+	Equal(view.text.inset, 6, "Header resized")
+	Equal(view.root.texture, "Paper", "Header restyled")
+	local renders = 0
+	view.tooltip = { IsShown = function() return true end, Hide = Noop, Release = Noop }
+	view.renderTooltip = function() renders = renders + 1 end
+	from.list.args.font.args.size.set(nil, 17)
+	Equal(view.normalFont, 17, "Live list font")
+	Equal(renders, 1, "Open tooltip redrawn")
+	view.tooltip = { IsShown = function() return false end, Hide = Noop, Release = Noop }
+	from.list.args.backdrop.args.texture.set(nil, "Paper")
+	Equal(renders, 1, "Hidden tooltip stays hidden")
+	Equal(to.positioning.args.anchor.get(), "BOTTOM", "Independent anchor")
+	Equal(to.positioning.args.relX.get(), 47, "Independent offset")
+	Equal(socials[target].sorting, sorting, "Independent sorting")
+	client:SwitchProfile("Other")
+	Equal(addon.db.profile.socials.appearanceSource, "", "New Profile starts unlinked")
+	client:SwitchProfile("Default")
+	options = addon.configOptions.args.socials.args
+	Equal(socials.appearanceSource, source, "Restored link")
+	options[target .. "Appearance"].args.match.set(nil, false)
+	options[source].args.list.args.border.args.size.set(nil, 10)
+	Equal(options[target].args.list.args.border.args.size.get(), 7, "Last copy retained after unlink")
+	assert(not options[target].args.list.disabled())
+	options[target .. "Appearance"].args.match.set(nil, true)
+	options[source .. "Appearance"].args.match.set(nil, true)
+	assert(options[source].args.header.disabled() and not options[target].args.header.disabled())
 end
 
 local function BlacklistSettings(client)
@@ -1230,6 +1307,8 @@ local function IndependentGuildSessions()
 end
 
 SettingsPages()
+MatchAppearance("friendlist", "guildlist", "Friendlist", "Guildlist")
+MatchAppearance("guildlist", "friendlist", "Guildlist", "Friendlist")
 PartyWarnings()
 PartyWarningsWithAnUnreadableMember()
 PendingPlacement()
