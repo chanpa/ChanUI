@@ -5,26 +5,7 @@ function CUI:CreateSocialRoot(frameName, headerSettings, onEnter, onRightClick)
 	local root = _G[frameName] or CreateFrame("Frame", frameName, UIParent, "BackdropTemplate")
 	root:SetParent(UIParent)
 	root:ClearAllPoints()
-	local border = headerSettings.border
-	local backdrop = headerSettings.backdrop
-
-	root:SetBackdrop({
-		bgFile = LSM:Fetch("background", backdrop.texture),
-		edgeFile = LSM:Fetch("border", border.name),
-		tile = false,
-		edgeSize = border.size,
-		tileSize = 32,
-		insets = {
-			left = border.inset,
-			right = border.inset,
-			top = border.inset,
-			bottom = border.inset,
-		},
-	})
-	local r, g, b, a = unpack(backdrop.color)
-	root:SetBackdropColor(r, g, b, a)
-	r, g, b, a = unpack(border.color)
-	root:SetBackdropBorderColor(r, g, b, a)
+	self:UpdateSocialRootStyle(root, headerSettings)
 	root:SetClampedToScreen(false)
 	root:EnableMouse(true)
 	root:SetScript("OnEnter", onEnter)
@@ -159,6 +140,45 @@ function CUI:AddSocialSortIndicators(headerRow, columns, sorting, onSort)
 	end)
 end
 
+-- Keep the tables already bound to the follower's settings controls.
+local function CopyInto(target, source)
+	for key in pairs(target) do
+		if source[key] == nil then target[key] = nil end
+	end
+	for key, value in pairs(source) do
+		if type(value) == "table" then
+			if type(target[key]) ~= "table" then target[key] = {} end
+			CopyInto(target[key], value)
+		else
+			target[key] = value
+		end
+	end
+end
+
+function CUI:SyncSocialAppearance(source, section, field)
+	local socials = self.db.profile.socials
+	if socials.appearanceSource ~= source then return end
+	local target, view
+	if source == "friendlist" then
+		target, view = socials.guildlist, self.GuildlistView
+	elseif source == "guildlist" then
+		target, view = socials.friendlist, self.FriendlistView
+	else
+		return
+	end
+
+	if section then
+		CopyInto(target[section][field], socials[source][section][field])
+	else
+		for _, part in ipairs({ "header", "list" }) do
+			for _, key in ipairs({ "font", "border", "backdrop" }) do
+				CopyInto(target[part][key], socials[source][part][key])
+			end
+		end
+	end
+	view:RefreshAppearance(section, field)
+end
+
 local QT = LibStub("LibQTip-2.0")
 
 function CUI:CreateSocialListView(settingsKey, rootName, tooltipName, fontPrefix, headerFontName)
@@ -174,6 +194,8 @@ function CUI:CreateSocialListView(settingsKey, rootName, tooltipName, fontPrefix
 		end)
 		self.text = self.root.ChanUIHeaderText or self.root:CreateFontString(nil, "OVERLAY")
 		self.root.ChanUIHeaderText = self.text
+		self.renderTooltip = onEnter
+		self:SetListFont()
 		self:SetHeaderFont()
 		self:SetPosition()
 	end
@@ -187,11 +209,25 @@ function CUI:CreateSocialListView(settingsKey, rootName, tooltipName, fontPrefix
 		CUI:UpdateSocialRootText(self.text, message or self.text:GetText(), CUI.db.profile.socials[settingsKey].header)
 	end
 
-	function view:SetStyle()
-		CUI:UpdateSocialRootStyle(self.root, CUI.db.profile.socials[settingsKey].header)
+	function view:RefreshAppearance(section, field)
+		if not self.root then return end
+		local settings = CUI.db.profile.socials[settingsKey]
+		if not section or section == "header" then
+			if not field or field == "font" then self:SetHeaderFont() end
+			if field ~= "font" then CUI:UpdateSocialRootStyle(self.root, settings.header) end
+			if field ~= "backdrop" then self:SetText() end
+		end
+		if not section or section == "list" then
+			if not field or field == "font" then self:SetListFont() end
+			if self.tooltip and self.tooltip:IsShown() then
+				self:ReleaseTooltip()
+				self.renderTooltip()
+			end
+		end
 	end
 
 	function view:SetPosition()
+		if not self.root then return end
 		CUI:UpdateSocialRootPosition(self.text, CUI.db.profile.socials[settingsKey].header.positioning)
 	end
 
@@ -229,6 +265,7 @@ function CUI:CreateSocialListView(settingsKey, rootName, tooltipName, fontPrefix
 	end
 
 	function view:Destroy()
+		self.renderTooltip = nil
 		self:ReleaseTooltip()
 		if self.root then
 			self.root:Hide()

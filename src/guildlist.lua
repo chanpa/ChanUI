@@ -109,12 +109,12 @@ end
 
 local function UpdateGuildiesRootText()
 	CreateGuildiesTable()
-	CUI:SetGuildiesText(CUI:CreateSocialOnlineString("Guild", online))
+	view:SetText(CUI:CreateSocialOnlineString("Guild", online))
 end
 
 local function ShowGuildlist()
 	if online <= 0 then
-		CUI:SetGuildiesText(CUI:CreateSocialOnlineString("Guild", 0))
+		view:SetText(CUI:CreateSocialOnlineString("Guild", 0))
 		return
 	end
 
@@ -123,36 +123,6 @@ local function ShowGuildlist()
 		CUI:CycleSocialSort(sorting, column)
 		ShowGuildlist()
 	end, ClickOnGuildie)
-end
-
-function CUI:SetGuildiesFont()
-	view:SetHeaderFont()
-end
-
-function CUI:SetGuildiesText(message)
-	view:SetText(message)
-end
-
-function CUI:SetGuildiesRootStyle()
-	view:SetStyle()
-end
-
-function CUI:SetGuildiesRootPosition()
-	view:SetPosition()
-end
-
-function CUI:UpdateGuildlist()
-	self:SetGuildiesFont()
-	self:SetGuildiesText()
-	self:SetGuildiesRootStyle()
-	self:SetGuildiesRootPosition()
-end
-
-function CUI:RefreshGuildlistAppearance()
-	if not view.root then return end
-	view:ReleaseTooltip()
-	self:SetGuildlistFont()
-	self:UpdateGuildlist()
 end
 
 function CUI:DisableGuildlist()
@@ -167,10 +137,6 @@ function CUI:DisableGuildlist()
 	self:UnregisterEvent("PLAYER_GUILD_UPDATE")
 end
 
-function CUI:SetGuildlistFont()
-	view:SetListFont()
-end
-
 function CUI:EnableGuildlist()
 	if not self.db.profile.socials.enableGuildlist then
 		self:DisableGuildlist()
@@ -181,7 +147,6 @@ function CUI:EnableGuildlist()
 	C_GuildInfo.GuildRoster()
 	self:RegisterEvent("GUILD_ROSTER_UPDATE", UpdateGuildiesRootText)
 	self:RegisterEvent("PLAYER_GUILD_UPDATE", UpdateGuildiesRootText)
-	self:SetGuildlistFont()
 
 	CreateGuildiesTable()
 	view:Create(ShowGuildlist)
