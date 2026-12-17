@@ -12,7 +12,7 @@ end
 local function NewClient(name, network, regionalNames, loadSocials)
 	local client = {
 		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
-		online = true, profile = "Default", menus = {}, sounds = {}, timers = {},
+		online = true, profile = "Default", menus = {}, menuCallbacks = {}, sounds = {}, timers = {},
 	}
 	local addon = {}
 	local function Print(_, ...)
@@ -116,6 +116,7 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		UnitName = function(unit)
 			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
 		end,
+		UnitCanAttack = function() return false end,
 		UnitIsEnemy = function(_, unit) return unit == "target" end,
 		UnitFullName = function(unit)
 			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
@@ -144,8 +145,16 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		GetTime = function() return network and network.time or 0 end,
 		GetServerTime = function() return 100000 + (network and network.time or 0) end,
 		Menu = { ModifyMenu = function(tag, callback)
-			client.menus[tag] = callback
-			return { Unregister = function() client.menus[tag] = nil end }
+			local callbacks = client.menuCallbacks[tag] or {}
+			client.menuCallbacks[tag] = callbacks
+			callbacks[callback] = true
+			client.menus[tag] = function(...)
+				for build in pairs(callbacks) do build(...) end
+			end
+			return { Unregister = function()
+				callbacks[callback] = nil
+				if not next(callbacks) then client.menus[tag] = nil end
+			end }
 		end },
 		Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 1 } },
 		C_ChatInfo = {
@@ -543,6 +552,33 @@ local function PartyWarningsWithAnUnreadableMember()
 	client.units.raid3 = { "Scout", "OtherRealm", "Player-1-000001" }
 	client:Fire("GROUP_ROSTER_UPDATE")
 	Equal(#client.messages, 2, "An unrelated unreadable member does not hide a departure")
+end
+
+local function TargetMenu(regionalNames)
+	local client = NewClient("Reviewer", nil, regionalNames)
+	client.units.target = { "Scout", regionalNames and "Surname" or "OtherRealm" }
+	EnableBlacklist(client, true)
+	local function CheckMenu(expected, message)
+		local actions, dividers = {}, 0
+		client.menus.MENU_UNIT_TARGET(nil, {
+			CreateDivider = function() dividers = dividers + 1 end,
+			CreateButton = function(_, label)
+				actions[#actions + 1] = label:find("Allied-player Blacklist", 1, true) and "Blacklist" or "KOS"
+			end,
+		}, { unit = "target" })
+		Equal(table.concat(actions), expected, message)
+		Equal(dividers, #actions, "No stray divider")
+	end
+	CheckMenu("", "Hostile target with KOS disabled")
+	client.addon.db.profile.killOnSight.active = true
+	client.addon:UpdateKillOnSight()
+	CheckMenu("KOS", "Hostile target with both features enabled")
+	client.env.UnitIsEnemy = function() return false end
+	CheckMenu("Blacklist", "Friendly cross-faction target")
+	client.env.UnitCanAttack = function() return true end
+	CheckMenu("KOS", "Attackable target")
+	client.env.UnitCanAttack = function() return client.secret end
+	CheckMenu("", "Restricted attackability")
 end
 
 local function ContextMenuAndProfiles(regionalNames)
@@ -1409,6 +1445,8 @@ PartyWarningsWithAnUnreadableMember()
 PendingPlacement()
 ProfileWindow()
 ProfileBindings()
+TargetMenu(false)
+TargetMenu(true)
 ContextMenuAndProfiles(false)
 ContextMenuAndProfiles(true)
 GuildSnapshots()

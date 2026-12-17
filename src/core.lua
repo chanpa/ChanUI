@@ -42,6 +42,25 @@ function CUI:ColorText(hex, message)
 	return "|c" .. hex .. tostring(message) .. "|r"
 end
 
+local function UnitPredicate(predicate, ...)
+	if type(predicate) ~= "function" then return nil end
+	local ok, result = pcall(predicate, ...)
+	if not ok or (issecretvalue and issecretvalue(result)) or type(result) ~= "boolean" then return nil end
+	return result
+end
+
+-- Only a confirmed non-hostile player returns false. Unknown units get neither menu action.
+function CUI:IsOpposingPlayer(unit)
+	if (issecretvalue and issecretvalue(unit)) or type(unit) ~= "string" then return nil end
+	if not UnitPredicate(UnitIsPlayer, unit) then return nil end
+	local enemy = UnitPredicate(UnitIsEnemy, "player", unit)
+	if enemy then return true end
+	local attackable = UnitPredicate(UnitCanAttack, "player", unit)
+	if attackable then return true end
+	if enemy == false and attackable == false then return false end
+	return nil
+end
+
 function CUI:FormatContextMenuLabel(label)
 	return self:ColorText("ff479bff", "CUI:") .. " " .. label
 end

@@ -205,9 +205,7 @@ local function AddMenuItem(_, rootDescription, context)
 	local unit = context.unit
 	if IsSecret(unit) then return end
 	if unit == nil then unit = context.unitToken end
-	if IsSecret(unit) or type(unit) ~= "string" then return end
-	local ok, isPlayer = pcall(UnitIsPlayer, unit)
-	if not ok or IsSecret(isPlayer) or not isPlayer then return end
+	if CUI:IsOpposingPlayer(unit) ~= false then return end
 	local name, realm = UnitIdentity(unit)
 	if not name then return end
 	local playerName, playerRealm = UnitIdentity("player")
