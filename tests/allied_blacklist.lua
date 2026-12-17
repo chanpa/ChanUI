@@ -12,7 +12,7 @@ end
 local function NewClient(name, network, regionalNames)
 	local client = {
 		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
-		online = true, profile = "Default", menus = {}, sounds = {},
+		online = true, profile = "Default", menus = {}, sounds = {}, timers = {},
 	}
 	local addon = {}
 	local function Print(_, ...)
@@ -69,6 +69,14 @@ local function NewClient(name, network, regionalNames)
 				self.profile, db.profile = nextProfile, profiles[nextProfile]
 				callbacks.OnProfileChanged()
 			end
+			local function ReplaceProfile(source, event)
+				local values = CopyDefaults(source)
+				for key in pairs(db.profile) do db.profile[key] = nil end
+				for key, value in pairs(values) do db.profile[key] = value end
+				callbacks[event]()
+			end
+			function client:CopyProfile(source) ReplaceProfile(profiles[source], "OnProfileCopied") end
+			function client:ResetProfile() ReplaceProfile(defaults.profile, "OnProfileReset") end
 			return db
 		end },
 		["AceDBOptions-3.0"] = { GetOptionsTable = function() return {} end },
@@ -145,7 +153,19 @@ local function NewClient(name, network, regionalNames)
 				return 0
 			end,
 		},
+		UnitIsDeadOrGhost = function() return client.dead end,
+		UnitIsGhost = function() return false end,
+		IsInInstance = function() return client.pvp, client.pvp and "pvp" or "none" end,
+		C_DeathRecap = { GetRecapEvents = function()
+			return { { sourceGUID = "Player-1", sourceName = "Attacker", amount = 5 } }
+		end },
 		C_Timer = {
+			NewTimer = function(delay, callback)
+				local timer = { delay = delay, callback = callback }
+				function timer:Cancel() self.cancelled = true end
+				table.insert(client.timers, timer)
+				return timer
+			end,
 			NewTicker = function(_, callback)
 				local ticker = { callback = callback }
 				function ticker:Cancel() self.cancelled = true end
@@ -158,10 +178,42 @@ local function NewClient(name, network, regionalNames)
 	env._G = env
 	client.secret = setmetatable({}, { __tostring = function() error("Formatted a secret identity") end })
 
-	function env.CreateFrame()
+	function client:RunTimers(delay)
+		local count = 0
+		for _, timer in ipairs(self.timers) do
+			if timer.delay == delay and not timer.cancelled then
+				timer:Cancel()
+				timer.callback()
+				count = count + 1
+			end
+		end
+		return count
+	end
+
+	local function Widget()
+		return {
+			SetFont = Noop, SetColorTexture = Noop, SetPoint = Noop, SetTexture = Noop, SetVertexColor = Noop, SetAllPoints = Noop,
+			SetJustifyH = Noop, SetJustifyV = Noop, SetWordWrap = Noop, SetTextColor = Noop,
+			SetShadowColor = Noop, SetShadowOffset = Noop, SetShown = Noop,
+			SetText = function(self, text) self.text = text end,
+		}
+	end
+	function env.CreateFrame(_, frameName)
 		local frame = { events = {}, scripts = {} }
 		client.frames[#client.frames + 1] = frame
-		frame.Hide = Noop
+		if frameName then client[frameName] = frame end
+		for _, method in ipairs({
+			"SetSize", "SetWidth", "SetHeight", "SetAutoFocus", "SetTextInsets", "SetFont", "SetTextColor", "SetClampedToScreen", "SetBackdrop",
+			"SetBackdropColor", "SetBackdropBorderColor", "ClearAllPoints", "SetPoint", "SetScrollChild",
+			"EnableMouseWheel", "SetVerticalScroll", "ClearFocus", "SetText", "SetAlpha", "SetEnabled",
+		}) do frame[method] = Noop end
+		function frame:SetFrameStrata(strata)
+			if strata == "DIALOG" then client.prompt = self end
+		end
+		frame.CreateTexture, frame.CreateFontString = Widget, Widget
+		function frame:SetShown(value) self.shown = value end
+		function frame:Show() self.shown = true end
+		function frame:Hide() self.shown = false end
 		function frame:RegisterEvent(event) self.events[event] = true end
 		function frame:UnregisterEvent(event) self.events[event] = nil end
 		function frame:UnregisterAllEvents() self.events = {} end
@@ -586,6 +638,126 @@ local function GuildSnapshots()
 	assert(not BlacklistSettings(recipient).guildSync.args.enabled.get(), "Another guild needs its own consent")
 end
 
+local function NearbyNameUpdates()
+	local client = NewGuildNetwork():AddClient("Reviewer")
+	local addon = client.addon
+	local monitoring = addon.configOptions.args.killOnSight.args.monitoring.args
+	monitoring.active.set(nil, true)
+	monitoring.enabled.set(nil, true)
+	assert(addon:AddKillOnSightEntry("Scout", "character"))
+	client.env.UnitIsEnemy = function() return true end
+	client.units.arena1 = { "Scout" }
+	client:Fire("UNIT_NAME_UPDATE", "arena1")
+	Equal(#client.messages, 0, "Arena opponent outside Nearby Alerts scope")
+	client.secret = "nameplate1"
+	client.units.nameplate1 = { "Scout" }
+	client:Fire("UNIT_NAME_UPDATE", "nameplate1")
+	Equal(#client.messages, 0, "Restricted unit token cannot trigger an alert")
+	client:Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+	Equal(#client.messages, 0, "Restricted nameplate token cannot trigger an alert")
+	client.secret = {}
+	for index, unit in ipairs({ "nameplate1", "target", "focus", "mouseover" }) do
+		client.units[unit] = { "Scout" }
+		client:Fire("UNIT_NAME_UPDATE", unit)
+		Equal(#client.messages, index, "Readable name update on " .. unit)
+		client.units[unit] = nil
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+end
+
+local function KillOnSightActivation()
+	local network = NewGuildNetwork()
+	local client = network:AddClient("Reviewer")
+	local addon = client.addon
+	local function Set(key, value)
+		addon.configOptions.args.killOnSight.args.monitoring.args[key].set(nil, value)
+	end
+	local function Die(expected)
+		client.dead = true
+		client:Fire("PLAYER_DEAD")
+		Equal(client:RunTimers(0), expected, "Death recap callbacks")
+	end
+
+	client.units.target = { "Scout" }
+	assert(not client.menus.MENU_UNIT_TARGET)
+	Die(0)
+	Set("active", true)
+	local actions = {}
+	client.menus.MENU_UNIT_TARGET(nil, {
+		CreateDivider = Noop,
+		CreateButton = function(_, _, click) table.insert(actions, click) end,
+	}, { unit = "target" })
+	Equal(#actions, 1, "Menu without Nearby Alerts")
+	actions[1]()
+	Equal(#client.messages, 0, "Menu edits while monitoring is disabled")
+	Set("deathPrompt", true)
+	client.pvp = true
+	Die(0)
+	client.pvp = false
+	Die(1)
+	assert(client.prompt.shown)
+	Equal(client.prompt.identity.text, "Attacker", "Death prompt without Nearby Alerts")
+	Set("deathPrompt", false)
+	assert(not client.prompt.shown)
+	Equal(#network.tickers, 0, "Master does not grant consent")
+	addon.configOptions.args.killOnSight.args.guildSync.args.enabled.set(nil, true)
+	network:Advance(3)
+	assert(network.sent > 0)
+	Die(0)
+
+	local settings = addon.db.profile.killOnSight
+	settings.alert.sound = "Test Alert"
+	addon.configOptions.args.killOnSight.args.guildSync.args.enabled.set(nil, false)
+	network:Advance(1) -- Deliver the explicit withdrawal before checking master suspension.
+	Set("enabled", true)
+	Die(0)
+	Set("enabled", true)
+	Set("active", true)
+	assert(addon:SetKillOnSightEntryReason(settings.entries[1], "New reason"))
+	Equal(#client.messages, 1, "Setting reapplication and edits preserve alert history")
+	client.units.target = nil
+	client:Fire("PLAYER_TARGET_CHANGED")
+	client.units.target = { "Scout" }
+	client:Fire("PLAYER_TARGET_CHANGED")
+	Equal(#client.messages, 2, "Returning target alerts once")
+	Equal(#client.sounds, 1, "Edit preserves sound cooldown")
+	Set("deathPrompt", true)
+	addon.configOptions.args.killOnSight.args.guildSync.args.enabled.set(nil, true)
+	local frameCount = #client.frames
+	for cycle = 1, 2 do
+		client:Fire("PLAYER_DEAD")
+		Set("active", false)
+		assert(not client.menus.MENU_UNIT_TARGET and not client.ChanUIKillOnSightAlert.shown)
+		assert(settings.enabled and settings.deathPrompt and next(settings.guildSync))
+		client:Fire("PLAYER_TARGET_CHANGED")
+		Die(0)
+		Equal(client:RunTimers(5), 0, "Screen alert cancelled")
+		local sent = network.sent
+		network:Advance(8)
+		Equal(network.sent, sent, "Master pauses sharing")
+		Set("active", true)
+		Equal(#client.frames, frameCount, "Re-enable reuses frames")
+		Equal(#client.sounds, cycle + 1, "One sound on re-enable")
+		Equal(#client.messages, cycle + 2, "One chat alert on re-enable")
+		Die(1)
+		Set("active", true)
+		assert(client.prompt.shown)
+	end
+
+	client:SwitchProfile("Other")
+	assert(not client.prompt.shown)
+	client.prompt.actions.character.scripts.OnClick()
+	Equal(#addon.db.profile.killOnSight.entries, 0, "Old prompt cannot write into new Profile")
+	client:CopyProfile("Default")
+	Die(1)
+	client:CopyProfile("Default")
+	assert(not client.prompt.shown)
+	client:Fire("PLAYER_DEAD")
+	client:ResetProfile()
+	Die(0)
+	assert(not client.menus.MENU_UNIT_TARGET and not client.ChanUIKillOnSightAlert.shown)
+end
+
 local function KillListEdits()
 	local network = NewGuildNetwork()
 	local reviewer = network:AddClient("Reviewer")
@@ -602,7 +774,7 @@ local function KillListEdits()
 	settings.enabled, settings.alert.chat, settings.alert.screen.enabled = true, true, false
 	settings.alert.sound = ""
 	reviewer.units.target = { "Scout" }
-	addon:UpdateKillOnSightMonitor()
+	addon:UpdateKillOnSight()
 	local function MenuActions()
 		local buttons = {}
 		reviewer.menus.MENU_UNIT_TARGET(nil, {
@@ -723,7 +895,11 @@ local function KillListEditor()
 		"SetAutoFocus", "SetTextInsets", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "RegisterForClicks",
 	}) do methods[method] = Noop end
 	local create = env.CreateFrame
-	function env.CreateFrame() return setmetatable(create(), { __index = methods }) end
+	function env.CreateFrame()
+		local frame = create()
+		for key, method in pairs(methods) do frame[key] = method end
+		return frame
+	end
 	methods.CreateTexture, methods.CreateFontString = env.CreateFrame, env.CreateFrame
 
 	reviewer.addon:AddKillOnSightEntry("Scout", "character", "Personal")
@@ -972,6 +1148,8 @@ ContextMenuAndProfiles(false)
 ContextMenuAndProfiles(true)
 GuildSnapshots()
 GuildRosterAuthority()
+NearbyNameUpdates()
+KillOnSightActivation()
 KillListEdits()
 KillListEditor()
 KillOnSightGuildSnapshots()
