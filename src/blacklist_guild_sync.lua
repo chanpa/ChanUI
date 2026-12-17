@@ -2,7 +2,6 @@ local CUI = CUI
 local Transport = CUI.GuildSyncTransport
 local Identity = CUI.BlacklistIdentity
 local PREFIX = "ChanUIBL1"
-local session, watcher
 
 local function Serialize(entries)
 	local lines = {}
@@ -32,6 +31,22 @@ local function Deserialize(blob)
 	return entries
 end
 
+local session = Transport.NewSession({
+	prefix = PREFIX, serialize = Serialize, deserialize = Deserialize,
+	cache = function(settings, guild)
+		settings.guildCache[guild] = settings.guildCache[guild] or {}
+		return settings.guildCache[guild]
+	end,
+	changed = function()
+		CUI:BlacklistEntriesChanged(true)
+		CUI:RefreshBlacklistOptions()
+	end,
+	update = function()
+		if CUI:UpdateBlacklistGuildSync() then CUI:RefreshBlacklistOptions() end
+	end,
+	statusChanged = function() CUI:RefreshBlacklistOptions(true) end,
+})
+
 local function HasConsent(settings, guild)
 	return guild ~= nil and settings.guildSync[guild] == CUI.db:GetCurrentProfile()
 end
@@ -52,10 +67,8 @@ function CUI:GetBlacklistGuildSyncSettings()
 		status = "Guild sync is paused."
 	elseif not settings.active then
 		status = "Enable the Allied-player Blacklist to sync."
-	elseif session and session.settings == settings and session.guild == guild then
-		status = Transport.SessionStatus(session)
 	else
-		status = "Guild sync is unavailable."
+		status = session.Status()
 	end
 	return guild, name, consent, status
 end
@@ -76,62 +89,11 @@ function CUI:PurgeBlacklistGuildContributions()
 end
 
 function CUI:BlacklistGuildEntriesChanged()
-	if session then session.publish = true end
+	session.RequestPublication()
 end
 
-local function OnSyncEvent(_, event, prefix, message, channel, sender)
-	if not session or Transport.GuildIdentity() ~= session.guild then return end
-	if event == "GUILD_ROSTER_UPDATE" then
-		local hadRoster = session.roster ~= nil
-		Transport.RefreshRoster(session)
-		if hadRoster ~= (session.roster ~= nil) then CUI:RefreshBlacklistOptions(true) end
-		return
-	end
-	if Transport.Readable(prefix) and prefix == PREFIX and Transport.Readable(channel) and channel == "GUILD" then
-		Transport.Receive(session, message, sender)
-	end
-end
-
-local function GuildSyncChanged()
-	CUI:BlacklistEntriesChanged(true)
-	CUI:RefreshBlacklistOptions()
-end
-
-local function UpdateGuildSync()
-	CUI:UpdateBlacklist()
-	CUI:RefreshBlacklistOptions()
-end
-
-function CUI:InvalidateBlacklistGuildRoster()
-	if not session then return end
-	Transport.InvalidateRoster(session)
-	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
-end
-
-function CUI:UpdateBlacklistGuildSync()
+function CUI:UpdateBlacklistGuildSync(applyingProfile)
 	local settings = self.db.profile.blacklist
-	local guild = settings.active and Transport.GuildIdentity()
-	local canSync = settings.active and HasConsent(settings, guild)
-	if session and canSync and session.settings == settings and session.guild == guild then return end
-	if session then session.ticker:Cancel() end
-	session = nil
-	if watcher then
-		watcher:UnregisterAllEvents()
-		watcher:SetScript("OnEvent", nil)
-	end
-	if not canSync then return end
-	local player = Transport.PlayerKey(Transport.PlayerName())
-	if not player or not Transport.RegisterPrefix(PREFIX) then return end
-
-	settings.guildCache[guild] = settings.guildCache[guild] or {}
-	session = Transport.PrepareSession({
-		guild = guild, settings = settings, player = player, cache = settings.guildCache[guild],
-		prefix = PREFIX, serialize = Serialize, deserialize = Deserialize,
-		changed = GuildSyncChanged, update = UpdateGuildSync,
-	})
-	watcher = watcher or CreateFrame("Frame")
-	watcher:SetScript("OnEvent", OnSyncEvent)
-	watcher:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
-	watcher:RegisterEvent("GUILD_ROSTER_UPDATE")
-	Transport.StartSession(session)
+	local guild = settings.active and Transport.GuildIdentity() or nil
+	return session.Update(settings, guild, HasConsent(settings, guild), applyingProfile)
 end
