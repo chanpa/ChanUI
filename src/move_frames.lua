@@ -60,10 +60,10 @@ local function SetPoints(frame, points)
 	for _, point in ipairs(points) do frame:SetPoint(unpack(point, 1, point.n)) end
 end
 
-local function ChangePoints(frame, points)
-	local before = Capture(frame)
-	if pcall(SetPoints, frame, points) then return true end
-	pcall(SetPoints, frame, before)
+local function HasProtectedDestination(points)
+	for _, point in ipairs(points) do
+		if point[2] and IsProtected(point[2]) then return true end
+	end
 	return false
 end
 
@@ -80,11 +80,21 @@ local function DependsOn(frame, source, visited)
 	return false
 end
 
-function CUI:ValidateFramePlacement(draft, previous)
+-- Check both sides of the change, including the anchors that would be detached.
+local function ChangePoints(frame, points, destination)
+	local combat = InCombatLockdown()
+	if combat and (IsProtected(frame) or HasProtectedDestination(points)) then return nil, true end
+	local before = Capture(frame)
+	if combat and HasProtectedDestination(before) then return nil, true end
+	if destination and DependsOn(destination, frame, {}) then return end
+	if pcall(SetPoints, frame, points) then return before end
+	pcall(SetPoints, frame, before)
+end
+
+local function ValidateFramePlacement(entries, draft, previous)
 	local name = strtrim(draft.name or "")
 	local destination = draft.kind == "named" and strtrim(draft.destination or "") or nil
 	local x, y = tonumber(draft.x), tonumber(draft.y)
-	local entries = self.db.profile.moveFrames.entries
 	if name == "" then return nil, "Enter a frame name." end
 	if name == "UIParent" or name == "WorldFrame" then return nil, "Choose a frame other than the screen root." end
 	if entries[name] and name ~= previous then return nil, "That frame already has a placement." end
@@ -115,6 +125,30 @@ function CUI:ValidateFramePlacement(draft, previous)
 	}
 end
 
+-- Each accepted edit replaces the entry, even when the name stays the same.
+function CUI:IsCurrentFramePlacement(target)
+	return self.db.profile.moveFrames == target.settings and
+		(not target.name or (target.entry and target.settings.entries[target.name] == target.entry))
+end
+
+function CUI:SaveFramePlacement(target, draft)
+	if not self:IsCurrentFramePlacement(target) then return nil, "Placement changed. Reopen the editor." end
+	local entries = target.settings.entries
+	local entry, problem = ValidateFramePlacement(entries, draft, target.name)
+	if not entry then return nil, problem end
+	if target.name then entries[target.name] = nil end
+	entries[entry.name] = entry
+	self:UpdateMoveFrames()
+	return entry
+end
+
+function CUI:RemoveFramePlacement(target)
+	if not target.name or not self:IsCurrentFramePlacement(target) then return false end
+	target.settings.entries[target.name] = nil
+	self:UpdateMoveFrames()
+	return true
+end
+
 function CUI:GetFramePlacementStatus(name)
 	local settings = self.db.profile.moveFrames
 	if not settings.entries[name].enabled then return "Disabled" end
@@ -133,12 +167,9 @@ function CUI:UpdateMoveFrames()
 	for name, state in pairs(moved) do
 		local current = _G[name]
 		if state.profile ~= settings or not active[name] or IsSecret(current) or current ~= state.frame then
-			if InCombatLockdown() and IsProtected(state.frame) then
-				pending = true
-			else
-				local ok, restored = pcall(ChangePoints, state.frame, state.original)
-				if ok and restored then moved[name] = nil end
-			end
+			local ok, restored, deferred = pcall(ChangePoints, state.frame, state.original)
+			if ok and restored then moved[name] = nil end
+			if deferred then pending = true end
 		end
 	end
 
@@ -174,23 +205,23 @@ function CUI:UpdateMoveFrames()
 			statuses[name] = "Applied"
 			return true
 		end
-		if InCombatLockdown() and (IsProtected(frame) or IsProtected(relative)) then
+		local points = { { n = 5, entry.point, relative, entry.relativePoint, entry.x, entry.y } }
+		local ok, before, deferred = pcall(ChangePoints, frame, points, relative)
+		if deferred then
 			pending = true
 			statuses[name] = "Waiting for combat to end"
 			return false
 		end
-
-		local ok, applied = pcall(function()
-			if DependsOn(relative, frame, {}) then return false end
-			local original = state and state.original or Capture(frame)
-			if not ChangePoints(frame, { { n = 5, entry.point, relative, entry.relativePoint, entry.x, entry.y } }) then
-				return false
-			end
-			moved[name] = { frame = frame, original = original, profile = settings, entry = entry, relative = relative }
-			return true
-		end)
-		statuses[name] = ok and applied and "Applied" or "Unable to anchor safely"
-		return ok and applied
+		if not ok or not before then
+			statuses[name] = "Unable to anchor safely"
+			return false
+		end
+		moved[name] = {
+			frame = frame, original = state and state.original or before,
+			profile = settings, entry = entry, relative = relative,
+		}
+		statuses[name] = "Applied"
+		return true
 	end
 
 	for name in pairs(active) do Apply(name) end
