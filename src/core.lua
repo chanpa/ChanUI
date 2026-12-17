@@ -20,9 +20,7 @@ function CUI:ApplyCurrentProfile()
 	self:UpdateGossipAutoclick()
 	self:EnableStaticPopupAutoAccept()
 	self:UpdateMoveFrames()
-	self:UpdateKillOnSightGuildSync(true)
-	self:UpdateKillOnSightMonitor()
-	self:UpdateKillOnSightDeathPrompt()
+	self:UpdateKillOnSight(true)
 	self:UpdateBlacklist()
 end
 
