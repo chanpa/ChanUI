@@ -20,10 +20,8 @@ function CUI:ApplyCurrentProfile()
 	self:UpdateGossipAutoclick()
 	self:EnableStaticPopupAutoAccept()
 	self:UpdateMoveFrames()
-	self:UpdateKillOnSightGuildSync(true)
-	self:UpdateKillOnSightMonitor()
-	self:UpdateKillOnSightDeathPrompt()
-	self:UpdateBlacklist()
+	self:UpdateKillOnSight(true)
+	self:UpdateBlacklist(true)
 end
 
 ---@param fs FontString

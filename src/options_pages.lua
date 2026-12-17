@@ -61,7 +61,7 @@ Pages.Navigation = {
 			return { entryForm = args.entryForm, entries = args.entries }
 		end },
 		{ key = "settings", label = "Settings", page = function(args)
-			return { groups = { args.monitoring, args.guildSync } }
+			return { groups = { args.monitoring, args.guildSync }, liveGuildSync = args.guildSync }
 		end },
 	} },
 	{ key = "tweaks", label = "Tweaks", tabs = {
