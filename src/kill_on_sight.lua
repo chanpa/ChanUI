@@ -3,7 +3,8 @@ local UI = CUI.OptionsUI
 
 local SOUND_COOLDOWN = 5
 
-local monitor
+local monitor, RescanUnits
+local monitoring = false
 local alertedUnits = {}
 local alertedIdentityCounts = {}
 local soundCooldowns = {}
@@ -111,15 +112,10 @@ function CUI:GetKillOnSightEntries()
 	return rows
 end
 
-function CUI:ResetKillOnSightProfileState()
-	killList = nil
-	self:SetKillOnSightPreview(false)
-end
-
 function CUI:KillOnSightEntriesChanged(fromGuild)
 	killList = nil
 	if not fromGuild then self:KillOnSightGuildEntriesChanged() end
-	self:UpdateKillOnSightMonitor(true)
+	RescanUnits()
 	RefreshDeathActions()
 	self:NotifyKillListEditors()
 end
@@ -465,67 +461,56 @@ local function CheckNameplate(unit)
 	end
 end
 
-local function ScanVisibleNameplates()
-	if not UnitExists then
-		return
-	end
-	for index = 1, 40 do
-		local unit = "nameplate" .. index
-		if UnitExists(unit) then
-			CheckNameplate(unit)
+RescanUnits = function()
+	if not monitoring then return end
+	if UnitExists then
+		for index = 1, 40 do
+			local unit = "nameplate" .. index
+			if UnitExists(unit) then CheckNameplate(unit) end
 		end
+	end
+	CheckNameplate("target")
+	CheckNameplate("focus")
+	CheckNameplate("mouseover")
+end
+
+local function OnMonitorEvent(_, event, unit)
+	if event == "PLAYER_GUILD_UPDATE" then
+		RescanUnits()
+	elseif event == "PLAYER_TARGET_CHANGED" then
+		CheckNameplate("target")
+	elseif event == "PLAYER_FOCUS_CHANGED" then
+		CheckNameplate("focus")
+	elseif event == "UPDATE_MOUSEOVER_UNIT" then
+		CheckNameplate("mouseover")
+	elseif not IsReadable(unit) then
+		return
+	elseif event == "NAME_PLATE_UNIT_ADDED" then
+		CheckNameplate(unit)
+	elseif event == "NAME_PLATE_UNIT_REMOVED" then
+		ClearUnitAlert(unit)
+	elseif event == "UNIT_NAME_UPDATE" and (unit == "target" or unit == "focus"
+		or unit == "mouseover" or unit:match("^nameplate%d+$")) then
+		CheckNameplate(unit)
 	end
 end
 
-function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
-	local settings = self.db.profile.killOnSight
-	UpdateKillOnSightMenu(settings.active)
-	if not settings.active or not settings.enabled then
-		if monitor then
-			monitor:UnregisterAllEvents()
-			monitor:SetScript("OnEvent", nil)
-			monitor:Hide()
-			monitor = nil
-		end
-		wipe(alertedUnits)
-		wipe(alertedIdentityCounts)
-		wipe(soundCooldowns)
-		if not settings.active then
-			previewActive = false
-		end
-		alertGeneration = alertGeneration + 1
-		if alertTimer then alertTimer:Cancel(); alertTimer = nil end
-		if not previewActive then
-			if alertFrame then alertFrame:Hide() end
-		end
-		return
-	end
-
-	if not monitor then
-		monitor = CreateFrame("Frame")
-		monitor:SetScript("OnEvent", function(_, event, unit)
-			if event == "NAME_PLATE_UNIT_ADDED" then
-				CheckNameplate(unit)
-			elseif event == "NAME_PLATE_UNIT_REMOVED" then
-				ClearUnitAlert(unit)
-			elseif event == "PLAYER_GUILD_UPDATE" then
-				ScanVisibleNameplates()
-				CheckNameplate("target")
-				CheckNameplate("focus")
-				CheckNameplate("mouseover")
-			elseif event == "PLAYER_TARGET_CHANGED" then
-				CheckNameplate("target")
-			elseif event == "PLAYER_FOCUS_CHANGED" then
-				CheckNameplate("focus")
-			elseif event == "UPDATE_MOUSEOVER_UNIT" then
-				CheckNameplate("mouseover")
-			elseif unit then
-				CheckNameplate(unit)
-			end
-		end)
-	end
-
+local function StopMonitoring()
+	if not monitoring then return end
+	monitoring = false
 	monitor:UnregisterAllEvents()
+	monitor:SetScript("OnEvent", nil)
+	monitor:Hide()
+	wipe(alertedUnits)
+	wipe(alertedIdentityCounts)
+	wipe(soundCooldowns)
+end
+
+local function StartMonitoring()
+	if monitoring then return end
+	monitoring = true
+	monitor = monitor or CreateFrame("Frame")
+	monitor:SetScript("OnEvent", OnMonitorEvent)
 	monitor:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	monitor:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 	monitor:RegisterEvent("UNIT_NAME_UPDATE")
@@ -533,15 +518,7 @@ function CUI:UpdateKillOnSightMonitor(keepAlertedUnits)
 	monitor:RegisterEvent("PLAYER_TARGET_CHANGED")
 	monitor:RegisterEvent("PLAYER_FOCUS_CHANGED")
 	monitor:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-	if not keepAlertedUnits then
-		wipe(alertedUnits)
-		wipe(alertedIdentityCounts)
-		wipe(soundCooldowns)
-	end
-	ScanVisibleNameplates()
-	CheckNameplate("target")
-	CheckNameplate("focus")
-	CheckNameplate("mouseover")
+	RescanUnits()
 end
 
 local DEATH_ACCENT = { 1, 0.43, 0.39 }
@@ -813,17 +790,43 @@ local function OnDeathEvent(_, event)
 	end
 end
 
-function CUI:UpdateKillOnSightDeathPrompt()
-	ClearDeathPrompt()
-	if deathEvents then deathEvents:UnregisterAllEvents() end
-	local settings = self.db.profile.killOnSight
-	if not settings.active or not settings.deathPrompt or not (C_DeathRecap and C_DeathRecap.GetRecapEvents) then return end
-	if not deathEvents then
-		deathEvents = CreateFrame("Frame")
-		deathEvents:SetScript("OnEvent", OnDeathEvent)
+local watchingDeaths = false
+
+local function WatchDeaths(enabled)
+	if enabled == watchingDeaths then return end
+	watchingDeaths = enabled
+	if not enabled then
+		deathEvents:UnregisterAllEvents()
+		deathEvents:SetScript("OnEvent", nil)
+		deathEvents:Hide()
+		ClearDeathPrompt()
+		return
 	end
+	deathEvents = deathEvents or CreateFrame("Frame")
+	deathEvents:SetScript("OnEvent", OnDeathEvent)
 	deathEvents:RegisterEvent("PLAYER_DEAD")
 	deathEvents:RegisterEvent("PLAYER_ALIVE")
 	deathEvents:RegisterEvent("PLAYER_UNGHOST")
 	deathEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+end
+
+function CUI:UpdateKillOnSight(applyingProfile)
+	local settings = self.db.profile.killOnSight
+	local nearby = settings.active and settings.enabled
+	local deaths = settings.active and settings.deathPrompt and C_DeathRecap and type(C_DeathRecap.GetRecapEvents) == "function"
+
+	if applyingProfile then killList = nil end
+	if applyingProfile or not deaths then WatchDeaths(false) end
+	if applyingProfile or not settings.active then
+		self:SetKillOnSightPreview(false)
+	elseif monitoring and not nearby then
+		self:SetKillOnSightPreview(previewActive)
+	end
+	if applyingProfile or not nearby then StopMonitoring() end
+
+	UpdateKillOnSightMenu(settings.active)
+	-- An initial scan needs contributions for the current Profile and guild.
+	self:UpdateKillOnSightGuildSync(applyingProfile)
+	if nearby then StartMonitoring() end
+	if deaths then WatchDeaths(true) end
 end

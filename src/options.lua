@@ -1220,14 +1220,12 @@ GetKillOnSightOptions = function()
 					type = "toggle",
 					name = "Enable Kill on Sight",
 					sidebarOnly = true,
-					desc = "Turn off to hide the enemy-player KOS menu actions and stop nearby-match alerts.",
+					desc = "Turn off to hide enemy menu actions and pause nearby alerts, death prompts and Guild Sync.",
 					order = 1,
 					get = function() return CUI.db.profile.killOnSight.active end,
 					set = function(_, value)
 						CUI.db.profile.killOnSight.active = value
-						CUI:UpdateKillOnSightGuildSync()
-						CUI:UpdateKillOnSightMonitor()
-						CUI:UpdateKillOnSightDeathPrompt()
+						CUI:UpdateKillOnSight()
 					end,
 				},
 				enabled = {
@@ -1240,7 +1238,7 @@ GetKillOnSightOptions = function()
 					get = function() return CUI.db.profile.killOnSight.enabled end,
 					set = function(_, value)
 						CUI.db.profile.killOnSight.enabled = value
-						CUI:UpdateKillOnSightMonitor()
+						CUI:UpdateKillOnSight()
 					end,
 				},
 				deathPrompt = {
@@ -1253,7 +1251,7 @@ GetKillOnSightOptions = function()
 					get = function() return CUI.db.profile.killOnSight.deathPrompt end,
 					set = function(_, value)
 						CUI.db.profile.killOnSight.deathPrompt = value
-						CUI:UpdateKillOnSightDeathPrompt()
+						CUI:UpdateKillOnSight()
 					end,
 				},
 			},
@@ -1716,7 +1714,6 @@ function CUI:ProfileChanged()
 	self.killOnSightGuildName, self.killOnSightGuildReason = nil, nil
 	self:DisableFriendlist()
 	self:DisableGuildlist()
-	self:ResetKillOnSightProfileState()
 	self:ApplyCurrentProfile()
 	ResetKillListEditors()
 	self.configOptions.args.socials.args = GetSocialOptions()
