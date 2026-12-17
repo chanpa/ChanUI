@@ -765,12 +765,12 @@ local function GetFriendlistOptions()
 	}
 end
 
-local function GetMatchAppearanceOptions(source, label)
+local function GetMatchAppearanceOptions(source, label, order)
 	return {
 		type = "group",
 		name = "Shared appearance",
 		section = true,
-		order = 0,
+		order = order,
 		args = {
 			match = {
 				type = "toggle",
@@ -794,11 +794,13 @@ end
 
 local function GetSocialOptions()
 	return {
-		friendlistAppearance = GetMatchAppearanceOptions("guildlist", "Guildlist"),
-		guildlistAppearance = GetMatchAppearanceOptions("friendlist", "Friendlist"),
+		friendlistAppearance = GetMatchAppearanceOptions("guildlist", "Guildlist", 3),
+		guildlistAppearance = GetMatchAppearanceOptions("friendlist", "Friendlist", 5),
 		enableFriendlist = {
 			type = "toggle",
 			name = "Enable Friendlist",
+			sidebarOnly = true,
+			order = 1,
 			hideName = true,
 			get = function()
 				return CUI.db.profile.socials.enableFriendlist
@@ -811,6 +813,8 @@ local function GetSocialOptions()
 		enableGuildlist = {
 			type = "toggle",
 			name = "Enable Guildlist",
+			sidebarOnly = true,
+			order = 2,
 			hideName = true,
 			get = function()
 				return CUI.db.profile.socials.enableGuildlist
@@ -823,6 +827,7 @@ local function GetSocialOptions()
 		friendlist = {
 			type = "group",
 			name = "Friendlist",
+			order = 4,
 			inline = true,
 			disabled = function()
 				return not CUI.db.profile.socials.enableFriendlist
@@ -832,6 +837,7 @@ local function GetSocialOptions()
 		guildlist = {
 			type = "group",
 			name = "Guildlist",
+			order = 6,
 			inline = true,
 			disabled = function()
 				return not CUI.db.profile.socials.enableGuildlist
@@ -995,7 +1001,7 @@ end
 local function GetMoveFramesOptions()
 	return {
 		enabled = {
-			type = "toggle", name = "Enable Move Frames", order = 1,
+			type = "toggle", sidebarOnly = true, name = "Enable Move Frames", order = 1,
 			get = function() return CUI.db.profile.moveFrames.enabled end,
 			set = function(_, value)
 				CUI.db.profile.moveFrames.enabled = value
@@ -1204,6 +1210,7 @@ GetKillOnSightOptions = function()
 				active = {
 					type = "toggle",
 					name = "Enable Kill on Sight",
+					sidebarOnly = true,
 					desc = "Turn off to hide the enemy-player KOS menu actions and stop nearby-match alerts.",
 					order = 1,
 					get = function() return CUI.db.profile.killOnSight.active end,
@@ -1242,13 +1249,13 @@ GetKillOnSightOptions = function()
 				},
 			},
 		},
-		characterEntry = EntryForm("character", "Character", 1),
-		guildEntry = EntryForm("guild", "Guild", 2),
+		characterEntry = EntryForm("character", "Character", 2),
+		guildEntry = EntryForm("guild", "Guild", 3),
 		alerts = {
 			type = "group",
 			name = "Alerts",
 			section = true,
-			order = 4,
+			order = 5,
 			args = {
 				chat = {
 					type = "toggle",
@@ -1308,6 +1315,9 @@ GetKillOnSightOptions = function()
 					return enabled
 				end,
 				set = function(_, enabled) CUI:SetKillOnSightGuildSync(enabled) end,
+				disabledReason = function()
+					return CUI:GetKillOnSightGuildSyncSettings() and "Kill on Sight" or "guild information"
+				end,
 				disabled = function()
 					local guild = CUI:GetKillOnSightGuildSyncSettings()
 					return not guild or not CUI.db.profile.killOnSight.active
@@ -1327,7 +1337,7 @@ GetKillOnSightOptions = function()
 		name = " ",
 		dialogControl = "ChanUIKillOnSightTable",
 		width = "full",
-		order = 3,
+		order = 4,
 	}
 	return args
 end
@@ -1442,15 +1452,20 @@ end
 
 local function GetBlacklistOptions()
 	return {
-		sound = GetAlertSoundOption(function() return CUI.db.profile.blacklist end, 2),
-		active = {
-			type = "toggle", name = "Enable Allied-player Blacklist", order = 1,
-			desc = "Show chat warnings for listed players in your party or raid and add a character menu action.",
-			get = function() return CUI.db.profile.blacklist.active end,
-			set = function(_, value)
-				CUI.db.profile.blacklist.active = value
-				CUI:UpdateBlacklist()
-			end,
+		monitoring = {
+			type = "group", name = "Monitoring", section = true, inline = true, order = 0,
+			args = {
+				sound = GetAlertSoundOption(function() return CUI.db.profile.blacklist end, 2),
+				active = {
+					type = "toggle", sidebarOnly = true, name = "Enable Allied-player Blacklist", order = 1,
+					desc = "Show chat warnings for listed players in your party or raid and add a character menu action.",
+					get = function() return CUI.db.profile.blacklist.active end,
+					set = function(_, value)
+						CUI.db.profile.blacklist.active = value
+						CUI:UpdateBlacklist()
+					end,
+				},
+			},
 		},
 		entryForm = GetBlacklistEntryForm({}),
 		entries = {
@@ -1460,7 +1475,7 @@ local function GetBlacklistOptions()
 			},
 		},
 		guildSync = {
-			type = "group", name = "Guild Sync", section = true, order = 2,
+			type = "group", name = "Guild Sync", section = true, order = 3,
 			args = {
 				enabled = {
 					type = "toggle", name = "Share with current guild", order = 1,
@@ -1470,6 +1485,9 @@ local function GetBlacklistOptions()
 						return enabled
 					end,
 					set = function(_, enabled) CUI:SetBlacklistGuildSync(enabled) end,
+					disabledReason = function()
+						return CUI:GetBlacklistGuildSyncSettings() and "Blacklist" or "guild information"
+					end,
 					disabled = function()
 						local guild = CUI:GetBlacklistGuildSyncSettings()
 						return not guild or not CUI.db.profile.blacklist.active

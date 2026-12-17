@@ -188,7 +188,7 @@ local function NewClient(name, network, regionalNames)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
-	for _, file in ipairs({ "core", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options" }) do
+	for _, file in ipairs({ "core", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
 	addon:OnInitialize()
@@ -198,12 +198,118 @@ local function NewClient(name, network, regionalNames)
 	return client
 end
 
+local function SettingsPages()
+	local client = NewClient("Reviewer")
+	local frameCount = #client.frames
+	local addon = client.addon
+	local pages = addon.OptionsPages
+	local schema = addon.configOptions.args
+	local kos = schema.killOnSight.args
+	local monitoring = kos.monitoring.args
+	monitoring.example = { type = "toggle", name = "Example preference", order = 2.5 }
+
+	local switches = {
+		friendlist = schema.socials.args.enableFriendlist,
+		guildlist = schema.socials.args.enableGuildlist,
+		killOnSight = monitoring.active,
+		blacklist = schema.blacklist.args.monitoring.args.active,
+		gossip = schema.tweaks.args.gossip.args.selectForAllNPCs,
+		staticPopup = schema.tweaks.args.staticPopup.args.enabled,
+		moveFrames = schema.tweaks.args.moveFrames.args.enabled,
+	}
+	local expected = {
+		"Friendlist: Shared appearance, Friendlist",
+		"Guildlist: Shared appearance, Guildlist",
+		"Kill List: Add Character, Add Guild, Entries",
+		"Settings: Kill on Sight, Guild Sync, Alerts",
+		"Entries: Add personal entry, Blacklist entries",
+		"Settings: Monitoring, Guild Sync",
+		"Gossip: Gossip",
+		"Static Popups: Static Popups",
+		"Move Frames: Saved frames",
+		"Profile: Profile toolbar",
+	}
+	local function CheckSwitch(section, row)
+		if not row.switch then return end
+		local option = pages.Switch(section.key, row.switch)
+		Equal(option, switches[row.key], row.label .. " switch identity")
+		assert(option.sidebarOnly and not option.hidden, row.label .. " must remain available in AceConfig")
+		switches[row.key] = nil
+	end
+	local index = 0
+	for _, section in ipairs(pages.Navigation) do
+		CheckSwitch(section, section)
+		for _, tab in ipairs(section.tabs) do
+			CheckSwitch(section, tab)
+			local page = pages.Resolve(section.key, tab.key)
+			local names = {}
+			for _, group in ipairs(page.groups or page.forms or {}) do
+				names[#names + 1] = group.name
+			end
+			if page.entryForm then names[#names + 1] = page.entryForm.name end
+			if page.entries then names[#names + 1] = page.entries.name end
+			if page.profiles then names[#names + 1] = "Profile toolbar" end
+			index = index + 1
+			Equal(tab.label .. ": " .. table.concat(names, ", "), expected[index], "Page " .. index)
+			Equal(page.preview == true, index == 4, "Only Kill on Sight Settings previews alerts")
+		end
+	end
+	Equal(index, #expected, "Subtab count")
+	Equal(next(switches), nil, "Every master setting has a switch")
+	Equal(#client.frames, frameCount, "Page enumeration creates no frames")
+
+	local function CheckChildren(group, expectedNames)
+		local names = {}
+		for _, child in ipairs(pages.Children(group.args)) do
+			names[#names + 1] = child.option.name
+		end
+		Equal(table.concat(names, ", "), expectedNames, group.name)
+	end
+	local settings = pages.Resolve("killOnSight", "settings")
+	CheckChildren(settings.groups[1], "Alert for nearby list matches, Example preference, Show Add to KOS on death")
+	Equal(settings.liveGuildSync, kos.guildSync, "Refresh the rendered Guild Sync controls")
+	CheckChildren(pages.Resolve("blacklist", "settings").groups[1], "Alert sound")
+	CheckChildren(pages.Resolve("tweaks", "gossip").groups[1], ", Only in instances")
+	CheckChildren(pages.Resolve("tweaks", "staticPopup").groups[1], ", Dialog name, DIALOGS")
+	for _, list in ipairs({ "friendlist", "guildlist" }) do
+		local groups = pages.Resolve("socials", list).groups
+		CheckChildren(groups[1], list == "friendlist" and "Match Guildlist appearance" or "Match Friendlist appearance")
+		CheckChildren(groups[2], "Positioning, Header settings, List settings")
+	end
+
+	local function CheckGuildSync(section, label)
+		local sync = pages.Resolve(section.key, "settings").groups[2].args
+		local switch = pages.Switch(section.key, section.switch)
+		client.guild = { name = "Adventurers", roster = {} }
+		assert(sync.enabled.disabled() and not sync.enabled.get())
+		Equal(sync.enabled.disabledReason(), label, "Guild Sync names its sidebar switch")
+		switch.set(nil, true)
+		assert(not sync.enabled.disabled())
+		client.guild = nil
+		assert(sync.enabled.disabled())
+		Equal(sync.enabled.disabledReason(), "guild information", "Missing guild requirement")
+		Equal(sync.status.getText(), "Waiting for guild information.", "Missing guild status")
+		switch.set(nil, false)
+	end
+	CheckGuildSync(pages.Navigation[2], "Kill on Sight")
+	CheckGuildSync(pages.Navigation[3], "Blacklist")
+
+	local master = pages.Switch("killOnSight", pages.Navigation[2].switch)
+	assert(monitoring.deathPrompt.disabled())
+	Equal(monitoring.deathPrompt.disabledReason, "Kill on Sight", "Disabled explanation")
+	master.set(nil, true)
+	assert(not monitoring.deathPrompt.disabled())
+	monitoring.deathPrompt.set(nil, true)
+	master.set(nil, false)
+	assert(monitoring.deathPrompt.disabled() and monitoring.deathPrompt.get())
+end
+
 local function BlacklistSettings(client)
 	return assert(client.addon.configOptions.args.blacklist, "Missing blacklist settings").args
 end
 
 local function EnableBlacklist(client, enabled)
-	BlacklistSettings(client).active.set(nil, enabled)
+	BlacklistSettings(client).monitoring.args.active.set(nil, enabled)
 end
 
 local function SaveEntry(client, name, reason)
@@ -235,7 +341,7 @@ local function PartyWarnings()
 	EnableBlacklist(client, true)
 	Equal(#client.messages, 1, "Enabling scans existing cross-faction group members")
 	Contains(client.messages[1], "|cffff2626Allied-player Blacklist:|r", "Only the warning prefix is red")
-	local sound = BlacklistSettings(client).sound
+	local sound = BlacklistSettings(client).monitoring.args.sound
 	Equal(sound.get(), "", "Sound defaults to None")
 	Equal(#client.sounds, 0, "Default warning is silent")
 	sound.set(nil, "Test Alert")
@@ -331,7 +437,7 @@ local function ContextMenuAndProfiles(regionalNames)
 	Equal(FindEntry(client, "Medic").personal.reason, "Corrected reason", "Review updates an existing report")
 
 	client:SwitchProfile("Unconfigured")
-	Equal(BlacklistSettings(client).active.get(), false, "New profile has the feature off")
+	Equal(BlacklistSettings(client).monitoring.args.active.get(), false, "New profile has the feature off")
 	Equal(FindEntry(client, "Medic"), nil, "Reports stay with the profile")
 	Equal(client:CharacterMenu("party1"), nil, "Profile switch removes the menu action")
 	client:SwitchProfile("Default")
@@ -816,6 +922,7 @@ local function IndependentGuildSessions()
 	end)
 end
 
+SettingsPages()
 PartyWarnings()
 PartyWarningsWithAnUnreadableMember()
 ContextMenuAndProfiles(false)
