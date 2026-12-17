@@ -332,3 +332,43 @@ function CUI:CreateSocialRealmString(otherFaction, otherRealmName)
 	end
 	return self:ColorText(color, otherRealmName)
 end
+
+-- Compile the ordered cells once. A missing key marks a display-only cell.
+function CUI:CreateSocialLayout(columns)
+	local layout = {}
+	local headings, keys, fields = {}, {}, {}
+	for i, column in ipairs(columns) do
+		headings[i] = column.label or ""
+		if column.key then
+			keys[i] = column.key
+			fields[column.key] = column.sortField or column.field
+		end
+	end
+
+	function layout:BeginGroup(tooltip, entries, sorting, onSort)
+		local active = {}
+		for _, sort in ipairs(sorting) do
+			if fields[sort.column] then
+				table.insert(active, sort)
+			end
+		end
+		CUI:AddSocialSortIndicators(tooltip:AddHeadingRow(unpack(headings)), keys, active, onSort)
+		return CUI:SortSocialRows(entries, active, fields)
+	end
+
+	function layout:AddRow(tooltip, entry)
+		local cells = {}
+		for i, column in ipairs(columns) do
+			if column.format then
+				cells[i] = column.format(entry[column.field], entry)
+			elseif column.field then
+				cells[i] = entry[column.field]
+			else
+				cells[i] = ""
+			end
+		end
+		return tooltip:AddRow(unpack(cells, 1, #columns))
+	end
+
+	return layout
+end
