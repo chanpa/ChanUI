@@ -32,9 +32,41 @@ local CLIENT_ORDER = {
 	"BSAp",
 }
 
-function view:Render(groups, onSort, onClick)
-	local cols = 8
-	local tooltip = self:BeginTooltip(cols, "LEFT", "LEFT", "LEFT", "LEFT", "LEFT", "CENTER", "CENTER", "LEFT")
+local STATUS = { format = function(_, friend)
+	return CUI:CreateSocialStatusString(friend.isAFK, friend.isDND)
+end }
+local REAL_ID = { label = "Real ID", key = "id", field = "accountName" }
+
+local WOW = CUI:CreateSocialLayout({
+	STATUS,
+	REAL_ID,
+	{ label = "Lvl", key = "level", field = "characterLevel", format = function(level)
+		return CUI:CreateSocialLevelString(level)
+	end },
+	{ field = "timerunningSeasonID", format = function(season) return CUI:CreateSocialTimerunnerString(season) end },
+	{ label = "Name", key = "name", field = "characterName", format = function(name, friend)
+		return CUI:CreateSocialNameString(friend.characterClass, name)
+	end },
+	{ label = "Zone", key = "zone", field = "characterZone", align = "CENTER" },
+	{ label = "Realm", key = "realm", field = "realmName", align = "CENTER", format = function(realm, friend)
+		return CUI:CreateSocialRealmString(friend.characterFaction, realm)
+	end },
+	{ label = "Note", field = "note" },
+})
+
+local OTHER = CUI:CreateSocialLayout({
+	STATUS,
+	REAL_ID,
+	{}, {}, {},
+	{ label = "Activity", key = "activity", field = "richPresence", align = "CENTER" },
+	{ align = "CENTER" },
+	{ label = "Note", key = "note", field = "note" },
+})
+
+function view:Render(groups, sortingByClient, onSort, onClick)
+	-- All games share the same tooltip grid.
+	local cols = #WOW.align
+	local tooltip = self:BeginTooltip(cols, unpack(WOW.align))
 
 	CUI:CreateHelpRow(tooltip, "Left-Click to whisper", cols, self.headerFont)
 	CUI:CreateHelpRow(tooltip, "Ctrl-Left-Click to invite", cols, self.headerFont)
@@ -57,47 +89,14 @@ function view:Render(groups, onSort, onClick)
 				:SetText(CLIENT_TRANSLATIONS[client])
 			tooltip:AddSeparator()
 
-			-- Column headers
-			local headers, headerColumns
-			if client:find("^wow") then
-				headers = { "", "Real ID", "Lvl", "", "Name", "Zone", "Realm", "Note" }
-				headerColumns = { [2] = "id", [3] = "level", [5] = "name", [6] = "zone", [7] = "realm" }
-			else
-				headers = { "", "Real ID", "", "", "", "Activity", "", "Note" }
-				headerColumns = { [2] = "id", [6] = "activity", [8] = "note" }
-			end
-			local headerRow = tooltip:AddHeadingRow(unpack(headers))
-			CUI:AddSocialSortIndicators(headerRow, headerColumns, group.sorting, function(column)
+			local layout = client:find("^wow") and WOW or OTHER
+			local rows = layout:BeginGroup(tooltip, group, sortingByClient[client] or {}, function(column)
 				onSort(client, column)
 			end)
 
-			for _, rowData in ipairs(group.rows) do
+			for _, rowData in ipairs(rows) do
 				local friend = rowData.entry
-				local row
-				if client:find("^wow") then
-					row = tooltip:AddRow(
-						CUI:CreateSocialStatusString(friend.isAFK, friend.isDND),
-						friend.accountName,
-						CUI:CreateSocialLevelString(friend.characterLevel),
-						CUI:CreateSocialTimerunnerString(friend.timerunningSeasonID),
-						CUI:CreateSocialNameString(friend.characterClass, friend.characterName),
-						friend.characterZone,
-						CUI:CreateSocialRealmString(friend.characterFaction, friend.realmName),
-						friend.note
-					)
-				else
-					row = tooltip:AddRow(
-						CUI:CreateSocialStatusString(friend.isAFK, friend.isDND),
-						friend.accountName,
-						"",
-						"",
-						"",
-						friend.richPresence,
-						"",
-						friend.note
-					)
-				end
-				row:SetScript("OnMouseDown", function(_, _, button)
+				layout:AddRow(tooltip, friend):SetScript("OnMouseDown", function(_, _, button)
 					onClick(button, friend)
 				end)
 			end

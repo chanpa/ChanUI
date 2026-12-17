@@ -4,11 +4,6 @@ local view = CUI.FriendlistView
 local POPUP_SET_NOTE_NAME = "CHANUI_SET_FRIEND_NOTE"
 local roster, online
 
-local FRIEND_SORT_FIELDS = {
-	wow = { id = "accountName", level = "characterLevel", name = "characterName", zone = "characterZone", realm = "realmName" },
-	other = { id = "accountName", activity = "richPresence", note = "note" },
-}
-
 local function GetWowForeverRuleset(richPresence)
 	local presence = " " .. string.lower(richPresence or ""):gsub("[^%w]+", " ") .. " "
 	if presence:find(" rppvp ", 1, true) or presence:find(" rp pvp ", 1, true) then
@@ -162,14 +157,8 @@ local function ShowFriendlist()
 		return
 	end
 
-	local groups = {}
 	local sortingByClient = CUI.db.profile.socials.friendlist.sorting
-	for client, entries in pairs(roster) do
-		local fields = client:find("^wow") and FRIEND_SORT_FIELDS.wow or FRIEND_SORT_FIELDS.other
-		local sorting = sortingByClient[client] or {}
-		groups[client] = { sorting = sorting, rows = CUI:SortSocialRows(entries, sorting, fields) }
-	end
-	view:Render(groups, function(client, column)
+	view:Render(roster, sortingByClient, function(client, column)
 		sortingByClient[client] = sortingByClient[client] or {}
 		CUI:CycleSocialSort(sortingByClient[client], column)
 		ShowFriendlist()

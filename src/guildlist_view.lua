@@ -1,9 +1,31 @@
 local CUI = CUI
 local view = CUI:CreateSocialListView("guildlist", "ChanUIGuildiesRootFrame", "ChanUIGuildlistFrame", "ChanUIGuildies", "Guildie")
 
-function view:Render(rows, sorting, isForever, onSort, onClick)
-	local cols = 7
-	local tooltip = self:BeginTooltip(cols, "CENTER", "LEFT", "LEFT", "CENTER", "LEFT", "LEFT", "LEFT")
+local function GuildLayout(realm)
+	return CUI:CreateSocialLayout({
+		{ align = "CENTER", format = function(_, member)
+			return CUI:CreateSocialStatusString(member.isAFK, member.isDND, member.isMobile)
+		end },
+		{ label = "Lvl", key = "level", field = "level", format = function(level) return CUI:CreateSocialLevelString(level) end },
+		{ label = "Name", key = "name", field = "name", format = function(name, member)
+			return CUI:CreateSocialNameString(member.class, name)
+		end },
+		{ label = "Zone", key = "zone", field = "zone", align = "CENTER" },
+		realm,
+		{ label = "Note", field = "note" },
+		{ label = "Rank", key = "rank", field = "rank", sortField = "rankIndex" },
+	})
+end
+
+local MAINLINE = GuildLayout({ label = "Realm", key = "realm", field = "realm", format = function(realm, member)
+	return CUI:CreateSocialRealmString(member.faction, realm)
+end })
+local FOREVER = GuildLayout({})
+
+function view:Render(roster, sorting, isForever, onSort, onClick)
+	local layout = isForever and FOREVER or MAINLINE
+	local cols = #layout.align
+	local tooltip = self:BeginTooltip(cols, unpack(layout.align))
 
 	CUI:CreateHelpRow(tooltip, "Left-Click to whisper", cols, self.headerFont)
 	CUI:CreateHelpRow(tooltip, "Ctrl-Left-Click to invite", cols, self.headerFont)
@@ -12,37 +34,14 @@ function view:Render(rows, sorting, isForever, onSort, onClick)
 	tooltip:AddRow(" ")
 	tooltip:AddRow(" ")
 
-	local headers = { "", "Lvl", "Name", "Zone", "Realm", "Note", "Rank" }
-	local headerColumns = {
-		[2] = "level",
-		[3] = "name",
-		[4] = "zone",
-		[5] = "realm",
-		[7] = "rank",
-	}
-	if isForever then
-		headers[5] = ""
-		headerColumns[5] = nil
-	end
-	local headerRow = tooltip:AddHeadingRow(unpack(headers))
-	CUI:AddSocialSortIndicators(headerRow, headerColumns, sorting, onSort)
+	local rows = layout:BeginGroup(tooltip, roster, sorting, onSort)
 	tooltip:AddSeparator()
 
 	for _, rowData in ipairs(rows) do
 		local guildIndex, guildie = rowData.index, rowData.entry
-		tooltip
-			:AddRow(
-				CUI:CreateSocialStatusString(guildie.isAFK, guildie.isDND, guildie.isMobile),
-				CUI:CreateSocialLevelString(guildie.level),
-				CUI:CreateSocialNameString(guildie.class, guildie.name),
-				guildie.zone,
-				isForever and "" or CUI:CreateSocialRealmString(guildie.faction, guildie.realm),
-				guildie.note,
-				guildie.rank
-			)
-			:SetScript("OnMouseDown", function(_, _, button)
-				onClick(button, guildie, guildIndex)
-			end)
+		layout:AddRow(tooltip, guildie):SetScript("OnMouseDown", function(_, _, button)
+			onClick(button, guildie, guildIndex)
+		end)
 	end
 
 	self:ShowTooltip()

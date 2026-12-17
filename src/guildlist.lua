@@ -4,30 +4,8 @@ local view = CUI.GuildlistView
 local roster, online
 local updateTicker
 
-local GUILD_SORT_FIELDS = {
-	level = "level",
-	name = "name",
-	zone = "zone",
-	realm = "realm",
-	rank = "rankIndex",
-}
-
 local function IsWowForever()
 	return WOW_PROJECT_ID == 18
-end
-
-local function GetGuildSorting()
-	local sorting = CUI.db.profile.socials.guildlist.sorting
-	if not IsWowForever() then
-		return sorting
-	end
-	for index = #sorting, 1, -1 do
-		local sort = sorting[index]
-		if sort.column == "realm" then
-			table.remove(sorting, index)
-		end
-	end
-	return sorting
 end
 
 local function GetFaction(guid)
@@ -118,8 +96,8 @@ local function ShowGuildlist()
 		return
 	end
 
-	local sorting = GetGuildSorting()
-	view:Render(CUI:SortSocialRows(roster, sorting, GUILD_SORT_FIELDS), sorting, IsWowForever(), function(column)
+	local sorting = CUI.db.profile.socials.guildlist.sorting
+	view:Render(roster, sorting, IsWowForever(), function(column)
 		CUI:CycleSocialSort(sorting, column)
 		ShowGuildlist()
 	end, ClickOnGuildie)
