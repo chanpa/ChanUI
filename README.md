@@ -39,7 +39,7 @@ Maintain character and guild entries with a reason. The list is saved with the c
 
 ![Kill on Sight character and guild lists](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-lists.png?raw=true)
 
-When Kill on Sight is enabled, an opposing player's context menu can add their character or guild to the list. Nearby-match alerts have a separate setting, so you can use the context-menu actions without monitoring nearby players.
+When Kill on Sight is enabled, an opposing player's context menu can add their character or guild to the list. The menu hides targets you already listed personally. Adding the same target again from an open menu preserves your reason. Clear the reason in the expanded row to erase it. Nearby-match alerts have a separate setting, so you can use the context-menu actions without monitoring nearby players.
 
 Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The sound plays at most once every five seconds per matched player. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
 

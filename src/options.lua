@@ -33,6 +33,7 @@ do
 				self:Render()
 			end
 			widget.HasActiveEditor = function(self)
+				if self.committing then return true end
 				local focus = GetCurrentKeyBoardFocus()
 				for _, row in ipairs(self.rows) do
 					if row.input == focus then return true end
@@ -197,10 +198,10 @@ do
 						menu:SetScript("OnEnter", function(frame) frame:SetBackdropColor(0.24, 0.10, 0.12, 1) end)
 						menu:SetScript("OnLeave", function(frame) frame:SetBackdropColor(0.075, 0.065, 0.06, 1) end)
 						menu:SetScript("OnClick", function(frame)
-							CUI:RemoveKillOnSightEntry(personal)
 							CUI.killOnSightExpandedEntry = nil
 							frame:Hide()
-							RefreshOptions()
+							CUI:RemoveKillOnSightEntry(personal)
+							LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
 						end)
 						menu:SetScript("OnUpdate", function(frame, elapsed)
 							if frame:IsMouseOver() or owner:IsMouseOver() then
@@ -247,13 +248,13 @@ do
 						-detailPadding + (detail.remove:GetHeight() - detail.input:GetHeight()) / 2)
 				detail.input:SetWidth(math.min(columnWidth * 0.62, columnWidth - 102))
 					detail.input:SetText(personal and personal.reason or "")
-					detail.input:SetScript("OnEnterPressed", function(input)
-						CUI:SetKillOnSightEntryReason(personal, input:GetText())
-						input:ClearFocus()
-						RefreshOptions()
-					end)
+					detail.input:SetScript("OnEnterPressed", detail.input.ClearFocus)
 					detail.input:SetScript("OnEditFocusLost", function(input)
-						if personal then CUI:SetKillOnSightEntryReason(personal, input:GetText()) end
+						-- Defer redraw through the same path as an incoming report so a pending click can complete.
+						self.committing = true
+						local changed = CUI:SetKillOnSightEntryReason(personal, input:GetText())
+						self.committing = nil
+						if changed then LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI") end
 						if self.refreshAfterEdit then
 							local refresh = self.refreshAfterEdit
 							self.refreshAfterEdit = nil
@@ -262,9 +263,9 @@ do
 					end)
 					detail.input:SetShown(personal ~= nil)
 					UI.BindAction(detail.remove, function()
-						CUI:RemoveKillOnSightEntry(personal)
 						CUI.killOnSightExpandedEntry = nil
-						RefreshOptions()
+						CUI:RemoveKillOnSightEntry(personal)
+						LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
 					end, personal ~= nil)
 					detail.remove:SetShown(personal ~= nil)
 					detail.reason:ClearAllPoints()
@@ -1137,8 +1138,8 @@ GetKillOnSightOptions = function()
 				return (characterName:gsub("%f[^%s%z][a-z]", string.upper))
 			end)
 		end
-		if CUI:AddKillOnSightEntry(name, kind, CUI[reasonKey] or "") then
-			CUI[nameKey], CUI[reasonKey] = "", ""
+		if CUI:AddKillOnSightEntry(name, kind, CUI[reasonKey]) then
+			CUI[nameKey], CUI[reasonKey] = nil, nil
 			RefreshKillOnSightOptions()
 		end
 	end
