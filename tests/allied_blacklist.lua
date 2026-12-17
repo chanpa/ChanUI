@@ -122,11 +122,13 @@ local function NewClient(name, network, regionalNames)
 			client.menus[tag] = callback
 			return { Unregister = function() client.menus[tag] = nil end }
 		end },
-		Enum = { SendAddonMessageResult = { Success = 0 } },
+		Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 1 } },
 		C_ChatInfo = {
 			RegisterAddonMessagePrefix = function() return true end,
 			SendAddonMessageLogged = function(prefix, message, channel)
 				Equal(channel, "GUILD", "Share only with the current guild")
+				if client.throttled then return 1 end
+				client.sent = (client.sent or 0) + 1
 				network.packets[#network.packets + 1] = {
 					client = client, prefix = prefix, message = message, sender = name .. "-HomeRealm",
 				}
@@ -568,6 +570,93 @@ local function KillOnSightGuildSnapshots()
 	Equal(contributions["reporter-homerealm"], nil, "KOS removes data from a publisher who left the guild")
 end
 
+local function IndependentGuildSessions()
+	local network = NewGuildNetwork()
+	local recipient = network:AddClient("Reviewer")
+	local publisher = network:AddClient("Reporter")
+	for _, client in ipairs({ recipient, publisher }) do
+		EnableBlacklist(client, true)
+		Share(client, true)
+		client.addon.db.profile.killOnSight.active = true
+		client.addon:SetKillOnSightGuildSync(true)
+	end
+
+	local function Publish(reason)
+		local existing = FindEntry(publisher, "Scout")
+		assert(publisher.addon:SaveBlacklistEntry("Scout-OtherRealm", reason, existing and existing.personal))
+		publisher.addon.db.profile.killOnSight.entries = {
+			{ type = "character", name = "Enemy", reason = reason },
+		}
+		publisher.addon:KillOnSightGuildEntriesChanged()
+	end
+	local function CheckReports(reason)
+		Equal(FindEntry(recipient, "Scout").contributions[1].reason, reason, "Blacklist snapshot")
+		local cache = recipient.addon:GetKillOnSightGuildContributions()
+		Equal(cache["reporter-homerealm"].entries[1].reason, reason, "Kill List snapshot")
+	end
+	Publish("Initial")
+	network:Advance(20)
+	recipient:Fire("CHAT_MSG_ADDON_LOGGED", "ChanUIKOS1", "W", "PARTY", "Reporter-HomeRealm")
+	recipient:Fire("CHAT_MSG_ADDON_LOGGED", "ChanUIBL1", "W", "GUILD", "Reporter-HomeRealm")
+	CheckReports("Initial")
+	Publish(string.rep("x", 500))
+	network:Advance(3)
+	recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
+	network:Advance(10)
+	CheckReports("Initial")
+	Equal(select(4, recipient.addon:GetBlacklistGuildSyncSettings()), "Waiting for the guild roster.", "Blacklist waits")
+	Equal(select(4, recipient.addon:GetKillOnSightGuildSyncSettings()), "Waiting for the guild roster.", "KOS waits")
+	Publish("Latest")
+	network:Advance(5)
+	CheckReports("Initial")
+	recipient.roster = nil
+	network:Advance(70)
+	CheckReports("Latest")
+
+	Share(publisher, false)
+	Publish("Kill List only")
+	network:Advance(20)
+	local cache = recipient.addon:GetKillOnSightGuildContributions()
+	Equal(cache["reporter-homerealm"].entries[1].reason, "Kill List only", "KOS continues while Blacklist is paused")
+	Equal(FindEntry(recipient, "Scout").contributions[1].reason, "Latest", "Pause retains earlier reports")
+	publisher.addon:RemoveBlacklistEntry(FindEntry(publisher, "Scout").personal)
+	Share(publisher, true)
+	publisher.throttled = true
+	publisher.addon:SetKillOnSightGuildSync(false)
+	network:Advance(2)
+	assert(cache["reporter-homerealm"], "Throttled withdrawal has not reached peers")
+	publisher.addon:SetKillOnSightGuildSync(true)
+	network:Advance(2)
+	publisher.throttled = false
+	network:Advance(1)
+	Equal(cache["reporter-homerealm"], nil, "Retry withdraws before sharing again")
+	network:Advance(20)
+	Equal(FindEntry(recipient, "Scout"), nil, "Resume publishes a replacement empty Blacklist")
+	publisher.addon:SetKillOnSightGuildSync(false)
+	Publish("Blacklist only")
+	network:Advance(20)
+	Equal(cache["reporter-homerealm"], nil, "KOS remains off")
+	Equal(FindEntry(recipient, "Scout").contributions[1].reason, "Blacklist only", "Blacklist continues without KOS")
+
+	publisher.addon:SetKillOnSightGuildSync(true)
+	local function StopDuringRetry(changeContext)
+		publisher.throttled = true
+		Publish("Pending")
+		network:Advance(3)
+		local sent = publisher.sent
+		changeContext()
+		publisher.throttled = false
+		network:Advance(70)
+		Equal(publisher.sent, sent, "Pending sends cannot cross contexts")
+	end
+	StopDuringRetry(function() publisher:SwitchProfile("Unconfigured") end)
+	publisher:SwitchProfile("Default")
+	StopDuringRetry(function()
+		publisher.guild = { name = "Another Guild", roster = { "Reporter-HomeRealm" } }
+		publisher:Fire("PLAYER_GUILD_UPDATE", "player")
+	end)
+end
+
 PartyWarnings()
 PartyWarningsWithAnUnreadableMember()
 ContextMenuAndProfiles(false)
@@ -575,4 +664,5 @@ ContextMenuAndProfiles(true)
 GuildSnapshots()
 GuildRosterAuthority()
 KillOnSightGuildSnapshots()
+IndependentGuildSessions()
 print("Allied-player Blacklist regression checks passed")

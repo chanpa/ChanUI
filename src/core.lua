@@ -23,7 +23,7 @@ function CUI:ApplyCurrentProfile()
 	self:UpdateKillOnSightGuildSync(true)
 	self:UpdateKillOnSightMonitor()
 	self:UpdateKillOnSightDeathPrompt()
-	self:UpdateBlacklist()
+	self:UpdateBlacklist(true)
 end
 
 ---@param fs FontString
