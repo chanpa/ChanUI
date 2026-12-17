@@ -635,6 +635,33 @@ local function GuildSnapshots()
 	assert(not BlacklistSettings(recipient).guildSync.args.enabled.get(), "Another guild needs its own consent")
 end
 
+local function NearbyNameUpdates()
+	local client = NewGuildNetwork():AddClient("Reviewer")
+	local addon = client.addon
+	local monitoring = addon.configOptions.args.killOnSight.args.monitoring.args
+	monitoring.active.set(nil, true)
+	monitoring.enabled.set(nil, true)
+	assert(addon:AddKillOnSightEntry("Scout", "character"))
+	client.env.UnitIsEnemy = function() return true end
+	client.units.arena1 = { "Scout" }
+	client:Fire("UNIT_NAME_UPDATE", "arena1")
+	Equal(#client.messages, 0, "Arena opponent outside Nearby Alerts scope")
+	client.secret = "nameplate1"
+	client.units.nameplate1 = { "Scout" }
+	client:Fire("UNIT_NAME_UPDATE", "nameplate1")
+	Equal(#client.messages, 0, "Restricted unit token cannot trigger an alert")
+	client:Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+	Equal(#client.messages, 0, "Restricted nameplate token cannot trigger an alert")
+	client.secret = {}
+	for index, unit in ipairs({ "nameplate1", "target", "focus", "mouseover" }) do
+		client.units[unit] = { "Scout" }
+		client:Fire("UNIT_NAME_UPDATE", unit)
+		Equal(#client.messages, index, "Readable name update on " .. unit)
+		client.units[unit] = nil
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+end
+
 local function KillOnSightActivation()
 	local network = NewGuildNetwork()
 	local client = network:AddClient("Reviewer")
@@ -1078,6 +1105,7 @@ ContextMenuAndProfiles(false)
 ContextMenuAndProfiles(true)
 GuildSnapshots()
 GuildRosterAuthority()
+NearbyNameUpdates()
 KillOnSightActivation()
 KillListEdits()
 KillListEditor()

@@ -475,11 +475,7 @@ RescanUnits = function()
 end
 
 local function OnMonitorEvent(_, event, unit)
-	if event == "NAME_PLATE_UNIT_ADDED" then
-		CheckNameplate(unit)
-	elseif event == "NAME_PLATE_UNIT_REMOVED" then
-		ClearUnitAlert(unit)
-	elseif event == "PLAYER_GUILD_UPDATE" then
+	if event == "PLAYER_GUILD_UPDATE" then
 		RescanUnits()
 	elseif event == "PLAYER_TARGET_CHANGED" then
 		CheckNameplate("target")
@@ -487,7 +483,14 @@ local function OnMonitorEvent(_, event, unit)
 		CheckNameplate("focus")
 	elseif event == "UPDATE_MOUSEOVER_UNIT" then
 		CheckNameplate("mouseover")
-	elseif unit then
+	elseif not IsReadable(unit) then
+		return
+	elseif event == "NAME_PLATE_UNIT_ADDED" then
+		CheckNameplate(unit)
+	elseif event == "NAME_PLATE_UNIT_REMOVED" then
+		ClearUnitAlert(unit)
+	elseif event == "UNIT_NAME_UPDATE" and (unit == "target" or unit == "focus"
+		or unit == "mouseover" or unit:match("^nameplate%d+$")) then
 		CheckNameplate(unit)
 	end
 end
