@@ -80,7 +80,7 @@ local function NewClient(name, network, regionalNames, loadSocials)
 			return db
 		end },
 		["AceDBOptions-3.0"] = { GetOptionsTable = function() return {} end },
-		["AceConfig-3.0"] = { RegisterOptionsTable = Noop },
+		["AceConfig-3.0"] = { RegisterOptionsTable = function(_, _, root) client.options = root end },
 		["AceConfigDialog-3.0"] = { GetStatusTable = function() return {} end },
 		["AceConfigRegistry-3.0"] = { NotifyChange = Noop },
 		["AceGUI-3.0"] = {
@@ -99,7 +99,14 @@ local function NewClient(name, network, regionalNames, loadSocials)
 	local env = setmetatable({
 		LibStub = function(key) return assert(libraries[key], key) end,
 		StaticPopupDialogs = {},
-		StaticPopup_Hide = Noop,
+		CopyTable = CopyDefaults,
+		StaticPopup_Show = function(id, _, _, data)
+			client.popup = id
+			client.accept = function() client.dialogs[id].OnAccept(nil, data) end
+		end,
+		StaticPopup_Hide = function(id)
+			if client.popup == id then client.popup = nil end
+		end,
 		DEFAULT_CHAT_FRAME = { AddMessage = Print },
 		PlaySoundFile = function(path, channel)
 			client.sounds[#client.sounds + 1] = { path, channel }
@@ -176,6 +183,7 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		issecretvalue = function(value) return value == client.secret end,
 	}, { __index = _G })
 	env._G = env
+	client.dialogs = env.StaticPopupDialogs
 	client.secret = setmetatable({}, { __tostring = function() error("Formatted a secret identity") end })
 
 	function client:RunTimers(delay)
@@ -241,7 +249,7 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
-	for _, file in ipairs({ "core", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
+	for _, file in ipairs({ "core", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
 	if loadSocials then
@@ -574,6 +582,181 @@ local function ContextMenuAndProfiles(regionalNames)
 	Equal(client:CharacterMenu("party1"), nil, "Profile switch removes the menu action")
 	client:SwitchProfile("Default")
 	Equal(FindEntry(client, "Medic").personal.reason, "Corrected reason", "Returning to the profile restores its report")
+end
+
+local function ProfileWindow()
+	local client = NewClient("Reviewer")
+	local env, addon = client.env, client.addon
+	local focus, input
+	env.GetCurrentKeyBoardFocus = function() return focus end
+	env.IsMouseButtonDown = function() return false end
+	env.UISpecialFrames = {}
+	local create = env.CreateFrame
+	function env.CreateFrame(kind, name, parent)
+		local frame = create(kind, name)
+		for _, method in ipairs({
+			"HookScript", "SetMovable", "EnableMouse", "RegisterForDrag", "SetAllPoints", "SetTexture", "SetVertexColor",
+			"SetColorTexture", "SetJustifyH", "SetWordWrap", "SetShadowColor", "SetShadowOffset", "SetDrawLayer",
+			"SetFrameLevel", "UpdateScrollChildRect", "SetClipsChildren", "Enable", "Disable",
+		}) do frame[method] = Noop end
+		function frame:CreateTexture() return env.CreateFrame("Texture", nil, self) end
+		frame.CreateFontString = frame.CreateTexture
+		function frame:GetParent() return parent end
+		function frame:IsObjectType(value) return kind == value end
+		function frame:GetScript(script) return self.scripts[script] end
+		function frame:IsShown() return self.shown end
+		function frame:IsMouseOver() return false end
+		function frame:GetFrameLevel() return 1 end
+		function frame:GetWidth() return self.width or 800 end
+		function frame:SetWidth(width) self.width = width end
+		function frame:GetHeight() return 30 end
+		function frame:GetStringHeight() return 14 end
+		function frame:GetStringWidth() return 100 end
+		function frame:GetVerticalScroll() return 0 end
+		frame.GetVerticalScrollRange = frame.GetVerticalScroll
+		function frame:GetText() return self.value end
+		function frame:SetText(text) self.value = text end
+		function frame:ClearFocus()
+			if focus ~= self then return end
+			focus = nil
+			if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+		end
+		if kind == "EditBox" then input = frame end
+		return frame
+	end
+	setfenv(assert(loadfile("src/config_window.lua")), env)()
+	addon:OpenOptions()
+	addon:SelectOptionsTab("tweaks", "staticPopup")
+	local scroll = addon.optionsWindow.scroll
+	local function Resize()
+		scroll:SetWidth(scroll:GetWidth() - 40)
+		scroll:GetScript("OnSizeChanged")(scroll)
+	end
+	for _, change in ipairs({
+		function() client:SwitchProfile("Second") end,
+		function() client:CopyProfile("Default") end,
+		function() client:ResetProfile() end,
+	}) do
+		local draft = client.options.args.tweaks.args.staticPopup.args.dialogInput
+		focus = input
+		focus:SetText("UNCOMMITTED")
+		Resize()
+		Equal(focus, input, "Resize preserves focus")
+		Equal(input:GetText(), "UNCOMMITTED", "Resize preserves typing")
+		change()
+		Equal(focus, nil, "Profile change drops focus")
+		Equal(draft.get(), "", "Discard skips blur commit")
+		Equal(input:GetText(), "", "Profile change clears editor")
+	end
+	local width = addon.optionsWindow.content:GetWidth()
+	focus = input
+	input:SetText("CONFIRM_RESET_INSTANCES")
+	Resize()
+	Resize()
+	input:ClearFocus()
+	client:RunTimers(0)
+	Equal(client.options.args.tweaks.args.staticPopup.args.dialogInput.get(), "CONFIRM_RESET_INSTANCES", "Blur commits draft")
+	Equal(addon.optionsWindow.content:GetWidth(), width - 80, "Blur applies the latest size")
+
+	function addon.db:GetProfiles() return { self:GetCurrentProfile() } end
+	function addon.db:ResetProfile() client:ResetProfile() end
+	addon:SelectOptionsTab("profiles")
+	local function RequestReset()
+		for _, frame in ipairs(client.frames) do
+			if frame.text and frame.text.value == "Reset" then
+				frame:GetScript("OnClick")(frame)
+				return client.accept
+			end
+		end
+		error("Missing reset button")
+	end
+	local staleReset = RequestReset()
+	client:CopyProfile("Default")
+	addon.db.profile.killOnSight.alert.font.size = 41
+	staleReset()
+	Equal(addon.db.profile.killOnSight.alert.font.size, 41, "Copy invalidates pending same-name reset")
+	RequestReset()()
+	Equal(addon.db.profile.killOnSight.alert.font.size, 32, "A fresh confirmation resets the Profile")
+end
+
+local function ProfileBindings()
+	local client = NewClient("Reviewer")
+	local db, root = client.addon.db, client.options
+	local profiles = root.args.profiles
+	local function FontSize()
+		return root.args.killOnSight.args.alerts.args.font.args.size
+	end
+	EnableBlacklist(client, true)
+	FontSize().set(nil, 39)
+	local source = db.profile
+	local function Transition(change, expected, size, enabled)
+		local form = root.args.blacklist.args.entryForm.args
+		form.name.set(nil, "Medic-OtherRealm")
+		form.reason.set(nil, "Unsaved")
+		local page = client.addon.OptionsPages.Resolve("blacklist", "entries")
+		Equal(page.entryForm.args.reason.get(), "Unsaved", "Reading the page preserves the draft")
+		local input = root.args.tweaks.args.staticPopup.args.dialogInput
+		local reason = root.args.killOnSight.args.characterEntry.args.reason
+		input.set(nil, "OLD_DIALOG")
+		reason.set(nil, "Old reason")
+		change()
+		input.set(nil, "LATE_EDIT")
+		reason.set(nil, "Late edit")
+		Equal(root.args.tweaks.args.staticPopup.args.dialogInput.get(), "", "Old dialog draft discarded")
+		Equal(root.args.killOnSight.args.characterEntry.args.reason.get(), "", "Old reason discarded")
+		Equal(root.args.profiles, profiles, "Profile operations remain registered")
+		Equal(FontSize().get(), expected, "Font reads current Profile")
+		FontSize().set(nil, size)
+		Equal(db.profile.killOnSight.alert.font.size, size, "First edit reaches current Profile")
+		Equal(source.killOnSight.alert.font.size, 39, "Original font is untouched")
+		Equal(client:CharacterMenu("party1") ~= nil, enabled, "Runtime follows current Profile")
+		Equal(root.args.blacklist.args.entryForm.args.name.get(), "", "Draft discarded")
+		form.save.func()
+		Equal(FindEntry(client, "Medic"), nil, "Old draft cannot be submitted")
+	end
+	client.units.party1 = { "Medic", "OtherRealm" }
+	Transition(function() client:SwitchProfile("Second") end, 32, 40, false)
+	Transition(function() client:CopyProfile("Default") end, 39, 41, true)
+	Transition(function() client:ResetProfile() end, 32, 42, false)
+end
+
+local function PendingPlacement()
+	local client = NewClient("Reviewer")
+	local addon = client.addon
+	local entries = addon.db.profile.moveFrames.entries
+	entries.Panel = { name = "Panel", x = 10, y = 0, point = "CENTER", relativePoint = "CENTER" }
+	local row = addon:GetMoveFramesPage().rows.framePlacementRows[1]
+	row.edit()
+	row.remove()
+	local accept = client.accept
+	client:SwitchProfile("Second")
+	Equal(client.popup, nil, "Removal dialog dismissed")
+	client:SwitchProfile("Default")
+	local _, editor = addon:GetMoveFramesPage()
+	Equal(editor, nil, "Editor remains closed")
+	accept()
+	assert(entries.Panel, "Returning to the original Profile revived a stale removal")
+
+	local function RequestDiscard()
+		local page = addon:GetMoveFramesPage()
+		page.add.func()
+		local _, draft = addon:GetMoveFramesPage()
+		draft.name.set(nil, "Unsaved")
+		page.rows.framePlacementRows[1].edit()
+		Equal(client.popup, "CHANUI_DISCARD_FRAME_PLACEMENT", "Dirty draft needs confirmation")
+		return client.accept
+	end
+	local discard = RequestDiscard()
+	client:SwitchProfile("Second")
+	Equal(client.popup, nil, "Discard dialog dismissed")
+	client:SwitchProfile("Default")
+	local current = RequestDiscard()
+	discard()
+	local _, draft = addon:GetMoveFramesPage()
+	Equal(draft.name.get(), "Unsaved", "Old confirmation cannot discard a new draft")
+	current()
+	local _, selected = addon:GetMoveFramesPage()
+	Equal(selected.name.get(), "Panel", "Current confirmation opens the saved placement")
 end
 
 local function NewGuildNetwork()
@@ -1223,6 +1406,9 @@ MatchAppearance("friendlist", "guildlist", "Friendlist", "Guildlist")
 MatchAppearance("guildlist", "friendlist", "Guildlist", "Friendlist")
 PartyWarnings()
 PartyWarningsWithAnUnreadableMember()
+PendingPlacement()
+ProfileWindow()
+ProfileBindings()
 ContextMenuAndProfiles(false)
 ContextMenuAndProfiles(true)
 GuildSnapshots()

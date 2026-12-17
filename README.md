@@ -79,3 +79,5 @@ Pausing guild sync keeps the last received entries available for reminders, incl
 ## Profiles
 
 Enter a name to create and switch to a profile. From each profile row, switch to it, copy it into the current profile, reset it to defaults, or delete it. Social list settings, tweaks, Kill on Sight entries, and Allied-player Blacklist entries are stored with the profile.
+
+Switching, copying, or resetting a profile discards unsaved settings drafts and dismisses pending profile and frame placement confirmations. Save any edits you want to keep first.
