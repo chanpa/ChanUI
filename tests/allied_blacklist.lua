@@ -34,6 +34,7 @@ local function NewClient(name, network, regionalNames)
 		client.tab, client.subtab = tab, subtab
 	end
 	addon.KillOnSightEntriesChanged = Noop
+	addon.RefreshKillOnSightGuildSyncControls = Noop
 
 	-- The settings schema and Profile lifecycle reference unrelated modules.
 	for _, method in ipairs({
@@ -480,6 +481,25 @@ local function KillOnSightGuildSnapshots()
 	local snapshot = assert(contributions["reporter-homerealm"], "KOS accepts the current guild member's snapshot")
 	Equal(snapshot.entries[1].reason, "KOS report", "KOS preserves its own snapshot format")
 
+	local function InterruptRevision(reason, ticksBeforeLoss, ticksWithoutRoster)
+		publisher.addon.db.profile.killOnSight.entries[1].reason = reason
+		publisher.addon:KillOnSightGuildEntriesChanged()
+		network:Advance(ticksBeforeLoss)
+		recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
+		recipient:Fire("GUILD_ROSTER_UPDATE")
+		network:Advance(ticksWithoutRoster)
+		recipient.roster = nil
+		recipient:Fire("GUILD_ROSTER_UPDATE")
+		network:Advance(70)
+		Equal(contributions["reporter-homerealm"].entries[1].reason, reason, "KOS retries after roster recovery")
+	end
+
+	-- Recover just before discovery at ticks 61 and 181, first with a
+	-- request still queued and then with a response already on its way.
+	InterruptRevision("Pending report", 1, 39)
+	network:Advance(47)
+	InterruptRevision("Requested report", 2, 1)
+
 	recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
 	recipient:Fire("GUILD_ROSTER_UPDATE")
 	local _, _, _, status = recipient.addon:GetKillOnSightGuildSyncSettings()
@@ -487,7 +507,7 @@ local function KillOnSightGuildSnapshots()
 	publisher.addon.db.profile.killOnSight.entries[1].reason = "Revised report"
 	publisher.addon:KillOnSightGuildEntriesChanged()
 	network:Advance(20)
-	Equal(contributions["reporter-homerealm"].entries[1].reason, "KOS report", "KOS keeps the last verified reason")
+	Equal(contributions["reporter-homerealm"].entries[1].reason, "Requested report", "KOS keeps the last verified reason")
 
 	recipient.roster = nil
 	recipient:Fire("GUILD_ROSTER_UPDATE")

@@ -53,7 +53,7 @@ function CUI:GetBlacklistGuildSyncSettings()
 	elseif not settings.active then
 		status = "Enable the Allied-player Blacklist to sync."
 	elseif session and session.settings == settings and session.guild == guild then
-		status = session.roster and (session.status or "Guild sync is active.") or "Waiting for the guild roster."
+		status = Transport.SessionStatus(session)
 	else
 		status = "Guild sync is unavailable."
 	end
