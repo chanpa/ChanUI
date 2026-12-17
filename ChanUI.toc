@@ -22,6 +22,7 @@ src\social_list.lua
 src\social_list_logic.lua
 src\realms.lua
 src\options.lua
+src\options_pages.lua
 src\config_window.lua
 src\friendlist_view.lua
 src\guildlist_view.lua

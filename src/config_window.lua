@@ -129,21 +129,6 @@ local function CreateNumberInput(parent, width, initialValue, onCommit, disabled
 	return input
 end
 
-local function SortedOptions(args)
-	local result = {}
-	for key, option in pairs(args or {}) do
-		if not option.hidden then
-			result[#result + 1] = { key = key, option = option }
-		end
-	end
-	table.sort(result, function(a, b)
-		local ao, bo = a.option.order or 100, b.option.order or 100
-		if ao == bo then return tostring(a.key) < tostring(b.key) end
-		return ao < bo
-	end)
-	return result
-end
-
 local function MakeInfo(key, option)
 	return {
 		"ChanUI", key, options = CUI.configOptions, appName = "ChanUI",
@@ -172,34 +157,11 @@ local function StyleTab(button, active, hovered)
 	button.activeMark:SetShown(active)
 end
 
-local NAVIGATION = {
-	{ key = "socials", label = "Socials", tabs = {
-		{ key = "friendlist", label = "Friendlist", switch = { "enableFriendlist" } },
-		{ key = "guildlist", label = "Guildlist", switch = { "enableGuildlist" }, accent = { 0.28, 0.72, 0.43 } },
-	} },
-	{ key = "killOnSight", label = "Kill on Sight", switch = { "monitoring", "active" }, tabs = {
-		{ key = "killList", label = "Kill List" },
-		{ key = "settings", label = "Settings" },
-	} },
-	{ key = "blacklist", label = "Allied-player Blacklist", sidebarLabel = "Blacklist", switch = { "active" }, tabs = {
-		{ key = "entries", label = "Entries" },
-		{ key = "settings", label = "Settings" },
-	} },
-	{ key = "tweaks", label = "Tweaks", tabs = {
-		{ key = "gossip", label = "Gossip", switch = { "gossip", "selectForAllNPCs" } },
-		{ key = "staticPopup", label = "Static Popups", switch = { "staticPopup", "enabled" } },
-		{ key = "moveFrames", label = "Move Frames", switch = { "moveFrames", "enabled" } },
-	} },
-	{ key = "profiles", label = "Profiles", tabs = {
-		{ key = "profiles", label = "Profile" },
-	} },
-}
+local Pages = CUI.OptionsPages
+local NAVIGATION = Pages.Navigation
 
 local function GetNavigationOption(section, path)
-	local option = CUI.configOptions.args[section]
-	for _, key in ipairs(path) do
-		option = option.args[key]
-	end
+	local option = Pages.Switch(section, path)
 	return option, MakeInfo(path[#path], option)
 end
 
@@ -655,7 +617,9 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			UpdateLabelColors()
 			toggle:SetEnabled(not isDisabled)
 			toggle.mark:SetShown(checked)
-			state:SetText(isDisabled and option.disabledReason and ("Requires " .. option.disabledReason)
+			local reason = isDisabled and option.disabledReason
+			if type(reason) == "function" then reason = reason(info) end
+			state:SetText(reason and ("Requires " .. reason)
 				or (checked and "Enabled" or "Disabled"))
 			state:SetTextColor(unpack(MUTED))
 			if isDisabled then
@@ -1093,7 +1057,7 @@ function CUI:RefreshOptionsWindow()
 	window.content = content
 	local width = math.max(window.scroll:GetWidth() - 4, 1)
 	content:SetWidth(width)
-	local page = self.configOptions.args[window.activeTab]
+	local page = Pages.Resolve(window.activeTab, window.activeSubTab)
 	local function NewContext(parent, contextWidth, startY)
 		return { parent = parent, width = contextWidth, y = startY or 0 }
 	end
@@ -1130,108 +1094,106 @@ function CUI:RefreshOptionsWindow()
 		if not omitHeading and group.name and group.name ~= "" then
 			context.y = AddSectionHeading(context.parent, group.name, context.y, depth, groupDisabled)
 		end
-		local children = SortedOptions(group.args)
+		local children = Pages.Children(group.args)
 		for _, child in ipairs(children) do
 			local item = child.option
-			if not item.hidden and not item.sidebarOnly then
-				if item.columns then
-					context.y = RenderColumns(context.parent, context.width, context.y, item.columns,
-						function(column, columnWidth, control)
-							column.uiAccent = context.parent.uiAccent
-							return AddControlRow(column, control, control.name, 0, columnWidth, groupDisabled)
-						end) + 6
-				elseif item.type == "group" then
-					local childDisabled = groupDisabled or (type(item.disabled) == "function" and item.disabled() or item.disabled == true)
-					local childStart = context.y
-					if item.section then
-						RenderSection(item, math.min(depth + 1, 3), childDisabled, context)
-					else
-						RenderGroup(item, math.min(depth + 1, 3), childDisabled, context)
-					end
-					if childDisabled and not groupDisabled and not (item.section and item.disabledReason) then
-						AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
-					end
-				elseif item.getListRows then
-					local rows = item.getListRows()
-					if #rows == 0 then
-						context.y = context.y + AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
-					end
-					for index, options in ipairs(rows) do
-						options.y = context.y
-						local row = AddListRow(context.parent, context.width, index, options)
-						context.y = context.y + row:GetHeight() + 4
-					end
-				elseif item.framePlacementRows then
-					for index, row in ipairs(item.framePlacementRows) do
-						local _, refresh = AddListRow(context.parent, context.width, index, {
-							y = context.y, height = 32, active = row.active, accent = context.parent.uiAccent,
-							getText = function() return CUI:ColorText("ffffbd68", row.name) .. row.getDetail() end,
-							rowColors = FRAME_PLACEMENT_ROW_COLORS,
-							actions = {
-								{ label = "Edit", width = 72, onClick = row.edit },
-								{ label = "Remove", width = 84, onClick = row.remove,
-									baseColor = { 0.30, 0.09, 0.12, 1 },
-									hoverColor = { 0.48, 0.12, 0.16, 1 } },
-							},
-						})
-						window.framePlacementRows[row.name] = refresh
-						context.y = context.y + 36
-					end
-				elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
-					local items = item.getItems()
-					local title = Font(context.parent, 11, MUTED)
-					title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
-					title:SetText(item.name)
-					context.y = context.y + 24
-					for index, value in ipairs(items) do
-						local itemIndex = index
-						local listWidth = math.min(context.width * 0.68, 760)
-						AddListRow(context.parent, listWidth, index, {
-							y = context.y,
-							height = 32,
-							text = value,
-							actions = { {
-								label = "Remove",
-								width = 84,
-								baseColor = { 0.30, 0.09, 0.12, 1 },
-								hoverColor = { 0.48, 0.12, 0.16, 1 },
-								onClick = function()
-									item.removeItem(itemIndex)
-									CUI:RefreshOptionsWindow()
-								end,
-							} },
-						})
-						context.y = context.y + 36
-					end
-					if #items == 0 then context.y = context.y + 8 end
-				elseif item.type == "description" and item.dialogControl == "ChanUIKillOnSightTable" then
-					local widget = self.killOnSightTableWidget or AceGUI:Create("ChanUIKillOnSightTable")
-					if widget and widget.frame then
-						self.killOnSightTableWidget = widget
-						widget.frame:SetParent(context.parent)
-						widget.frame:ClearAllPoints()
-						widget.frame:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 0, -context.y)
-						widget.frame:SetFrameLevel(context.parent:GetFrameLevel() + 1)
-						widget.frame:SetWidth(context.width)
-						widget:OnWidthSet(context.width)
-						widget.frame:Show()
-						context.y = context.y + widget.frame:GetHeight() + 16
-					else
-						local fallback = Font(context.parent, 12, MUTED)
-						fallback:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
-						fallback:SetText("The Kill on Sight list could not be loaded. Reload the UI to try again.")
-						context.y = context.y + 34
-					end
+			if item.columns then
+				context.y = RenderColumns(context.parent, context.width, context.y, item.columns,
+					function(column, columnWidth, control)
+						column.uiAccent = context.parent.uiAccent
+						return AddControlRow(column, control, control.name, 0, columnWidth, groupDisabled)
+					end) + 6
+			elseif item.type == "group" then
+				local childDisabled = groupDisabled or (type(item.disabled) == "function" and item.disabled() or item.disabled == true)
+				local childStart = context.y
+				if item.section then
+					RenderSection(item, math.min(depth + 1, 3), childDisabled, context)
 				else
-					local rowHeight = AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled, context.refreshControls)
-					context.y = context.y + rowHeight + 6
+					RenderGroup(item, math.min(depth + 1, 3), childDisabled, context)
 				end
+				if childDisabled and not groupDisabled and not (item.section and item.disabledReason) then
+					AddDisabledOverlay(context.parent, context.width, childStart, context.y - childStart, item.name)
+				end
+			elseif item.getListRows then
+				local rows = item.getListRows()
+				if #rows == 0 then
+					context.y = context.y + AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
+				end
+				for index, options in ipairs(rows) do
+					options.y = context.y
+					local row = AddListRow(context.parent, context.width, index, options)
+					context.y = context.y + row:GetHeight() + 4
+				end
+			elseif item.framePlacementRows then
+				for index, row in ipairs(item.framePlacementRows) do
+					local _, refresh = AddListRow(context.parent, context.width, index, {
+						y = context.y, height = 32, active = row.active, accent = context.parent.uiAccent,
+						getText = function() return CUI:ColorText("ffffbd68", row.name) .. row.getDetail() end,
+						rowColors = FRAME_PLACEMENT_ROW_COLORS,
+						actions = {
+							{ label = "Edit", width = 72, onClick = row.edit },
+							{ label = "Remove", width = 84, onClick = row.remove,
+								baseColor = { 0.30, 0.09, 0.12, 1 },
+								hoverColor = { 0.48, 0.12, 0.16, 1 } },
+						},
+					})
+					window.framePlacementRows[row.name] = refresh
+					context.y = context.y + 36
+				end
+			elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
+				local items = item.getItems()
+				local title = Font(context.parent, 11, MUTED)
+				title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
+				title:SetText(item.name)
+				context.y = context.y + 24
+				for index, value in ipairs(items) do
+					local itemIndex = index
+					local listWidth = math.min(context.width * 0.68, 760)
+					AddListRow(context.parent, listWidth, index, {
+						y = context.y,
+						height = 32,
+						text = value,
+						actions = { {
+							label = "Remove",
+							width = 84,
+							baseColor = { 0.30, 0.09, 0.12, 1 },
+							hoverColor = { 0.48, 0.12, 0.16, 1 },
+							onClick = function()
+								item.removeItem(itemIndex)
+								CUI:RefreshOptionsWindow()
+							end,
+						} },
+					})
+					context.y = context.y + 36
+				end
+				if #items == 0 then context.y = context.y + 8 end
+			elseif item.type == "description" and item.dialogControl == "ChanUIKillOnSightTable" then
+				local widget = self.killOnSightTableWidget or AceGUI:Create("ChanUIKillOnSightTable")
+				if widget and widget.frame then
+					self.killOnSightTableWidget = widget
+					widget.frame:SetParent(context.parent)
+					widget.frame:ClearAllPoints()
+					widget.frame:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 0, -context.y)
+					widget.frame:SetFrameLevel(context.parent:GetFrameLevel() + 1)
+					widget.frame:SetWidth(context.width)
+					widget:OnWidthSet(context.width)
+					widget.frame:Show()
+					context.y = context.y + widget.frame:GetHeight() + 16
+				else
+					local fallback = Font(context.parent, 12, MUTED)
+					fallback:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
+					fallback:SetText("The Kill on Sight list could not be loaded. Reload the UI to try again.")
+					context.y = context.y + 34
+				end
+			else
+				local rowHeight = AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled, context.refreshControls)
+				context.y = context.y + rowHeight + 6
 			end
 		end
 		if context.y == startY then context.y = context.y + 8 end
 	end
 
-	if window.activeTab == "profiles" then
+	if page.profiles then
 		local db = self.db
 		local current = db:GetCurrentProfile()
 		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
@@ -1360,21 +1322,17 @@ function CUI:RefreshOptionsWindow()
 		end
 	else
 		local context = NewContext(content, width, 0)
-		if window.activeTab == "socials" then
-			local list = page.args[window.activeSubTab]
-			RenderGroup({ args = { appearance = page.args[window.activeSubTab .. "Appearance"] } }, 0, false, context)
-			RenderGroup(list, 0, false, context, true)
-		elseif window.activeSubTab == "killList" then
+		if page.forms then
 			local forms = {
-				{ key = "characterEntry", accent = ACCENT },
-				{ key = "guildEntry", accent = { 0.28, 0.72, 0.43 } },
+				{ group = page.forms[1], accent = ACCENT },
+				{ group = page.forms[2], accent = { 0.28, 0.72, 0.43 } },
 			}
 			context.y = RenderColumns(content, width, 10, forms, function(column, columnWidth, form)
 				local formContext = NewContext(column, columnWidth, 0)
-				RenderSection(page.args[form.key], 2, false, formContext)
+				RenderSection(form.group, 2, false, formContext)
 				return formContext.y
 			end)
-			local card, body = RenderSection({ name = "Entries", args = { entriesTable = page.args.entriesTable } }, 1, false, context)
+			local card, body = RenderSection(page.entries, 1, false, context)
 			local widget = self.killOnSightTableWidget
 			if widget then
 				-- Entries is the final section. Its height can change without rebuilding the entry forms.
@@ -1398,60 +1356,49 @@ function CUI:RefreshOptionsWindow()
 				end
 				window.refreshKillList = RefreshEntries
 			end
-		elseif window.activeTab == "killOnSight" then
-			local monitoring = page.args.monitoring
-			RenderSection({ name = monitoring.name, args = {
-				enabled = monitoring.args.enabled, deathPrompt = monitoring.args.deathPrompt,
-			} }, 1, false, context)
-			RenderSection(page.args.guildSync, 2, false, context, window.guildSyncControls)
-			RenderSection(page.args.alerts, 2, false, context)
-		elseif window.activeTab == "blacklist" then
-			if window.activeSubTab == "entries" then
-				RenderSection(page.args.entryForm, 1, false, context)
-				-- The list has its own pool so incoming reports leave the editor's focus and controls intact.
-				local entries = content.blacklistEntries
-				if not entries then
-					entries = CreateFrame("Frame", nil, content)
-					entries.uiAccent = content.uiAccent
-					UI.InitPool(entries)
-					content.blacklistEntries = entries
-				end
-				entries:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -context.y)
-				entries:SetWidth(width)
-				local function RenderEntries()
-					local listContext = NewContext(entries, width, 0)
-					RenderSection(page.args.entries, 1, false, listContext)
-					entries:SetHeight(listContext.y)
-					return listContext.y
-				end
-				local listTop = context.y
-				context.y = listTop + RenderEntries()
-				window.refreshBlacklistEntries = function()
-					local offset = window.scroll:GetVerticalScroll()
-					UI.ResetPool(entries)
-					content:SetHeight(listTop + RenderEntries() + 10)
-					window.scrollChild:SetHeight(content:GetHeight())
-					window.scroll:UpdateScrollChildRect()
-					window.scroll:SetVerticalScroll(math.min(offset, window.scroll:GetVerticalScrollRange()))
-				end
-			else
-				RenderSection({ name = "Monitoring", args = { active = page.args.active, sound = page.args.sound } }, 1, false, context)
-				RenderSection(page.args.guildSync, 1, false, context)
+		elseif page.entryForm then
+			RenderSection(page.entryForm, 1, false, context)
+			-- The list has its own pool so incoming reports leave the editor's focus and controls intact.
+			local entries = content.blacklistEntries
+			if not entries then
+				entries = CreateFrame("Frame", nil, content)
+				entries.uiAccent = content.uiAccent
+				UI.InitPool(entries)
+				content.blacklistEntries = entries
 			end
-		elseif window.activeSubTab == "moveFrames" then
-			local saved, editor = self:GetMoveFramesPage()
-			RenderSection({ name = "Saved frames", args = saved }, 1, false, context)
-			if editor then
-				RenderSection({ name = "Frame placement", args = editor }, 1, false, context)
+			entries:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -context.y)
+			entries:SetWidth(width)
+			local function RenderEntries()
+				local listContext = NewContext(entries, width, 0)
+				RenderSection(page.entries, 1, false, listContext)
+				entries:SetHeight(listContext.y)
+				return listContext.y
+			end
+			local listTop = context.y
+			context.y = listTop + RenderEntries()
+			window.refreshBlacklistEntries = function()
+				local offset = window.scroll:GetVerticalScroll()
+				UI.ResetPool(entries)
+				content:SetHeight(listTop + RenderEntries() + 10)
+				window.scrollChild:SetHeight(content:GetHeight())
+				window.scroll:UpdateScrollChildRect()
+				window.scroll:SetVerticalScroll(math.min(offset, window.scroll:GetVerticalScrollRange()))
 			end
 		else
-			RenderSection(page.args[window.activeSubTab], 1, false, context)
+			for _, group in ipairs(page.groups) do
+				if group.section then
+					local controls = group == page.liveGuildSync and window.guildSyncControls or nil
+					RenderSection(group, 1, false, context, controls)
+				else
+					RenderGroup(group, 0, false, context, true)
+				end
+			end
 		end
 		content:SetHeight(math.max(context.y + 10, 1))
 	end
 	content:Show()
 	UpdateOptionsScroll(window, content, scrollOffset)
-	local showingKillOnSightSettings = window.activeTab == "killOnSight" and window.activeSubTab == "settings"
+	local showingKillOnSightSettings = page.preview == true
 	if self.SetKillOnSightPreview and (showingKillOnSightSettings or window.showingKillOnSightSettings) then
 		self:SetKillOnSightPreview(showingKillOnSightSettings)
 	end

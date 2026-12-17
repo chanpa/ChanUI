@@ -21,7 +21,7 @@ function CUI:ApplyCurrentProfile()
 	self:EnableStaticPopupAutoAccept()
 	self:UpdateMoveFrames()
 	self:UpdateKillOnSight(true)
-	self:UpdateBlacklist()
+	self:UpdateBlacklist(true)
 end
 
 ---@param fs FontString

@@ -2,7 +2,7 @@
 
 Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality of life tools.
 
-Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want.
+Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
 ## Social lists
 
@@ -66,11 +66,13 @@ Guild contributions remain available while their authors are offline. Removing y
 
 ## Allied-player Blacklist
 
-Enable **Blacklist** in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder. Under **Blacklist → Settings**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
+Use the **Blacklist** switch in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder. Under **Blacklist → Settings → Monitoring**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
 
 On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a player's unit context menu to prefill the form. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
 On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. The entries page groups reports for each character and shows who contributed each one.
+
+If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
 
 Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears those local copies and preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
 

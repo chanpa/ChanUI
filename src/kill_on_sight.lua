@@ -117,7 +117,7 @@ function CUI:KillOnSightEntriesChanged(fromGuild)
 	if not fromGuild then self:KillOnSightGuildEntriesChanged() end
 	RescanUnits()
 	RefreshDeathActions()
-	self:KillListDataChanged()
+	self:NotifyKillListEditors()
 end
 
 function CUI:AddKillOnSightEntry(name, entryType, reason)
@@ -357,7 +357,7 @@ GetUnitName = function(unit)
 		return nil
 	end
 	local ok, name, surname = pcall(UnitName, unit)
-	if ok then
+	if ok and IsReadable(name) and not (issecretvalue and issecretvalue(surname)) then
 		return name, surname
 	end
 end

@@ -243,19 +243,14 @@ end
 local function OnRosterEvent(_, event, unit)
 	if event == "UNIT_NAME_UPDATE" and not IsSecret(unit) and type(unit) == "string"
 		and not unit:match("^party%d+$") and not unit:match("^raid%d+$") then return end
-	if event == "PLAYER_GUILD_UPDATE" then
-		if IsSecret(unit) or (unit and unit ~= "player") then return end
-		CUI:InvalidateBlacklistGuildRoster()
-		CUI:UpdateBlacklistGuildSync()
-		CUI:RefreshBlacklistOptions()
-	elseif event == "PLAYER_ENTERING_WORLD" then
-		CUI:UpdateBlacklistGuildSync()
+	if event == "PLAYER_GUILD_UPDATE" and (IsSecret(unit) or (unit and unit ~= "player")) then return end
+	if event == "PLAYER_GUILD_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
 		CUI:RefreshBlacklistOptions()
 	end
 	ScanRoster()
 end
 
-function CUI:UpdateBlacklist()
+function CUI:UpdateBlacklist(applyingProfile)
 	local settings = self.db.profile.blacklist
 	local wasActive = activeSettings ~= nil
 	local desiredSettings = settings.active and settings or nil
@@ -267,7 +262,7 @@ function CUI:UpdateBlacklist()
 			monitor:UnregisterAllEvents()
 			monitor:SetScript("OnEvent", nil)
 		end
-		self:UpdateBlacklistGuildSync()
+		self:UpdateBlacklistGuildSync(applyingProfile)
 		return
 	end
 	if not wasActive then
@@ -279,7 +274,7 @@ function CUI:UpdateBlacklist()
 		monitor:RegisterEvent("UNIT_NAME_UPDATE")
 		monitor:RegisterEvent("PLAYER_REGEN_ENABLED")
 	end
-	self:UpdateBlacklistGuildSync()
+	self:UpdateBlacklistGuildSync(applyingProfile)
 	ScanRoster()
 end
 
