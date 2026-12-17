@@ -34,15 +34,14 @@ local function NewClient(name, network, regionalNames)
 	addon.SelectOptionsTab = function(_, tab, subtab)
 		client.tab, client.subtab = tab, subtab
 	end
-	addon.KillOnSightEntriesChanged = Noop
+	addon.KillListDataChanged = function() client.listChanges = (client.listChanges or 0) + 1 end
 	addon.RefreshKillOnSightGuildSyncControls = Noop
 
 	-- The settings schema and Profile lifecycle reference unrelated modules.
 	for _, method in ipairs({
-		"DiscardOptionsInputFocus", "ResetKillOnSightProfileState",
+		"DiscardOptionsInputFocus",
 		"NormalizeStaticPopupDialogs", "EnableFriendlist", "EnableGuildlist", "DisableFriendlist", "DisableGuildlist",
 		"EnableGossipAutoclick", "UpdateGossipAutoclick", "EnableStaticPopupAutoAccept", "UpdateMoveFrames",
-		"UpdateKillOnSightGuildSync", "UpdateKillOnSightMonitor", "UpdateKillOnSightDeathPrompt",
 	}) do
 		addon[method] = Noop
 	end
@@ -76,7 +75,11 @@ local function NewClient(name, network, regionalNames)
 		["AceConfig-3.0"] = { RegisterOptionsTable = Noop },
 		["AceConfigDialog-3.0"] = { GetStatusTable = function() return {} end },
 		["AceConfigRegistry-3.0"] = { NotifyChange = Noop },
-		["AceGUI-3.0"] = { GetWidgetVersion = function() return 1 end },
+		["AceGUI-3.0"] = {
+			GetWidgetVersion = Noop,
+			RegisterWidgetType = function(_, kind, constructor) client[kind] = constructor end,
+			RegisterAsWidget = function(_, widget) return widget end,
+		},
 		["LibSharedMedia-3.0"] = {
 			HashTable = function() return {} end,
 			List = function() return {} end,
@@ -94,6 +97,11 @@ local function NewClient(name, network, regionalNames)
 			client.sounds[#client.sounds + 1] = { path, channel }
 		end,
 		RegionalUniqueNamesEnabled = function() return regionalNames end,
+		wipe = function(values) for key in pairs(values) do values[key] = nil end end,
+		UnitName = function(unit)
+			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
+		end,
+		UnitIsEnemy = function(_, unit) return unit == "target" end,
 		UnitFullName = function(unit)
 			if client.units[unit] then return unpack(client.units[unit], 1, 2) end
 		end,
@@ -112,7 +120,8 @@ local function NewClient(name, network, regionalNames)
 		GetNormalizedRealmName = function() return "HomeRealm" end,
 		GetRealmName = function() return "HomeRealm" end,
 		IsInGuild = function() return client.guild ~= nil end,
-		GetGuildInfo = function()
+		GetGuildInfo = function(unit)
+			if unit == "target" then return client.targetGuild end
 			if client.guild then return client.guild.name, nil, nil, "HomeRealm" end
 		end,
 		GetNumGuildMembers = function() return client.guild and #(client.roster or client.guild.roster) or 0 end,
@@ -123,11 +132,13 @@ local function NewClient(name, network, regionalNames)
 			client.menus[tag] = callback
 			return { Unregister = function() client.menus[tag] = nil end }
 		end },
-		Enum = { SendAddonMessageResult = { Success = 0 } },
+		Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 1 } },
 		C_ChatInfo = {
 			RegisterAddonMessagePrefix = function() return true end,
 			SendAddonMessageLogged = function(prefix, message, channel)
 				Equal(channel, "GUILD", "Share only with the current guild")
+				if client.throttled then return 1 end
+				client.sent = (client.sent or 0) + 1
 				network.packets[#network.packets + 1] = {
 					client = client, prefix = prefix, message = message, sender = name .. "-HomeRealm",
 				}
@@ -150,6 +161,7 @@ local function NewClient(name, network, regionalNames)
 	function env.CreateFrame()
 		local frame = { events = {}, scripts = {} }
 		client.frames[#client.frames + 1] = frame
+		frame.Hide = Noop
 		function frame:RegisterEvent(event) self.events[event] = true end
 		function frame:UnregisterEvent(event) self.events[event] = nil end
 		function frame:UnregisterAllEvents() self.events = {} end
@@ -177,12 +189,13 @@ local function NewClient(name, network, regionalNames)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
-	for _, file in ipairs({ "core", "guild_sync", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
+	for _, file in ipairs({ "core", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
 	addon:OnInitialize()
 	addon:OnEnable()
 	client.addon = addon
+	client.env = env
 	return client
 end
 
@@ -266,6 +279,23 @@ local function SettingsPages()
 		CheckChildren(groups[1], list == "friendlist" and "Match Guildlist appearance" or "Match Friendlist appearance")
 		CheckChildren(groups[2], "Positioning, Header settings, List settings")
 	end
+
+	local function CheckGuildSync(section, label)
+		local sync = pages.Resolve(section.key, "settings").groups[2].args
+		local switch = pages.Switch(section.key, section.switch)
+		client.guild = { name = "Adventurers", roster = {} }
+		assert(sync.enabled.disabled() and not sync.enabled.get())
+		Equal(sync.enabled.disabledReason(), label, "Guild Sync names its sidebar switch")
+		switch.set(nil, true)
+		assert(not sync.enabled.disabled())
+		client.guild = nil
+		assert(sync.enabled.disabled())
+		Equal(sync.enabled.disabledReason(), "guild information", "Missing guild requirement")
+		Equal(sync.status.getText(), "Waiting for guild information.", "Missing guild status")
+		switch.set(nil, false)
+	end
+	CheckGuildSync(pages.Navigation[2], "Kill on Sight")
+	CheckGuildSync(pages.Navigation[3], "Blacklist")
 
 	local master = pages.Switch("killOnSight", pages.Navigation[2].switch)
 	assert(monitoring.deathPrompt.disabled())
@@ -556,6 +586,154 @@ local function GuildSnapshots()
 	assert(not BlacklistSettings(recipient).guildSync.args.enabled.get(), "Another guild needs its own consent")
 end
 
+local function KillListEdits()
+	local network = NewGuildNetwork()
+	local reviewer = network:AddClient("Reviewer")
+	local second = network:AddClient("Second")
+	local first = network:AddClient("First")
+	-- An old character entry has neither type nor author.
+	first.addon.db.profile.killOnSight.entries[1] = { name = " Scout ", reason = "First report" }
+	for _, client in ipairs(network.clients) do
+		client.addon.db.profile.killOnSight.active = true
+		client.addon:SetKillOnSightGuildSync(true)
+	end
+	local addon = reviewer.addon
+	local settings = addon.db.profile.killOnSight
+	settings.enabled, settings.alert.chat, settings.alert.screen.enabled = true, true, false
+	settings.alert.sound = ""
+	reviewer.units.target = { "Scout" }
+	addon:UpdateKillOnSightMonitor()
+	local function MenuActions()
+		local buttons = {}
+		reviewer.menus.MENU_UNIT_TARGET(nil, {
+			CreateDivider = Noop,
+			CreateButton = function(_, _, callback) buttons[#buttons + 1] = callback end,
+		}, { unit = "target" })
+		return buttons
+	end
+	reviewer.units.target[2] = reviewer.secret
+	reviewer.targetGuild = "Watch"
+	Equal(#MenuActions(), 1, "Restricted surname leaves only the readable guild action")
+	reviewer.targetGuild, reviewer.units.target[2] = nil, nil
+	local add = assert(MenuActions()[1])
+	local rows = addon.GetKillOnSightEntries
+	addon.GetKillOnSightEntries = function() error("Matching requested display rows") end
+	reviewer.units.target[2] = reviewer.secret
+	add()
+	Equal(#reviewer.messages, 0, "Restricted surname prevents first-name matches")
+	reviewer.units.target[2] = nil
+	reviewer:Fire("PLAYER_TARGET_CHANGED")
+	Equal(#reviewer.messages, 1, "Adding a visible target triggers a match")
+	assert(addon:AddKillOnSightEntry("  SCOUT ", "character", "Personal"))
+	local personal = settings.entries[1]
+	local changes = reviewer.listChanges
+	add()
+	local form = addon.configOptions.args.killOnSight.args.characterEntry.args
+	form.name.set(nil, "Scout")
+	form.add.func()
+	assert(not addon:AddKillOnSightEntry("Scout", "character", "Personal"))
+	Equal(reviewer.listChanges, changes, "Repeated actions do not notify observers")
+	Equal(personal.reason, "Personal", "Repeated menu add preserves reason")
+	Equal(#MenuActions(), 0, "Menu hides an existing personal action")
+	assert(addon:AddKillOnSightEntry("Scout", "guild", "Guild"))
+	assert(second.addon:AddKillOnSightEntry("scout", "character", "Second report"))
+	network:Advance(30)
+	local function PeerEntries()
+		return second.addon:GetKillOnSightGuildContributions()["reviewer-homerealm"].entries
+	end
+	Equal(#PeerEntries(), 2, "Only personal entries reach peers")
+	Equal(PeerEntries()[1].reason, "Personal", "Peer sees personal reason")
+	addon.GetKillOnSightEntries = rows
+	local entries = addon:GetKillOnSightEntries()
+	Equal(#entries, 2, "Character and guild remain distinct")
+	local row = entries[1]
+	Equal(row.details[1], "you · Personal", "Personal report first")
+	Contains(row.details[2], "Original author unknown · Shared by First-HomeRealm · First report", "Legacy attribution")
+	Contains(row.details[3], "Second-HomeRealm · Second report", "Independent author and reason")
+	assert(addon:SetKillOnSightEntryReason(personal, ""))
+	network:Advance(20)
+	Equal(PeerEntries()[1].reason, "", "Explicit clearing reaches peers")
+	local function CheckMatch(reason)
+		reviewer.units.target = nil
+		reviewer:Fire("PLAYER_TARGET_CHANGED")
+		local count = #reviewer.messages
+		reviewer.units.target = { "SCOUT" }
+		reviewer:Fire("PLAYER_TARGET_CHANGED")
+		Equal(#reviewer.messages, count + (reason and 1 or 0), "Match follows current reports")
+		if reason then Contains(reviewer.messages[count + 1], reason, "Preferred available reason") end
+	end
+	CheckMatch("First report")
+	assert(addon:RemoveKillOnSightEntry(personal))
+	network:Advance(20)
+	Equal(#PeerEntries(), 1, "Removing personal entry never echoes guild reports")
+	Equal(PeerEntries()[1].type, "guild", "Only the guild remains personal")
+	CheckMatch("First report")
+	first.addon:SetKillOnSightGuildSync(false)
+	network:Advance(20)
+	CheckMatch("Second report")
+	second.addon:SetKillOnSightGuildSync(false)
+	network:Advance(20)
+	CheckMatch(nil)
+	local stale = settings.entries[1]
+	reviewer:SwitchProfile("Other")
+	assert(not addon:SetKillOnSightEntryReason(stale, "Stale"))
+	assert(not addon:RemoveKillOnSightEntry(stale))
+	Equal(stale.reason, "Guild", "Stale edits leave prior profile intact")
+	Equal(#addon:GetKillOnSightEntries(), 0, "Profile change discards merged data")
+end
+
+local function KillListEditor()
+	local network = NewGuildNetwork()
+	local reviewer = network:AddClient("Reviewer")
+	local publisher = network:AddClient("Publisher")
+	for _, client in ipairs(network.clients) do
+		client.addon.db.profile.killOnSight.active = true
+		client.addon:SetKillOnSightGuildSync(true)
+	end
+	local env = reviewer.env
+	local focus, pending
+	env.GetCurrentKeyBoardFocus = function() return focus end
+	env.C_Timer.After = function(_, callback) pending = callback end
+	local methods = {
+		SetText = function(self, text) self.value = text end,
+		GetText = function(self) return self.value end,
+		GetWidth = function() return 800 end,
+		GetHeight = function() return 22 end,
+		GetStringHeight = function() return 14 end,
+		ClearFocus = function(self)
+			if focus ~= self then return end
+			focus = nil
+			if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+		end,
+	}
+	for _, method in ipairs({
+		"SetPoint", "ClearAllPoints", "SetAllPoints", "SetSize", "SetWidth", "SetHeight", "SetColorTexture",
+		"SetFont", "SetTextColor", "SetJustifyH", "SetWordWrap", "Show", "SetShown", "SetEnabled",
+		"SetAutoFocus", "SetTextInsets", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "RegisterForClicks",
+	}) do methods[method] = Noop end
+	local create = env.CreateFrame
+	function env.CreateFrame() return setmetatable(create(), { __index = methods }) end
+	methods.CreateTexture, methods.CreateFontString = env.CreateFrame, env.CreateFrame
+
+	reviewer.addon:AddKillOnSightEntry("Scout", "character", "Personal")
+	local editor = reviewer.ChanUIKillOnSightTable()
+	editor:OnAcquire()
+	editor.rows[2].editHit.scripts.OnClick()
+	local detail = editor.rows[3]
+	focus = detail.input
+	focus:SetText("Draft")
+	publisher.addon:AddKillOnSightEntry("Scout", "character", "Report")
+	network:Advance(30)
+	Equal(detail.input:GetText(), "Draft", "A report preserves the focused reason")
+	focus:SetText("Personal")
+	focus:ClearFocus()
+	if pending then pending() end
+	Contains(detail.reason:GetText(), "Report", "An unchanged blur displays the incoming report")
+	editor:OnRelease()
+	reviewer.addon:AddKillOnSightEntry("Scout", "character", "Replacement")
+	Equal(detail.input:GetText(), "", "Released editors stay unbound")
+end
+
 local function KillOnSightGuildSnapshots()
 	local network = NewGuildNetwork()
 	local recipient = network:AddClient("Reviewer")
@@ -660,6 +838,93 @@ local function KillOnSightGuildSnapshots()
 	Equal(contributions["reporter-homerealm"], nil, "KOS removes data from a publisher who left the guild")
 end
 
+local function IndependentGuildSessions()
+	local network = NewGuildNetwork()
+	local recipient = network:AddClient("Reviewer")
+	local publisher = network:AddClient("Reporter")
+	for _, client in ipairs({ recipient, publisher }) do
+		EnableBlacklist(client, true)
+		Share(client, true)
+		client.addon.db.profile.killOnSight.active = true
+		client.addon:SetKillOnSightGuildSync(true)
+	end
+
+	local function Publish(reason)
+		local existing = FindEntry(publisher, "Scout")
+		assert(publisher.addon:SaveBlacklistEntry("Scout-OtherRealm", reason, existing and existing.personal))
+		publisher.addon.db.profile.killOnSight.entries = {
+			{ type = "character", name = "Enemy", reason = reason },
+		}
+		publisher.addon:KillOnSightGuildEntriesChanged()
+	end
+	local function CheckReports(reason)
+		Equal(FindEntry(recipient, "Scout").contributions[1].reason, reason, "Blacklist snapshot")
+		local cache = recipient.addon:GetKillOnSightGuildContributions()
+		Equal(cache["reporter-homerealm"].entries[1].reason, reason, "Kill List snapshot")
+	end
+	Publish("Initial")
+	network:Advance(20)
+	recipient:Fire("CHAT_MSG_ADDON_LOGGED", "ChanUIKOS1", "W", "PARTY", "Reporter-HomeRealm")
+	recipient:Fire("CHAT_MSG_ADDON_LOGGED", "ChanUIBL1", "W", "GUILD", "Reporter-HomeRealm")
+	CheckReports("Initial")
+	Publish(string.rep("x", 500))
+	network:Advance(3)
+	recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
+	network:Advance(10)
+	CheckReports("Initial")
+	Equal(select(4, recipient.addon:GetBlacklistGuildSyncSettings()), "Waiting for the guild roster.", "Blacklist waits")
+	Equal(select(4, recipient.addon:GetKillOnSightGuildSyncSettings()), "Waiting for the guild roster.", "KOS waits")
+	Publish("Latest")
+	network:Advance(5)
+	CheckReports("Initial")
+	recipient.roster = nil
+	network:Advance(70)
+	CheckReports("Latest")
+
+	Share(publisher, false)
+	Publish("Kill List only")
+	network:Advance(20)
+	local cache = recipient.addon:GetKillOnSightGuildContributions()
+	Equal(cache["reporter-homerealm"].entries[1].reason, "Kill List only", "KOS continues while Blacklist is paused")
+	Equal(FindEntry(recipient, "Scout").contributions[1].reason, "Latest", "Pause retains earlier reports")
+	publisher.addon:RemoveBlacklistEntry(FindEntry(publisher, "Scout").personal)
+	Share(publisher, true)
+	publisher.throttled = true
+	publisher.addon:SetKillOnSightGuildSync(false)
+	network:Advance(2)
+	assert(cache["reporter-homerealm"], "Throttled withdrawal has not reached peers")
+	publisher.addon:SetKillOnSightGuildSync(true)
+	network:Advance(2)
+	publisher.throttled = false
+	network:Advance(1)
+	Equal(cache["reporter-homerealm"], nil, "Retry withdraws before sharing again")
+	network:Advance(20)
+	Equal(FindEntry(recipient, "Scout"), nil, "Resume publishes a replacement empty Blacklist")
+	publisher.addon:SetKillOnSightGuildSync(false)
+	Publish("Blacklist only")
+	network:Advance(20)
+	Equal(cache["reporter-homerealm"], nil, "KOS remains off")
+	Equal(FindEntry(recipient, "Scout").contributions[1].reason, "Blacklist only", "Blacklist continues without KOS")
+
+	publisher.addon:SetKillOnSightGuildSync(true)
+	local function StopDuringRetry(changeContext)
+		publisher.throttled = true
+		Publish("Pending")
+		network:Advance(3)
+		local sent = publisher.sent
+		changeContext()
+		publisher.throttled = false
+		network:Advance(70)
+		Equal(publisher.sent, sent, "Pending sends cannot cross contexts")
+	end
+	StopDuringRetry(function() publisher:SwitchProfile("Unconfigured") end)
+	publisher:SwitchProfile("Default")
+	StopDuringRetry(function()
+		publisher.guild = { name = "Another Guild", roster = { "Reporter-HomeRealm" } }
+		publisher:Fire("PLAYER_GUILD_UPDATE", "player")
+	end)
+end
+
 SettingsPages()
 PartyWarnings()
 PartyWarningsWithAnUnreadableMember()
@@ -667,5 +932,8 @@ ContextMenuAndProfiles(false)
 ContextMenuAndProfiles(true)
 GuildSnapshots()
 GuildRosterAuthority()
+KillListEdits()
+KillListEditor()
 KillOnSightGuildSnapshots()
+IndependentGuildSessions()
 print("Allied-player Blacklist regression checks passed")

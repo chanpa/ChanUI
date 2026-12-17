@@ -626,7 +626,9 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			UpdateLabelColors()
 			toggle:SetEnabled(not isDisabled)
 			toggle.mark:SetShown(checked)
-			state:SetText(isDisabled and option.disabledReason and ("Requires " .. option.disabledReason)
+			local reason = isDisabled and option.disabledReason
+			if type(reason) == "function" then reason = reason(info) end
+			state:SetText(reason and ("Requires " .. reason)
 				or (checked and "Enabled" or "Disabled"))
 			state:SetTextColor(unpack(MUTED))
 			if isDisabled then
