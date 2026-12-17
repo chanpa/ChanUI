@@ -257,7 +257,7 @@ do
 						if self.refreshAfterEdit then
 							local refresh = self.refreshAfterEdit
 							self.refreshAfterEdit = nil
-							C_Timer.After(0, refresh)
+							refresh()
 						end
 					end)
 					detail.input:SetShown(personal ~= nil)
@@ -1372,16 +1372,6 @@ function CUI:PromptBlacklistEntry(name, realm, original)
 	self:OpenOptions()
 	self:SelectOptionsTab("blacklist", "entries")
 	if self.optionsWindow then self.optionsWindow.scroll:SetVerticalScroll(0) end
-end
-
-function CUI:RefreshBlacklistOptions(statusOnly)
-	local window = self.optionsWindow
-	if not window or window.activeTab ~= "blacklist" or not window:IsShown() then return end
-	if window.activeSubTab ~= "entries" then
-		self:RefreshOptionsWindow()
-	elseif not statusOnly and window.refreshBlacklistEntries then
-		window.refreshBlacklistEntries()
-	end
 end
 
 local function GetBlacklistListRows()

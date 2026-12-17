@@ -29,6 +29,7 @@ local function NewClient(name, network, regionalNames)
 	addon.Print = Print
 	addon.RegisterChatCommand = Noop
 	addon.RefreshOptionsWindow = Noop
+	addon.RefreshBlacklistOptions = Noop
 	addon.CreateOptionsWindow = Noop
 	addon.SelectOptionsTab = function(_, tab, subtab)
 		client.tab, client.subtab = tab, subtab
@@ -255,7 +256,9 @@ local function SettingsPages()
 	local settings = pages.Resolve("killOnSight", "settings")
 	CheckChildren(settings.groups[1], "Alert for nearby list matches, Example preference, Show Add to KOS on death")
 	Equal(settings.liveGuildSync, kos.guildSync, "Refresh the rendered Guild Sync controls")
-	CheckChildren(pages.Resolve("blacklist", "settings").groups[1], "Alert sound")
+	local blacklist = pages.Resolve("blacklist", "settings")
+	CheckChildren(blacklist.groups[1], "Alert sound")
+	Equal(blacklist.liveGuildSync, blacklist.groups[2], "Refresh Blacklist Guild Sync controls in place")
 	CheckChildren(pages.Resolve("tweaks", "gossip").groups[1], ", Only in instances")
 	CheckChildren(pages.Resolve("tweaks", "staticPopup").groups[1], ", Dialog name, DIALOGS")
 	for _, list in ipairs({ "friendlist", "guildlist" }) do
