@@ -18,7 +18,7 @@ local function UsesRegionalNames()
 end
 
 local function PlayerKey(name)
-	if not Readable(name) or name == "" then return end
+	if not Readable(name) or not name:find("%S") then return end
 	if UsesRegionalNames() then
 		local qualifiedName = name:match("^(.+ .+)%-[^%-]+$")
 		return (qualifiedName or name):lower()
@@ -136,9 +136,9 @@ local function UpdateView()
 	CUI:KillOnSightEntriesChanged(true)
 end
 
-local function RefreshRoster(state)
+local function ReadRoster(player)
 	local count = GetNumGuildMembers()
-	if (issecretvalue and issecretvalue(count)) or type(count) ~= "number" or count < 1 then return end
+	if (issecretvalue and issecretvalue(count)) or type(count) ~= "number" or count < 1 or count % 1 ~= 0 then return end
 	local roster = {}
 	for index = 1, count do
 		local name = GetGuildRosterInfo(index)
@@ -146,7 +146,22 @@ local function RefreshRoster(state)
 		if not key or roster[key] then return end
 		roster[key] = name
 	end
-	if not roster[state.player] then return end
+	if roster[player] then return roster end
+end
+
+local function InvalidateRoster(state)
+	state.roster = nil
+	-- A missed chunk must not prevent requesting the same revision after recovery.
+	if next(state.incoming) then state.incoming = {} end
+end
+
+local function RefreshRoster(state)
+	state.roster = nil
+	local roster = ReadRoster(state.player)
+	if not roster then
+		InvalidateRoster(state)
+		return
+	end
 	state.roster = roster
 	if not state.evictDepartedPublishers then return end
 	local changed
@@ -290,7 +305,7 @@ function CUI:GetKillOnSightGuildSyncSettings()
 	local settings = self.db.profile.killOnSight
 	local status = "Waiting for guild information."
 	if guild then status = "Guild sync is off." end
-	if session then status = session.status or (session.roster and "Guild sync is active." or "Waiting for the guild roster.") end
+	if session then status = session.roster and (session.status or "Guild sync is active.") or "Waiting for the guild roster." end
 	if HasConsent(settings, guild) and not session then status = "Guild sync is unavailable." end
 	return guild, name, HasConsent(settings, guild) == true, status
 end
@@ -335,13 +350,16 @@ function CUI:UpdateKillOnSightGuildSync(applyingProfile)
 			end
 			CUI:UpdateKillOnSightGuildSync()
 			if session and event == "PLAYER_GUILD_UPDATE" then
-				session.roster = nil
+				if session.roster then
+					InvalidateRoster(session)
+					UpdateView()
+				end
 				if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 			end
 			if session and event == "GUILD_ROSTER_UPDATE" then
-				local waiting = not session.roster
+				local hadRoster = session.roster ~= nil
 				RefreshRoster(session)
-				if waiting and session.roster then UpdateView() end
+				if hadRoster ~= (session.roster ~= nil) then UpdateView() end
 			end
 		end)
 	end
@@ -376,6 +394,7 @@ CUI.GuildSyncTransport = {
 	Readable = Readable,
 	Encode = Encode,
 	Decode = Decode,
+	InvalidateRoster = InvalidateRoster,
 	RefreshRoster = RefreshRoster,
 	Receive = Receive,
 	RegisterPrefix = RegisterPrefix,

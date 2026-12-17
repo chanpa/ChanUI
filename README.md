@@ -58,6 +58,8 @@ https://github.com/user-attachments/assets/5f4176f5-7f3e-45e1-985f-d2471b944d83
 
 **Guild Sync** is optional for each profile and guild. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
 
+If ChanUI cannot read the complete guild roster, Settings shows **Waiting for the guild roster.** You can still see the last verified contributions. Updates resume once ChanUI can confirm guild membership.
+
 Guild contributions remain available while their authors are offline. Removing your own entry leaves other members’ contributions in place. Turning sync off hides guild entries immediately and attempts to withdraw your shared list. Offline guildmates may retain their last copy until they receive an update or confirm you have left the guild.
 
 ## Allied-player Blacklist
