@@ -3,6 +3,7 @@ local PREFIX = "ChanUIKOS1"
 local CHUNK_SIZE = 190
 local MAX_CHUNKS = 256
 local TRANSFER_TIMEOUT = 600
+local TRANSFER_INTERVAL = 5
 local session
 local watcher
 
@@ -18,7 +19,7 @@ local function UsesRegionalNames()
 end
 
 local function PlayerKey(name)
-	if not Readable(name) or name == "" then return end
+	if not Readable(name) or not name:find("%S") then return end
 	if UsesRegionalNames() then
 		local qualifiedName = name:match("^(.+ .+)%-[^%-]+$")
 		return (qualifiedName or name):lower()
@@ -115,9 +116,9 @@ local function Send(message, prefix)
 	if result == results.AddonMessageThrottle or result == results.ChannelThrottle or result == results.AddOnMessageLockdown then return false end
 end
 
-local function Queue(state, message, onSent)
+local function Queue(state, message, onSent, requestTarget)
 	if #state.queue >= MAX_CHUNKS * 2 then return end
-	state.queue[#state.queue + 1] = { message = message, onSent = onSent, expires = GetTime() + TRANSFER_TIMEOUT }
+	state.queue[#state.queue + 1] = { message = message, onSent = onSent, requestTarget = requestTarget, expires = GetTime() + TRANSFER_TIMEOUT }
 end
 
 local function Publish(state)
@@ -136,9 +137,9 @@ local function UpdateView()
 	CUI:KillOnSightEntriesChanged(true)
 end
 
-local function RefreshRoster(state)
+local function ReadRoster(player)
 	local count = GetNumGuildMembers()
-	if (issecretvalue and issecretvalue(count)) or type(count) ~= "number" or count < 1 then return end
+	if (issecretvalue and issecretvalue(count)) or type(count) ~= "number" or count < 1 or count % 1 ~= 0 then return end
 	local roster = {}
 	for index = 1, count do
 		local name = GetGuildRosterInfo(index)
@@ -146,7 +147,25 @@ local function RefreshRoster(state)
 		if not key or roster[key] then return end
 		roster[key] = name
 	end
-	if not roster[state.player] then return end
+	if roster[player] then return roster end
+end
+
+local function InvalidateRoster(state)
+	state.roster = nil
+	-- A missed chunk must not prevent requesting the same revision after recovery.
+	if next(state.incoming) then state.incoming = {} end
+	for index = #state.queue, 1, -1 do
+		if state.queue[index].requestTarget then table.remove(state.queue, index) end
+	end
+end
+
+local function RefreshRoster(state)
+	state.roster = nil
+	local roster = ReadRoster(state.player)
+	if not roster then
+		InvalidateRoster(state)
+		return
+	end
 	state.roster = roster
 	if not state.evictDepartedPublishers then return end
 	local changed
@@ -186,7 +205,7 @@ local function Receive(state, message, sender)
 		state.request = state.request + 1
 		local token = state.token .. "-" .. state.request
 		state.incoming[sender] = { revision = revision, token = token, chunks = {}, count = 0, expires = GetTime() + TRANSFER_TIMEOUT }
-		Queue(state, "R:" .. sender .. ":" .. revision .. ":" .. token)
+		Queue(state, "R:" .. sender .. ":" .. revision .. ":" .. token, nil, sender)
 		return
 	end
 
@@ -194,7 +213,7 @@ local function Receive(state, message, sender)
 	if target then
 		if target ~= state.player or requested ~= state.revision or #token > 30 then return end
 		local now = GetTime()
-		if state.lastTransfer[sender] and now - state.lastTransfer[sender] < 5 then return end
+		if state.lastTransfer[sender] and now - state.lastTransfer[sender] < TRANSFER_INTERVAL then return end
 		state.lastTransfer[sender] = now
 		local total = math.max(1, math.ceil(#state.blob / CHUNK_SIZE))
 		if #state.queue + total > MAX_CHUNKS * 2 then return end
@@ -239,10 +258,17 @@ local function Tick(state)
 	end
 	local packet = state.queue[1]
 	if not packet or not state.roster then return end
+	-- A discarded request may already have reached the publisher. Respect its
+	-- per-peer limit while letting unrelated packets through.
+	if packet.requestTarget and now < (state.nextRequest[packet.requestTarget] or 0) then
+		table.insert(state.queue, table.remove(state.queue, 1))
+		return
+	end
 	local result
 	if packet.expires > now then result = Send(packet.message, state.prefix) end
 	if result == false then return end
 	table.remove(state.queue, 1)
+	if result and packet.requestTarget then state.nextRequest[packet.requestTarget] = now + TRANSFER_INTERVAL end
 	if result and packet.onSent then packet.onSent() end
 	if result == nil and packet.expires > now and not state.status then
 		state.status = "The client rejected a guild sync message."
@@ -259,7 +285,7 @@ local function RegisterPrefix(prefix)
 end
 
 local function PrepareSession(state)
-	state.queue, state.incoming, state.lastTransfer = {}, {}, {}
+	state.queue, state.incoming, state.lastTransfer, state.nextRequest = {}, {}, {}, {}
 	state.request, state.nextReply, state.nextHello = 0, 0, 0
 	state.token = tostring(GetServerTime()) .. "-" .. math.random(10000, 99999)
 	return state
@@ -285,12 +311,17 @@ local function HasConsent(settings, guild)
 	return guild and settings.guildSync[guild] == CUI.db:GetCurrentProfile()
 end
 
+local function SessionStatus(state)
+	if not state.roster then return "Waiting for the guild roster." end
+	return state.status or "Guild sync is active."
+end
+
 function CUI:GetKillOnSightGuildSyncSettings()
 	local guild, name = GuildIdentity()
 	local settings = self.db.profile.killOnSight
 	local status = "Waiting for guild information."
 	if guild then status = "Guild sync is off." end
-	if session then status = session.status or (session.roster and "Guild sync is active." or "Waiting for the guild roster.") end
+	if session then status = SessionStatus(session) end
 	if HasConsent(settings, guild) and not session then status = "Guild sync is unavailable." end
 	return guild, name, HasConsent(settings, guild) == true, status
 end
@@ -335,13 +366,16 @@ function CUI:UpdateKillOnSightGuildSync(applyingProfile)
 			end
 			CUI:UpdateKillOnSightGuildSync()
 			if session and event == "PLAYER_GUILD_UPDATE" then
-				session.roster = nil
+				if session.roster then
+					InvalidateRoster(session)
+					CUI:RefreshKillOnSightGuildSyncControls()
+				end
 				if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 			end
 			if session and event == "GUILD_ROSTER_UPDATE" then
-				local waiting = not session.roster
+				local hadRoster = session.roster ~= nil
 				RefreshRoster(session)
-				if waiting and session.roster then UpdateView() end
+				if hadRoster ~= (session.roster ~= nil) then CUI:RefreshKillOnSightGuildSyncControls() end
 			end
 		end)
 	end
@@ -371,11 +405,13 @@ end
 -- Both features use the same chunk transport with distinct consent and storage.
 CUI.GuildSyncTransport = {
 	GuildIdentity = GuildIdentity,
+	SessionStatus = SessionStatus,
 	PlayerKey = PlayerKey,
 	PlayerName = PlayerName,
 	Readable = Readable,
 	Encode = Encode,
 	Decode = Decode,
+	InvalidateRoster = InvalidateRoster,
 	RefreshRoster = RefreshRoster,
 	Receive = Receive,
 	RegisterPrefix = RegisterPrefix,

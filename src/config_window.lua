@@ -1029,7 +1029,11 @@ end
 function CUI:KillListDataChanged()
 	local window = VisibleOptionsPage("killOnSight", "killList")
 	if window and window.refreshKillList then window.refreshKillList() end
-	window = VisibleOptionsPage("killOnSight", "settings")
+	self:RefreshKillOnSightGuildSyncControls()
+end
+
+function CUI:RefreshKillOnSightGuildSyncControls()
+	local window = VisibleOptionsPage("killOnSight", "settings")
 	if window then
 		for _, refresh in ipairs(window.guildSyncControls) do refresh() end
 	end

@@ -34,6 +34,7 @@ local function NewClient(name, network, regionalNames)
 		client.tab, client.subtab = tab, subtab
 	end
 	addon.KillOnSightEntriesChanged = Noop
+	addon.RefreshKillOnSightGuildSyncControls = Noop
 
 	-- The settings schema and Profile lifecycle reference unrelated modules.
 	for _, method in ipairs({
@@ -479,6 +480,81 @@ local function KillOnSightGuildSnapshots()
 	local contributions = recipient.addon:GetKillOnSightGuildContributions()
 	local snapshot = assert(contributions["reporter-homerealm"], "KOS accepts the current guild member's snapshot")
 	Equal(snapshot.entries[1].reason, "KOS report", "KOS preserves its own snapshot format")
+
+	local function InterruptRevision(reason, ticksBeforeLoss, ticksWithoutRoster)
+		publisher.addon.db.profile.killOnSight.entries[1].reason = reason
+		publisher.addon:KillOnSightGuildEntriesChanged()
+		network:Advance(ticksBeforeLoss)
+		recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
+		recipient:Fire("GUILD_ROSTER_UPDATE")
+		network:Advance(ticksWithoutRoster)
+		recipient.roster = nil
+		recipient:Fire("GUILD_ROSTER_UPDATE")
+		network:Advance(70)
+		Equal(contributions["reporter-homerealm"].entries[1].reason, reason, "KOS retries after roster recovery")
+	end
+
+	-- Recover just before discovery at ticks 61 and 181, first with a
+	-- request still queued and then with a response already on its way.
+	InterruptRevision("Pending report", 1, 39)
+	network:Advance(47)
+	InterruptRevision("Requested report", 2, 1)
+
+	recipient.roster = { "Reviewer-HomeRealm", recipient.secret }
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	local _, _, _, status = recipient.addon:GetKillOnSightGuildSyncSettings()
+	Equal(status, "Waiting for the guild roster.", "KOS waits for a complete roster")
+	publisher.addon.db.profile.killOnSight.entries[1].reason = "Revised report"
+	publisher.addon:KillOnSightGuildEntriesChanged()
+	network:Advance(20)
+	Equal(contributions["reporter-homerealm"].entries[1].reason, "Requested report", "KOS keeps the last verified reason")
+
+	recipient.roster = nil
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	_, _, _, status = recipient.addon:GetKillOnSightGuildSyncSettings()
+	Equal(status, "Guild sync is active.", "KOS resumes after roster validation")
+	network:Advance(70)
+	Equal(contributions["reporter-homerealm"].entries[1].reason, "Revised report", "KOS receives the revision after recovery")
+
+	-- Interrupt a long revision after the exchange has started.
+	local longReason = string.rep("Scout ", 100)
+	publisher.addon.db.profile.killOnSight.entries[1].reason = longReason
+	publisher.addon:KillOnSightGuildEntriesChanged()
+	network:Advance(3)
+	recipient.roster = { "Reviewer-HomeRealm", "Reporter-HomeRealm", "Reporter-HomeRealm" }
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	_, _, _, status = recipient.addon:GetKillOnSightGuildSyncSettings()
+	Equal(status, "Waiting for the guild roster.", "KOS rejects duplicate guild members")
+	network:Advance(20)
+	Equal(contributions["reporter-homerealm"].entries[1].reason, "Revised report", "Late chunks cannot replace a verified report")
+	recipient.roster = nil
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	network:Advance(70)
+	Equal(contributions["reporter-homerealm"].entries[1].reason, longReason, "KOS retries an interrupted revision after recovery")
+
+	recipient.addon.db.profile.killOnSight.entries = {
+		{ type = "character", name = "Target-OtherRealm", reason = string.rep("a", 50000) },
+	}
+	recipient.addon:KillOnSightGuildEntriesChanged()
+	network:Advance(1)
+	recipient.roster = { "Reviewer-HomeRealm", "Reporter-HomeRealm", " " }
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	_, _, _, status = recipient.addon:GetKillOnSightGuildSyncSettings()
+	Equal(status, "Waiting for the guild roster.", "KOS rejects a blank member name")
+	recipient.roster = nil
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+
+	_, _, _, status = recipient.addon:GetKillOnSightGuildSyncSettings()
+	Equal(status, "Your list is too large to share.", "Recovery restores the publication error")
+	recipient.roster = { "Reporter-HomeRealm" }
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	publisher.addon:SetKillOnSightGuildSync(false)
+	network:Advance(2)
+	Equal(contributions["reporter-homerealm"].entries[1].reason, longReason, "A roster missing self cannot authorize withdrawal")
+	recipient.roster = nil
+	recipient:Fire("GUILD_ROSTER_UPDATE")
+	publisher.addon:SetKillOnSightGuildSync(true)
+	network:Advance(20)
 	publisher.addon:SetKillOnSightGuildSync(false)
 	network:Advance(2)
 	Equal(contributions["reporter-homerealm"], nil, "KOS accepts the publisher's withdrawal")

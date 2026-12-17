@@ -53,7 +53,7 @@ function CUI:GetBlacklistGuildSyncSettings()
 	elseif not settings.active then
 		status = "Enable the Allied-player Blacklist to sync."
 	elseif session and session.settings == settings and session.guild == guild then
-		status = session.status or (session.roster and "Guild sync is active." or "Waiting for the guild roster.")
+		status = Transport.SessionStatus(session)
 	else
 		status = "Guild sync is unavailable."
 	end
@@ -83,7 +83,6 @@ local function OnSyncEvent(_, event, prefix, message, channel, sender)
 	if not session or Transport.GuildIdentity() ~= session.guild then return end
 	if event == "GUILD_ROSTER_UPDATE" then
 		local hadRoster = session.roster ~= nil
-		session.roster = nil
 		Transport.RefreshRoster(session)
 		if hadRoster ~= (session.roster ~= nil) then CUI:RefreshBlacklistOptions(true) end
 		return
@@ -105,7 +104,7 @@ end
 
 function CUI:InvalidateBlacklistGuildRoster()
 	if not session then return end
-	session.roster = nil
+	Transport.InvalidateRoster(session)
 	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 end
 
