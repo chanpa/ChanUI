@@ -912,14 +912,17 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 	elseif option.type == "color" then
 		local swatch = MakeButton(row, "", 32, 24, function()
 			local r, g, b, a = Get()
+			local bindings = CUI.configOptions.args
 			local infoColor = {
 				r = r or 1, g = g or 1, b = b or 1, opacity = a or 1,
 				hasOpacity = option.hasAlpha,
 				swatchFunc = function()
+					if bindings ~= CUI.configOptions.args then return end
 					local nr, ng, nb = ColorPickerFrame:GetColorRGB()
 					if type(option.set) == "function" then option.set(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha()) end
 				end,
 				cancelFunc = function(previous)
+					if bindings ~= CUI.configOptions.args then return end
 					if previous and type(option.set) == "function" then option.set(info, previous.r, previous.g, previous.b, previous.opacity) end
 				end,
 			}
@@ -1246,6 +1249,10 @@ function CUI:RefreshOptionsWindow()
 	if page.profiles then
 		local db = self.db
 		local current = db:GetCurrentProfile()
+		local bindings = self.configOptions.args
+		local function Confirm(dialog, name)
+			StaticPopup_Show(dialog, name, nil, { name = name, bindings = bindings })
+		end
 		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
 		controlsBody:ClearAllPoints()
 		controlsBody:SetPoint("TOPLEFT", controlsPanel, "TOPLEFT", 12, -18)
@@ -1313,18 +1320,12 @@ function CUI:RefreshOptionsWindow()
 						label = "Delete", width = 92,
 						baseColor = { 0.30, 0.10, 0.12, 1 }, hoverColor = { 0.48, 0.14, 0.16, 1 },
 						disabled = isCurrent,
-						onClick = function()
-							local popup = StaticPopup_Show("CHANUI_DELETE_PROFILE", profileName)
-							if popup then popup.profileName = profileName end
-						end,
+						onClick = function() Confirm("CHANUI_DELETE_PROFILE", profileName) end,
 					},
 					{
 						label = "Reset", width = 82,
 						baseColor = { 0.22, 0.16, 0.12, 1 }, hoverColor = { 0.34, 0.23, 0.14, 1 },
-						onClick = function()
-							local popup = StaticPopup_Show("CHANUI_RESET_PROFILE", profileName)
-							if popup then popup.profileName = profileName end
-						end,
+						onClick = function() Confirm("CHANUI_RESET_PROFILE", profileName) end,
 					},
 					{
 						label = "Copy into current", width = 154,
@@ -1351,9 +1352,9 @@ function CUI:RefreshOptionsWindow()
 			StaticPopupDialogs.CHANUI_RESET_PROFILE = {
 				text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(popup)
-					local profileName = popup.profileName
-					if not profileName then return end
+				OnAccept = function(_, data)
+					if data.bindings ~= CUI.configOptions.args then return end
+					local profileName = data.name
 					local current = db:GetCurrentProfile()
 					if profileName ~= current then db:SetProfile(profileName) end
 					db:ResetProfile()
@@ -1363,8 +1364,9 @@ function CUI:RefreshOptionsWindow()
 			StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
 				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(popup)
-					db:DeleteProfile(popup.profileName)
+				OnAccept = function(_, data)
+					if data.bindings ~= CUI.configOptions.args then return end
+					db:DeleteProfile(data.name)
 					CUI:RefreshOptionsWindow()
 				end,
 			}

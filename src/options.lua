@@ -866,7 +866,11 @@ local function GetGossipOptions()
 	}
 end
 
+-- AceDB can reuse a profile table on copy/reset, or return to it after a switch.
+local profileContext = {}
+
 local function GetStaticPopupOptions()
+	local context, dialogInput = profileContext, ""
 	return {
 		description = {
 			type = "description",
@@ -896,11 +900,11 @@ local function GetStaticPopupOptions()
 			desc = "Enter one StaticPopup dialog name, such as CONFIRM_RESET_INSTANCES.",
 			width = 0.75,
 			order = 2,
-			get = function() return CUI.staticPopupDialogInput or "" end,
-			set = function(_, value) CUI.staticPopupDialogInput = value end,
+			get = function() return dialogInput end,
+			set = function(_, value) dialogInput = value end,
 			addAction = function()
-				if not CUI:AddStaticPopupDialog(CUI.staticPopupDialogInput) then return end
-				CUI.staticPopupDialogInput = ""
+				if context ~= profileContext or not CUI:AddStaticPopupDialog(dialogInput) then return end
+				dialogInput = ""
 				CUI:RefreshOptionsWindow()
 			end,
 		},
@@ -917,15 +921,15 @@ local function GetStaticPopupOptions()
 end
 
 local placementDraft, placementTarget, placementError, placementDirty
-local pendingPlacementAction
 local initialPlacementDraft
 
 StaticPopupDialogs.CHANUI_DISCARD_FRAME_PLACEMENT = {
 	text = "Discard unsaved frame placement edits?",
 	button1 = "Discard",
 	button2 = CANCEL,
-	OnAccept = function() if pendingPlacementAction then pendingPlacementAction() end end,
-	OnHide = function() pendingPlacementAction = nil end,
+	OnAccept = function(_, data)
+		if data.draft == placementDraft then data.open() end
+	end,
 	timeout = 0,
 	whileDead = true,
 	hideOnEscape = true,
@@ -936,7 +940,7 @@ StaticPopupDialogs.CHANUI_REMOVE_FRAME_PLACEMENT = {
 	button1 = "Remove",
 	button2 = CANCEL,
 	OnAccept = function(_, data)
-		if not CUI:RemoveFramePlacement(data) then return end
+		if data.context ~= profileContext or not CUI:RemoveFramePlacement(data) then return end
 		if placementTarget and placementTarget.entry == data.entry then CUI:ResetFramePlacementEditor() end
 		CUI:RefreshOptionsWindow()
 	end,
@@ -947,11 +951,11 @@ StaticPopupDialogs.CHANUI_REMOVE_FRAME_PLACEMENT = {
 
 function CUI:ResetFramePlacementEditor()
 	placementDraft, placementTarget, placementError, placementDirty = nil, nil, nil, nil
-	pendingPlacementAction = nil
 	initialPlacementDraft = nil
 end
 
 local function EditFramePlacement(target)
+	if target.context ~= profileContext then return end
 	local function Open()
 		local entry = target.entry
 		if not CUI:IsCurrentFramePlacement(target) then return end
@@ -965,8 +969,7 @@ local function EditFramePlacement(target)
 		CUI:RefreshOptionsWindow()
 	end
 	if placementDirty then
-		pendingPlacementAction = Open
-		StaticPopup_Show("CHANUI_DISCARD_FRAME_PLACEMENT")
+		StaticPopup_Show("CHANUI_DISCARD_FRAME_PLACEMENT", nil, nil, { draft = placementDraft, open = Open })
 	else
 		Open()
 	end
@@ -986,14 +989,15 @@ local function GetMoveFramesOptions()
 end
 
 local function ConfirmRemoveFramePlacement(target)
+	if target.context ~= profileContext then return end
 	StaticPopup_Show("CHANUI_REMOVE_FRAME_PLACEMENT", target.name, nil, target)
 end
 
 function CUI:GetMoveFramesPage()
-	local settings = self.db.profile.moveFrames
+	local settings, context = self.db.profile.moveFrames, profileContext
 	local rows = {}
 	for name, entry in pairs(settings.entries) do
-		local target = { settings = settings, name = name, entry = entry }
+		local target = { context = context, settings = settings, name = name, entry = entry }
 		rows[#rows + 1] = {
 			name = name, active = placementTarget and entry == placementTarget.entry,
 			getDetail = function()
@@ -1006,7 +1010,7 @@ function CUI:GetMoveFramesPage()
 	table.sort(rows, function(a, b) return a.name < b.name end)
 	local saved = {
 		add = { type = "execute", name = "Add frame", order = 1, hideName = true, buttonInset = 0, buttonStyle = "primary",
-			func = function() EditFramePlacement({ settings = settings }) end },
+			func = function() EditFramePlacement({ context = context, settings = settings }) end },
 		rows = { type = "description", order = 2, framePlacementRows = rows },
 	}
 	if #rows == 0 then
@@ -1032,6 +1036,7 @@ function CUI:GetMoveFramesPage()
 			type = kind, name = label, order = order, values = values,
 			get = function() return kind == "input" and tostring(draft[key] or "") or draft[key] end,
 			set = function(_, value)
+				if draft ~= placementDraft then return end
 				draft[key] = value
 				placementDirty = false
 				for _, field in ipairs({ "name", "point", "kind", "destination", "relativePoint", "x", "y", "enabled" }) do
@@ -1066,11 +1071,11 @@ function CUI:GetMoveFramesPage()
 			placementError = problem
 			if not entry then return end
 			placementDirty = nil
-			EditFramePlacement({ settings = settings, name = entry.name, entry = entry })
+			EditFramePlacement({ context = context, settings = settings, name = entry.name, entry = entry })
 		end },
 		cancel = { type = "execute", name = CancelLabel(), order = 11, hideName = true,
 			bindButton = function(button) cancelButton = button end,
-			func = function() CUI:ResetFramePlacementEditor() end },
+			func = function() if draft == placementDraft then CUI:ResetFramePlacementEditor() end end },
 	}
 	if draft.kind == "named" then editor.destination = Field("destination", "Destination frame name", 4, "input") end
 	if placementError then editor.error = { type = "description", order = 9.5, name = placementError } end
@@ -1104,12 +1109,7 @@ local function GetTweaksOptions()
 	}
 end
 
-local GetKillOnSightOptions
-
-local function RefreshKillOnSightOptions()
-	if CUI.configOptions then
-		CUI.configOptions.args.killOnSight.args = GetKillOnSightOptions()
-	end
+local function NotifyOptionsChanged()
 	LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
 	if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
 end
@@ -1130,25 +1130,24 @@ local function GetAlertSoundOption(getSettings, order)
 	}
 end
 
-GetKillOnSightOptions = function()
+local function GetKillOnSightOptions()
+	local context = profileContext
 	local alertSettings = CUI.db.profile.killOnSight.alert
-	local function AddEntry(kind)
-		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
-		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
-		local name = CUI[nameKey] or ""
-		if kind == "character" then
-			name = name:gsub("^[^-]+", function(characterName)
-				return (characterName:gsub("%f[^%s%z][a-z]", string.upper))
-			end)
-		end
-		if CUI:AddKillOnSightEntry(name, kind, CUI[reasonKey] or "") then
-			CUI[nameKey], CUI[reasonKey] = "", ""
-			RefreshKillOnSightOptions()
-		end
-	end
 	local function EntryForm(kind, label, order)
-		local nameKey = kind == "character" and "killOnSightCharacterName" or "killOnSightGuildName"
-		local reasonKey = kind == "character" and "killOnSightCharacterReason" or "killOnSightGuildReason"
+		local name, reason = "", ""
+		local function AddEntry()
+			if context ~= profileContext then return end
+			local entryName = name
+			if kind == "character" then
+				entryName = name:gsub("^[^-]+", function(characterName)
+					return (characterName:gsub("%f[^%s%z][a-z]", string.upper))
+				end)
+			end
+			if CUI:AddKillOnSightEntry(entryName, kind, reason) then
+				name, reason = "", ""
+				NotifyOptionsChanged()
+			end
+		end
 		return {
 			type = "group",
 			name = "Add " .. label,
@@ -1157,17 +1156,17 @@ GetKillOnSightOptions = function()
 			args = {
 				name = {
 					type = "input", name = label .. " name", desc = "Name of the " .. kind .. " to add.", order = 1,
-					get = function() return CUI[nameKey] or "" end,
-					set = function(_, value) CUI[nameKey] = value end,
+					get = function() return name end,
+					set = function(_, value) name = value end,
 				},
 				reason = {
 					type = "input", name = "Reason", desc = "Why this " .. kind .. " is on your list.", order = 2,
-					get = function() return CUI[reasonKey] or "" end,
-					set = function(_, value) CUI[reasonKey] = value end,
+					get = function() return reason end,
+					set = function(_, value) reason = value end,
 				},
 				add = {
 					type = "execute", name = "Add " .. label, order = 3, hideName = true, buttonStyle = "primary",
-					func = function() AddEntry(kind) end,
+					func = AddEntry,
 				},
 			},
 		}
@@ -1324,6 +1323,10 @@ end
 local SetBlacklistEntryDraft
 
 local function GetBlacklistEntryForm(draft)
+	local form
+	local function IsCurrent()
+		return CUI.configOptions.args.blacklist.args.entryForm == form
+	end
 	local function Field(key, label, order)
 		return {
 			type = "input", name = label, order = order,
@@ -1334,7 +1337,7 @@ local function GetBlacklistEntryForm(draft)
 	local feedback = { type = "description", order = 3, name = "", hidden = true }
 	local name = Field("name", "Character name", 1)
 	name.desc = "Enter Firstname Lastname on WoW: Forever or Charname-Realm on Retail."
-	return {
+	form = {
 		type = "group",
 		name = draft.original and "Edit personal entry" or "Add personal entry",
 		section = true, order = 1,
@@ -1345,6 +1348,7 @@ local function GetBlacklistEntryForm(draft)
 			save = {
 				type = "execute", name = "Save entry", order = 4, hideName = true, buttonStyle = "primary",
 				func = function()
+					if not IsCurrent() then return end
 					local saved, message = CUI:SaveBlacklistEntry(draft.name or "", draft.reason or "", draft.original)
 					if saved then
 						SetBlacklistEntryDraft({})
@@ -1355,10 +1359,11 @@ local function GetBlacklistEntryForm(draft)
 			},
 			clear = {
 				type = "execute", name = draft.original and "Cancel edit" or "Clear form", order = 5, hideName = true,
-				func = function() SetBlacklistEntryDraft({}) end,
+				func = function() if IsCurrent() then SetBlacklistEntryDraft({}) end end,
 			},
 		},
 	}
+	return form
 end
 
 SetBlacklistEntryDraft = function(draft)
@@ -1603,6 +1608,37 @@ local defaultOptions = {
 	},
 }
 
+local function BuildProfileOptions(profiles)
+	return {
+		killOnSight = {
+			type = "group",
+			name = "Kill on Sight",
+			desc = "Keep a personal list of characters and why they are on it.",
+			order = 3,
+			args = GetKillOnSightOptions(),
+		},
+		blacklist = {
+			type = "group",
+			name = "Allied-player Blacklist",
+			order = 4,
+			args = GetBlacklistOptions(),
+		},
+		socials = {
+			type = "group",
+			name = "Socials",
+			order = 1,
+			args = GetSocialOptions(),
+		},
+		tweaks = {
+			type = "group",
+			name = "Tweaks",
+			order = 2,
+			args = GetTweaksOptions(),
+		},
+		profiles = profiles,
+	}
+end
+
 function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
 	local profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db, true)
@@ -1613,40 +1649,13 @@ function CUI:InitializeAce()
 		handler = CUI,
 		type = "group",
 		childGroups = "tab",
-		args = {
-			killOnSight = {
-				type = "group",
-				name = "Kill on Sight",
-				desc = "Keep a personal list of characters and why they are on it.",
-				order = 3,
-				args = GetKillOnSightOptions(),
-			},
-			blacklist = {
-				type = "group",
-				name = "Allied-player Blacklist",
-				order = 4,
-				args = GetBlacklistOptions(),
-			},
-			socials = {
-				type = "group",
-				name = "Socials",
-				order = 1,
-				args = GetSocialOptions(),
-			},
-			tweaks = {
-				type = "group",
-				name = "Tweaks",
-				order = 2,
-				args = GetTweaksOptions(),
-			},
-			profiles = {
-				type = "group",
-				name = "Profiles",
-				handler = profiles.handler,
-				order = 5,
-				args = profiles.args,
-			},
-		},
+		args = BuildProfileOptions({
+			type = "group",
+			name = "Profiles",
+			handler = profiles.handler,
+			order = 5,
+			args = profiles.args,
+		}),
 	}
 	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", self.configOptions)
 	self:RegisterChatCommand("cui", "SlashCommand")
@@ -1664,21 +1673,20 @@ end
 
 function CUI:ProfileChanged()
 	self:DiscardOptionsInputFocus()
-	SetBlacklistEntryDraft({})
+	profileContext = {}
 	self:ResetFramePlacementEditor()
 	StaticPopup_Hide("CHANUI_DISCARD_FRAME_PLACEMENT")
 	StaticPopup_Hide("CHANUI_REMOVE_FRAME_PLACEMENT")
-	self.staticPopupDialogInput = nil
+	StaticPopup_Hide("CHANUI_RESET_PROFILE")
+	StaticPopup_Hide("CHANUI_DELETE_PROFILE")
+	self.profileNameInput = nil
 	self.killOnSightExpandedEntry = nil
-	self.killOnSightCharacterName, self.killOnSightCharacterReason = nil, nil
-	self.killOnSightGuildName, self.killOnSightGuildReason = nil, nil
 	self:DisableFriendlist()
 	self:DisableGuildlist()
 	self:ResetKillOnSightProfileState()
 	self:ApplyCurrentProfile()
-	self.configOptions.args.socials.args = GetSocialOptions()
-	self.configOptions.args.tweaks.args = GetTweaksOptions()
-	RefreshKillOnSightOptions()
+	self.configOptions.args = BuildProfileOptions(self.configOptions.args.profiles)
+	NotifyOptionsChanged()
 end
 
 function CUI:SlashCommand(msg)
