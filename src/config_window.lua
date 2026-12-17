@@ -185,7 +185,7 @@ local function InvalidateEntries(window)
 	local section = window.entries
 	if not section then return end
 	window.entries = nil
-	if section.timer then section.timer:Cancel() end
+	UI.CancelListRefresh(section.frame)
 	if section.editor then section.editor.refreshAfterEdit = nil end
 end
 
@@ -1049,19 +1049,16 @@ end
 -- Entries is the final section on both list pages. Only its height affects the page below the forms.
 local function BindEntries(window, frame, render, editor)
 	local profile, content = CUI.db.profile, window.content
-	local section = { editor = editor }
+	local section = { editor = editor, frame = editor and editor.frame or frame }
 	window.entries = section
 
 	local function AfterEdit()
-		-- Let the click that moved focus finish before rebinding any row actions.
-		section.timer = C_Timer.NewTimer(0, function()
-			section.timer = nil
-			section.refresh()
-		end)
+		UI.DeferListRefresh(section.frame, section.refresh, true)
 	end
 
 	function section.refresh()
-		if window.entries ~= section or CUI.db.profile ~= profile or section.timer then return end
+		if window.entries ~= section or CUI.db.profile ~= profile then return end
+		if UI.DeferListRefresh(section.frame, section.refresh) then return end
 		if editor and editor:HasActiveEditor() then
 			editor.refreshAfterEdit = AfterEdit
 			return
@@ -1228,7 +1225,7 @@ function CUI:RefreshOptionsWindow()
 					widget.frame:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 0, -context.y)
 					widget.frame:SetFrameLevel(context.parent:GetFrameLevel() + 1)
 					widget.frame:SetWidth(context.width)
-					widget:OnWidthSet(context.width)
+					widget:Render()
 					widget.frame:Show()
 					context.y = context.y + widget.frame:GetHeight() + 16
 				else
