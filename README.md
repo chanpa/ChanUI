@@ -2,7 +2,7 @@
 
 Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality of life tools.
 
-Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want.
+Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
 ## Social lists
 
@@ -64,7 +64,7 @@ Guild contributions remain available while their authors are offline. Removing y
 
 ## Allied-player Blacklist
 
-Enable **Blacklist** in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder. Under **Blacklist → Settings**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
+Use the **Blacklist** switch in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder. Under **Blacklist → Settings → Monitoring**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
 
 On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a player's unit context menu to prefill the form. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
