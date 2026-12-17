@@ -73,7 +73,12 @@ local function Frame(relative)
 	function frame:GetNumPoints() return self.point and 1 or 0 end
 	function frame:GetPoint() return unpack(self.point, 1, 5) end
 	function frame:ClearAllPoints() self.point = nil end
-	function frame:SetPoint(...) self.point = { ... } end
+	function frame:SetPoint(point, destination, ...)
+		if destination and destination.point and destination.point[2] == self then
+			error("Anchor cycle")
+		end
+		self.point = { point, destination, ... }
+	end
 	return frame
 end
 
@@ -192,4 +197,22 @@ function Restricted:IsAnchoringRestricted() return true end
 AnchorTo("Restricted")
 assert(Editor().error.name == "Restricted is restricted")
 assert(Panel.point[2] == UIParent)
+Editor().cancel.func()
+
+-- Reverse a pair of linked anchors in both directions so restoration order cannot matter.
+for _, child in ipairs({ "LeftPanel", "RightPanel" }) do
+	CUI.db.profile = Profile()
+	CUI:UpdateMoveFrames()
+	LeftPanel, RightPanel = Frame(UIParent), Frame(UIParent)
+	local base = child == "LeftPanel" and "RightPanel" or "LeftPanel"
+	_G[child]:SetPoint("TOP", _G[base], "BOTTOM", 1, 2)
+	Add(child)
+	Add(base)
+	AnchorTo(child)
+	assert(_G[base].point[2] == _G[child] and _G[child].point[2] == UIParent)
+	CUI.db.profile.moveFrames.enabled = false
+	CUI:UpdateMoveFrames()
+	assert(_G[base].point[2] == UIParent)
+	assert(_G[child].point[2] == _G[base], "disable left " .. child .. " on the screen root")
+end
 print("Move Frames tests passed")

@@ -164,14 +164,24 @@ function CUI:UpdateMoveFrames()
 		if entry.enabled then active[name] = entry end
 	end
 
-	for name, state in pairs(moved) do
-		local current = _G[name]
-		if state.profile ~= settings or not active[name] or IsSecret(current) or current ~= state.frame then
-			local ok, restored, deferred = pcall(ChangePoints, state.frame, state.original)
-			if ok and restored then moved[name] = nil end
-			if deferred then pending = true end
+	-- Restoring one frame can break a temporary cycle blocking another's original anchor.
+	repeat
+		local progress, failed = false, false
+		for name, state in pairs(moved) do
+			local current = _G[name]
+			if state.profile ~= settings or not active[name] or IsSecret(current) or current ~= state.frame then
+				local ok, restored, deferred = pcall(ChangePoints, state.frame, state.original)
+				if ok and restored then
+					moved[name] = nil
+					progress = true
+				elseif deferred then
+					pending = true
+				else
+					failed = true
+				end
+			end
 		end
-	end
+	until not progress or not failed
 
 	local previousStatuses = statuses
 	statuses = {}
