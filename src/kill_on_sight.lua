@@ -16,7 +16,7 @@ local activeAlertEntry
 local activeAlertLabel
 local activeAlertCharacterName
 local previewActive = false
-local IsReadable, GetUnitName, GetUnitGuild, IsOpposingUnit
+local IsReadable, GetUnitName, GetUnitGuild
 
 local deathPrompt
 local RefreshDeathActions
@@ -162,7 +162,7 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 		return
 	end
 	local unit = contextData and (contextData.unit or contextData.unitToken) or "target"
-	if type(unit) ~= "string" or not IsOpposingUnit or not IsOpposingUnit(unit) then
+	if not CUI:IsOpposingPlayer(unit) then
 		return
 	end
 
@@ -372,25 +372,6 @@ GetUnitGuild = function(unit)
 	end
 end
 
-IsOpposingUnit = function(unit)
-	if type(UnitIsPlayer) ~= "function" then
-		return false
-	end
-	local ok, isPlayer = pcall(UnitIsPlayer, unit)
-	if not ok or (issecretvalue and issecretvalue(isPlayer)) or isPlayer ~= true then
-		return false
-	end
-
-	local function PredicateIsTrue(predicate)
-		if type(predicate) ~= "function" then
-			return false
-		end
-		local success, result = pcall(predicate, "player", unit)
-		return success and not (issecretvalue and issecretvalue(result)) and result == true
-	end
-	return PredicateIsTrue(UnitIsEnemy) or PredicateIsTrue(UnitCanAttack)
-end
-
 local function ClearUnitAlert(unit)
 	local identity = alertedUnits[unit]
 	if not identity then return end
@@ -409,7 +390,7 @@ local function CheckNameplate(unit)
 		ClearUnitAlert(unit)
 		return
 	end
-	if not IsOpposingUnit(unit) then
+	if not CUI:IsOpposingPlayer(unit) then
 		ClearUnitAlert(unit)
 		return
 	end
