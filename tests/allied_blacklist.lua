@@ -584,6 +584,101 @@ local function ContextMenuAndProfiles(regionalNames)
 	Equal(FindEntry(client, "Medic").personal.reason, "Corrected reason", "Returning to the profile restores its report")
 end
 
+local function ProfileWindow()
+	local client = NewClient("Reviewer")
+	local env, addon = client.env, client.addon
+	local focus, input
+	env.GetCurrentKeyBoardFocus = function() return focus end
+	env.IsMouseButtonDown = function() return false end
+	env.UISpecialFrames = {}
+	local create = env.CreateFrame
+	function env.CreateFrame(kind, name, parent)
+		local frame = create(kind, name)
+		for _, method in ipairs({
+			"HookScript", "SetMovable", "EnableMouse", "RegisterForDrag", "SetAllPoints", "SetTexture", "SetVertexColor",
+			"SetColorTexture", "SetJustifyH", "SetWordWrap", "SetShadowColor", "SetShadowOffset", "SetDrawLayer",
+			"SetFrameLevel", "UpdateScrollChildRect", "SetClipsChildren", "Enable", "Disable",
+		}) do frame[method] = Noop end
+		function frame:CreateTexture() return env.CreateFrame("Texture", nil, self) end
+		frame.CreateFontString = frame.CreateTexture
+		function frame:GetParent() return parent end
+		function frame:IsObjectType(value) return kind == value end
+		function frame:GetScript(script) return self.scripts[script] end
+		function frame:IsShown() return self.shown end
+		function frame:IsMouseOver() return false end
+		function frame:GetFrameLevel() return 1 end
+		function frame:GetWidth() return self.width or 800 end
+		function frame:SetWidth(width) self.width = width end
+		function frame:GetHeight() return 30 end
+		function frame:GetStringHeight() return 14 end
+		function frame:GetStringWidth() return 100 end
+		function frame:GetVerticalScroll() return 0 end
+		frame.GetVerticalScrollRange = frame.GetVerticalScroll
+		function frame:GetText() return self.value end
+		function frame:SetText(text) self.value = text end
+		function frame:ClearFocus()
+			if focus ~= self then return end
+			focus = nil
+			if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+		end
+		if kind == "EditBox" then input = frame end
+		return frame
+	end
+	setfenv(assert(loadfile("src/config_window.lua")), env)()
+	addon:OpenOptions()
+	addon:SelectOptionsTab("tweaks", "staticPopup")
+	local scroll = addon.optionsWindow.scroll
+	local function Resize()
+		scroll:SetWidth(scroll:GetWidth() - 40)
+		scroll:GetScript("OnSizeChanged")(scroll)
+	end
+	for _, change in ipairs({
+		function() client:SwitchProfile("Second") end,
+		function() client:CopyProfile("Default") end,
+		function() client:ResetProfile() end,
+	}) do
+		local draft = client.options.args.tweaks.args.staticPopup.args.dialogInput
+		focus = input
+		focus:SetText("UNCOMMITTED")
+		Resize()
+		Equal(focus, input, "Resize preserves focus")
+		Equal(input:GetText(), "UNCOMMITTED", "Resize preserves typing")
+		change()
+		Equal(focus, nil, "Profile change drops focus")
+		Equal(draft.get(), "", "Discard skips blur commit")
+		Equal(input:GetText(), "", "Profile change clears editor")
+	end
+	local width = addon.optionsWindow.content:GetWidth()
+	focus = input
+	input:SetText("CONFIRM_RESET_INSTANCES")
+	Resize()
+	Resize()
+	input:ClearFocus()
+	client:RunTimers(0)
+	Equal(client.options.args.tweaks.args.staticPopup.args.dialogInput.get(), "CONFIRM_RESET_INSTANCES", "Blur commits draft")
+	Equal(addon.optionsWindow.content:GetWidth(), width - 80, "Blur applies the latest size")
+
+	function addon.db:GetProfiles() return { self:GetCurrentProfile() } end
+	function addon.db:ResetProfile() client:ResetProfile() end
+	addon:SelectOptionsTab("profiles")
+	local function RequestReset()
+		for _, frame in ipairs(client.frames) do
+			if frame.text and frame.text.value == "Reset" then
+				frame:GetScript("OnClick")(frame)
+				return client.accept
+			end
+		end
+		error("Missing reset button")
+	end
+	local staleReset = RequestReset()
+	client:CopyProfile("Default")
+	addon.db.profile.killOnSight.alert.font.size = 41
+	staleReset()
+	Equal(addon.db.profile.killOnSight.alert.font.size, 41, "Copy invalidates pending same-name reset")
+	RequestReset()()
+	Equal(addon.db.profile.killOnSight.alert.font.size, 32, "A fresh confirmation resets the Profile")
+end
+
 local function ProfileBindings()
 	local client = NewClient("Reviewer")
 	local db, root = client.addon.db, client.options
@@ -1312,6 +1407,7 @@ MatchAppearance("guildlist", "friendlist", "Guildlist", "Friendlist")
 PartyWarnings()
 PartyWarningsWithAnUnreadableMember()
 PendingPlacement()
+ProfileWindow()
 ProfileBindings()
 ContextMenuAndProfiles(false)
 ContextMenuAndProfiles(true)

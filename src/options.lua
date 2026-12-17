@@ -805,10 +805,10 @@ local function GetGossipOptions()
 end
 
 -- AceDB can reuse a profile table on copy/reset, or return to it after a switch.
-local profileContext = {}
+CUI.optionsProfileContext = {}
 
 local function GetStaticPopupOptions()
-	local context, dialogInput = profileContext, ""
+	local context, dialogInput = CUI.optionsProfileContext, ""
 	return {
 		description = {
 			type = "description",
@@ -841,7 +841,7 @@ local function GetStaticPopupOptions()
 			get = function() return dialogInput end,
 			set = function(_, value) dialogInput = value end,
 			addAction = function()
-				if context ~= profileContext or not CUI:AddStaticPopupDialog(dialogInput) then return end
+				if context ~= CUI.optionsProfileContext or not CUI:AddStaticPopupDialog(dialogInput) then return end
 				dialogInput = ""
 				CUI:RefreshOptionsWindow()
 			end,
@@ -878,7 +878,7 @@ StaticPopupDialogs.CHANUI_REMOVE_FRAME_PLACEMENT = {
 	button1 = "Remove",
 	button2 = CANCEL,
 	OnAccept = function(_, data)
-		if data.context ~= profileContext or not CUI:RemoveFramePlacement(data) then return end
+		if data.context ~= CUI.optionsProfileContext or not CUI:RemoveFramePlacement(data) then return end
 		if placementTarget and placementTarget.entry == data.entry then CUI:ResetFramePlacementEditor() end
 		CUI:RefreshOptionsWindow()
 	end,
@@ -893,7 +893,7 @@ function CUI:ResetFramePlacementEditor()
 end
 
 local function EditFramePlacement(target)
-	if target.context ~= profileContext then return end
+	if target.context ~= CUI.optionsProfileContext then return end
 	local function Open()
 		local entry = target.entry
 		if not CUI:IsCurrentFramePlacement(target) then return end
@@ -927,12 +927,12 @@ local function GetMoveFramesOptions()
 end
 
 local function ConfirmRemoveFramePlacement(target)
-	if target.context ~= profileContext then return end
+	if target.context ~= CUI.optionsProfileContext then return end
 	StaticPopup_Show("CHANUI_REMOVE_FRAME_PLACEMENT", target.name, nil, target)
 end
 
 function CUI:GetMoveFramesPage()
-	local settings, context = self.db.profile.moveFrames, profileContext
+	local settings, context = self.db.profile.moveFrames, CUI.optionsProfileContext
 	local rows = {}
 	for name, entry in pairs(settings.entries) do
 		local target = { context = context, settings = settings, name = name, entry = entry }
@@ -1069,12 +1069,12 @@ local function GetAlertSoundOption(getSettings, order)
 end
 
 local function GetKillOnSightOptions()
-	local context = profileContext
+	local context = CUI.optionsProfileContext
 	local alertSettings = CUI.db.profile.killOnSight.alert
 	local function EntryForm(kind, label, order)
 		local name, reason = "", nil
 		local function AddEntry()
-			if context ~= profileContext then return end
+			if context ~= CUI.optionsProfileContext then return end
 			local entryName = name
 			if kind == "character" then
 				entryName = name:gsub("^[^-]+", function(characterName)
@@ -1615,7 +1615,7 @@ end
 
 function CUI:ProfileChanged()
 	self:DiscardOptionsInputFocus()
-	profileContext = {}
+	CUI.optionsProfileContext = {}
 	self:ResetFramePlacementEditor()
 	StaticPopup_Hide("CHANUI_DISCARD_FRAME_PLACEMENT")
 	StaticPopup_Hide("CHANUI_REMOVE_FRAME_PLACEMENT")
