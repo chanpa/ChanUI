@@ -70,6 +70,8 @@ On **Entries**, enter the full character name in one field. Use `Firstname Lastn
 
 On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. The entries page groups reports for each character and shows who contributed each one.
 
+If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
+
 Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears those local copies and preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
 
 ## Profiles
