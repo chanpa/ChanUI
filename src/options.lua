@@ -1290,6 +1290,9 @@ GetKillOnSightOptions = function()
 					return enabled
 				end,
 				set = function(_, enabled) CUI:SetKillOnSightGuildSync(enabled) end,
+				disabledReason = function()
+					return CUI:GetKillOnSightGuildSyncSettings() and "Kill on Sight" or "guild information"
+				end,
 				disabled = function()
 					local guild = CUI:GetKillOnSightGuildSyncSettings()
 					return not guild or not CUI.db.profile.killOnSight.active
@@ -1457,6 +1460,9 @@ local function GetBlacklistOptions()
 						return enabled
 					end,
 					set = function(_, enabled) CUI:SetBlacklistGuildSync(enabled) end,
+					disabledReason = function()
+						return CUI:GetBlacklistGuildSyncSettings() and "Blacklist" or "guild information"
+					end,
 					disabled = function()
 						local guild = CUI:GetBlacklistGuildSyncSettings()
 						return not guild or not CUI.db.profile.blacklist.active

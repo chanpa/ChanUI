@@ -2,7 +2,7 @@
 
 Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality of life tools.
 
-Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want.
+Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
 ## Social lists
 

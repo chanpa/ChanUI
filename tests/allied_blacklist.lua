@@ -266,6 +266,23 @@ local function SettingsPages()
 		CheckChildren(groups[2], "Positioning, Header settings, List settings")
 	end
 
+	local function CheckGuildSync(section, label)
+		local sync = pages.Resolve(section.key, "settings").groups[2].args
+		local switch = pages.Switch(section.key, section.switch)
+		client.guild = { name = "Adventurers", roster = {} }
+		assert(sync.enabled.disabled() and not sync.enabled.get())
+		Equal(sync.enabled.disabledReason(), label, "Guild Sync names its sidebar switch")
+		switch.set(nil, true)
+		assert(not sync.enabled.disabled())
+		client.guild = nil
+		assert(sync.enabled.disabled())
+		Equal(sync.enabled.disabledReason(), "guild information", "Missing guild requirement")
+		Equal(sync.status.getText(), "Waiting for guild information.", "Missing guild status")
+		switch.set(nil, false)
+	end
+	CheckGuildSync(pages.Navigation[2], "Kill on Sight")
+	CheckGuildSync(pages.Navigation[3], "Blacklist")
+
 	local master = pages.Switch("killOnSight", pages.Navigation[2].switch)
 	assert(monitoring.deathPrompt.disabled())
 	Equal(monitoring.deathPrompt.disabledReason, "Kill on Sight", "Disabled explanation")
