@@ -6,7 +6,7 @@ Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a f
 
 ## Social lists
 
-Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Position and anchor settings remain independent when appearance is linked.
+Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Each list keeps its sorting, position and anchors. Edits carry over even while the matching list is disabled. Turning off Match Appearance keeps the last copied style.
 
 The Friendlist shows online Battle.net friends grouped by game, and the Guildlist shows online guild members. Click supported column headings to sort each list. The Friendlist supports whispering with a left click, inviting with Ctrl+left click, and setting a note with a right click. The Guildlist supports whispering with a left click and inviting with Ctrl+left click. Both lists can be styled with fonts, textures, borders, colors, and positions; SharedMedia provides additional media choices.
 

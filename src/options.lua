@@ -607,136 +607,40 @@ local function GetPositionWidget(dbentry, updater, name, order)
 	}
 end
 
-local function CopyInto(target, source, excludedKey)
-	for key in pairs(target) do
-		if key ~= excludedKey and source[key] == nil then target[key] = nil end
+local function GetSocialListOptions(listKey, view, source, label)
+	local settings = CUI.db.profile.socials[listKey]
+	local function Linked()
+		return CUI.db.profile.socials.appearanceSource == source
 	end
-	for key, value in pairs(source) do
-		if key ~= excludedKey and type(value) == "table" then
-			if type(target[key]) ~= "table" then target[key] = {} end
-			CopyInto(target[key], value, excludedKey)
-		elseif key ~= excludedKey then
-			target[key] = value
+
+	local function AppearanceSection(section, name, order)
+		local style = settings[section]
+		local function Changed(field)
+			return function()
+				view:RefreshAppearance(section, field)
+				CUI:SyncSocialAppearance(listKey, section, field)
+			end
 		end
+		return {
+			type = "group",
+			name = name,
+			section = true,
+			order = order,
+			inline = true,
+			disabled = Linked,
+			disabledReason = "Matches " .. label .. " appearance",
+			args = {
+				font = GetFontWidget(style.font, Changed("font")),
+				border = GetBorderWidget(style.border, Changed("border")),
+				backdrop = GetTextureWidget(style.backdrop, Changed("backdrop")),
+			},
+		}
 	end
-end
 
-function CUI:SyncSocialAppearance(sourceList)
-	local socials = self.db.profile.socials
-	if socials.appearanceSource ~= sourceList then return end
-	local targetList = sourceList == "friendlist" and "guildlist" or "friendlist"
-	for _, section in ipairs({ "header", "list" }) do
-		CopyInto(socials[targetList][section], socials[sourceList][section], "positioning")
-	end
-	if targetList == "friendlist" and socials.enableFriendlist then
-		self:RefreshFriendlistAppearance()
-	elseif targetList == "guildlist" and socials.enableGuildlist then
-		self:RefreshGuildlistAppearance()
-	end
-end
-
-local function AppearanceSync(listKey, updater)
-	return function()
-		CUI:SyncSocialAppearance(listKey)
-		updater()
-	end
-end
-
-local function GetGuildlistOptions()
-	local linkedFromFriendlist = function() return CUI.db.profile.socials.appearanceSource == "friendlist" end
 	return {
-		positioning = GetPositionWidget(
-			CUI.db.profile.socials.guildlist.header.positioning,
-			function() CUI:SetGuildiesRootPosition() end,
-			nil,
-			1
-		),
-		header = {
-			type = "group",
-			name = "Header settings",
-			section = true,
-			order = 2,
-			inline = true,
-			disabled = linkedFromFriendlist,
-			disabledReason = "Matches Friendlist appearance",
-			args = {
-				font = GetFontWidget(CUI.db.profile.socials.guildlist.header.font, AppearanceSync("guildlist", function()
-					CUI:SetGuildiesFont()
-					CUI:SetGuildiesText()
-				end)),
-				border = GetBorderWidget(CUI.db.profile.socials.guildlist.header.border, AppearanceSync("guildlist", function()
-					CUI:SetGuildiesRootStyle()
-					CUI:SetGuildiesText()
-				end)),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.guildlist.header.backdrop, AppearanceSync("guildlist", function() CUI:SetGuildiesRootStyle() end)),
-			},
-		},
-		list = {
-			type = "group",
-			name = "List settings",
-			section = true,
-			order = 3,
-			inline = true,
-			disabled = linkedFromFriendlist,
-			disabledReason = "Matches Friendlist appearance",
-			args = {
-				font = GetFontWidget(CUI.db.profile.socials.guildlist.list.font, AppearanceSync("guildlist", function() CUI:SetGuildlistFont() end)),
-				border = GetBorderWidget(CUI.db.profile.socials.guildlist.list.border, AppearanceSync("guildlist", function()
-					CUI:SetGuildiesRootStyle()
-					CUI:SetGuildiesText()
-				end)),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.guildlist.list.backdrop, AppearanceSync("guildlist", function() CUI:SetGuildiesRootStyle() end)),
-			},
-		},
-	}
-end
-
-local function GetFriendlistOptions()
-	local linkedFromGuildlist = function() return CUI.db.profile.socials.appearanceSource == "guildlist" end
-	return {
-		positioning = GetPositionWidget(
-			CUI.db.profile.socials.friendlist.header.positioning,
-			function() CUI:SetFriendsRootPosition() end,
-			nil,
-			1
-		),
-		header = {
-			type = "group",
-			name = "Header settings",
-			section = true,
-			order = 2,
-			inline = true,
-			disabled = linkedFromGuildlist,
-			disabledReason = "Matches Guildlist appearance",
-			args = {
-				font = GetFontWidget(CUI.db.profile.socials.friendlist.header.font, AppearanceSync("friendlist", function()
-					CUI:SetFriendsFont()
-					CUI:SetFriendsText()
-				end)),
-				border = GetBorderWidget(CUI.db.profile.socials.friendlist.header.border, AppearanceSync("friendlist", function()
-					CUI:SetFriendsRootStyle()
-					CUI:SetFriendsText()
-				end)),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.friendlist.header.backdrop, AppearanceSync("friendlist", function() CUI:SetFriendsRootStyle() end)),
-			},
-		},
-		list = {
-			type = "group",
-			name = "List settings",
-			section = true,
-			order = 3,
-			inline = true,
-			disabled = linkedFromGuildlist,
-			disabledReason = "Matches Guildlist appearance",
-			args = {
-				font = GetFontWidget(CUI.db.profile.socials.friendlist.list.font, AppearanceSync("friendlist", function() CUI:SetFriendlistFont() end)),
-				border = GetBorderWidget(CUI.db.profile.socials.friendlist.list.border, AppearanceSync("friendlist", function()
-					CUI:SetFriendsRootStyle()
-					CUI:SetFriendsText()
-				end)),
-				backdrop = GetTextureWidget(CUI.db.profile.socials.friendlist.list.backdrop, AppearanceSync("friendlist", function() CUI:SetFriendsRootStyle() end)),
-			},
-		},
+		positioning = GetPositionWidget(settings.header.positioning, function() view:SetPosition() end, nil, 1),
+		header = AppearanceSection("header", "Header settings", 2),
+		list = AppearanceSection("list", "List settings", 3),
 	}
 end
 
@@ -807,7 +711,7 @@ local function GetSocialOptions()
 			disabled = function()
 				return not CUI.db.profile.socials.enableFriendlist
 			end,
-			args = GetFriendlistOptions(),
+			args = GetSocialListOptions("friendlist", CUI.FriendlistView, "guildlist", "Guildlist"),
 		},
 		guildlist = {
 			type = "group",
@@ -817,7 +721,7 @@ local function GetSocialOptions()
 			disabled = function()
 				return not CUI.db.profile.socials.enableGuildlist
 			end,
-			args = GetGuildlistOptions(),
+			args = GetSocialListOptions("guildlist", CUI.GuildlistView, "friendlist", "Friendlist"),
 		},
 	}
 end
