@@ -360,22 +360,6 @@ local function MergeSightings(sighting)
 	soundCooldowns[sighting] = latest
 end
 
-local function FindCooldown(identity)
-	local now = GetTime()
-	-- The conclusive read can also arrive after both views disappeared.
-	if identity.guid and identity.name and identity.realm then MergeSightings(identity) end
-	local match
-	for opponent, expires in pairs(soundCooldowns) do
-		if expires <= now then
-			soundCooldowns[opponent] = nil
-		elseif MatchStrength(opponent, identity) then
-			if match then return nil, true end
-			match = opponent
-		end
-	end
-	return match
-end
-
 local function PlayKillOnSightSound(sighting)
 	local soundName = CUI.db.profile.killOnSight.alert.sound
 	if not soundName or soundName == "" then
@@ -418,17 +402,27 @@ GetUnitGuild = function(unit)
 	if ok then return ReadIdentity(guild) end
 end
 
-local function FindSighting(unit, identity)
-	-- A GUID on another view outweighs a first name in the current slot.
-	-- Keep the previous occupant on ties, otherwise defer ambiguous matches.
-	local previous = alertedUnits[unit]
+-- Rank evidence the same way for active views and recent sounds. A GUID
+-- outweighs a first name. Only an existing view can break a tie.
+local function FindSighting(identity, unit)
+	local previous = unit and alertedUnits[unit]
 	local match, best, ambiguous = nil, 0, false
-	for _, sighting in pairs(alertedUnits) do
+	local function Consider(sighting)
 		local strength = MatchStrength(sighting, identity)
 		if strength and strength > best then
 			match, best, ambiguous = sighting, strength, false
 		elseif strength == best and sighting ~= match then
 			ambiguous = true
+		end
+	end
+	if unit then
+		for _, sighting in pairs(alertedUnits) do Consider(sighting) end
+	else
+		-- A conclusive read can also arrive after both views disappeared.
+		if identity.guid and identity.name and identity.realm then MergeSightings(identity) end
+		local now = GetTime()
+		for sighting, expires in pairs(soundCooldowns) do
+			if expires <= now then soundCooldowns[sighting] = nil else Consider(sighting) end
 		end
 	end
 	if ambiguous then
@@ -473,7 +467,7 @@ local function CheckNameplate(unit)
 		if not Compatible(alertedUnits[unit], identity) then alertedUnits[unit] = nil end
 		return
 	end
-	local sighting, ambiguous = FindSighting(unit, identity)
+	local sighting, ambiguous = FindSighting(identity, unit)
 	if sighting then
 		Observe(unit, sighting, identity)
 		return
@@ -490,7 +484,7 @@ local function CheckNameplate(unit)
 		or FindMatch(GetUnitGuild(unit), "guild")
 	if not entry then return end
 
-	sighting, ambiguous = FindCooldown(identity)
+	sighting, ambiguous = FindSighting(identity)
 	if ambiguous then return end
 	sighting = sighting or identity
 	Observe(unit, sighting, identity)
