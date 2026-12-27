@@ -1930,6 +1930,13 @@ local function AceOption(option, parentDisabled)
 		result.args.reset.func = function()
 			CUI:ConfirmProfileAction("CHANUI_RESET_PROFILE", CUI.db:GetCurrentProfile(), context)
 		end
+		for _, name in ipairs({ "new", "choose", "copyfrom" }) do
+			local control = result.args[name]
+			local method = result.handler[control.set]
+			control.set = function(info, value)
+				if context == CUI.optionsProfileContext then method(result.handler, info, value) end
+			end
+		end
 	end
 	-- Keep the complete tab in AceConfigDialog's scroll frame. Mixing inline
 	-- controls and tree nodes leaves the inline controls above that frame.
