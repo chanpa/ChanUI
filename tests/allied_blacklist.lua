@@ -291,7 +291,10 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		addon.CreatePopupDialog = Noop
 		addon.CreateSocialRoot = function(_, frameName, _, onEnter)
 			local root = env.CreateFrame("Frame", frameName)
-			root.ChanUIHeaderText = { Show = Noop, Hide = Noop, GetText = function() return "Online" end }
+			root.ChanUIHeaderText = {
+				Show = Noop, Hide = Noop, SetPoint = Noop,
+				GetText = function() return "Online" end, GetParent = function() return root end,
+			}
 			root:SetScript("OnEnter", onEnter)
 			return root
 		end
@@ -299,7 +302,6 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		addon.CreateSocialListFonts = function(_, _, font) return font.size end
 		addon.UpdateSocialRootText = function(_, text, _, header) text.inset = header.border.inset end
 		addon.UpdateSocialRootStyle = function(_, root, header) root.texture = header.backdrop.texture end
-		addon.UpdateSocialRootPosition = Noop
 	end
 	if options.realAceDB then
 		function client:SwitchProfile(name) addon.db:SetProfile(name) end
