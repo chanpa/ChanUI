@@ -15,7 +15,10 @@ Use the development libraries in `Libs/`, or copy `LibStub`, `CallbackHandler-1.
 
 ```sh
 lua5.1 tests/guild_sync_consent.lua
+lua5.1 tests/guild_sync_actions.lua
 ```
+
+The Guild Sync action checks open the standalone window with `require("tests.settings_window")(client)`. They simulate a guild change before an event arrives and a held click across a control refresh. No messages leave the simulated guild.
 
 Each simulated client loads its own libraries. Use `require("tests.allied_blacklist")` to access the fixtures without running that suite. Pass `{ realAceDB = true }` to `network:AddClient(name, options)` or as the fifth argument of `NewClient`. To test a reload, pass the table returned by `client:Logout()` as `options.savedVariables` when creating a fresh client.
 

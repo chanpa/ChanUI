@@ -50,9 +50,12 @@ local function GuildIdentity()
 	local name, _, _, realm = GetGuildInfo("player")
 	if not Readable(name) or name == "" then return end
 	local club = C_Club and C_Club.GetGuildClubId and C_Club.GetGuildClubId()
+	if issecretvalue and issecretvalue(club) then return end
 	if Readable(club) and club ~= "" then return "club:" .. club, name end
-	if not Readable(realm) or realm == "" then realm = GetNormalizedRealmName() end
-	return "guild:" .. name:lower() .. ":" .. (Readable(realm) and realm:gsub("%s", ""):lower() or ""), name
+	if issecretvalue and issecretvalue(realm) then return end
+	if not realm or realm == "" then realm = GetNormalizedRealmName() end
+	if not Readable(realm) or realm == "" then return end
+	return "guild:" .. name:lower() .. ":" .. realm:gsub("%s", ""):lower(), name
 end
 
 local function Encode(value)
@@ -321,6 +324,16 @@ local function NewSession(config)
 		return guilds ~= nil and guilds[guild] == true
 	end
 
+	-- A click can precede the guild event. Check the identity again before
+	-- changing consent, sending a withdrawal or clearing received reports.
+	function session.GuildForAction(view)
+		local guild = GuildIdentity()
+		if not guild then return end
+		local consent = session.HasConsent(guild)
+		if view and (view.guild ~= guild or view.profile ~= CUI.optionsProfileContext or view.enabled ~= consent) then return end
+		return guild, consent
+	end
+
 	function session.SetConsent(guild, enabled)
 		local profiles = CUI.db.global.guildSync[config.feature]
 		local profile = CUI.db:GetCurrentProfile()
@@ -469,11 +482,11 @@ function CUI:GetKillOnSightGuildSyncSettings()
 	return guild, name, consent, status
 end
 
-function CUI:SetKillOnSightGuildSync(enabled)
-	local guild = GuildIdentity()
-	if not guild then return end
+function CUI:SetKillOnSightGuildSync(enabled, view)
+	local guild, consent = session.GuildForAction(view)
+	if not guild or not self.db.profile.killOnSight.active then return end
 	local withdrawals = self.db.char.kosWithdrawals
-	if not enabled and session.HasConsent(guild) then
+	if not enabled and consent then
 		withdrawals[guild] = not session.Withdraw() or nil
 	end
 	session.SetConsent(guild, enabled)
