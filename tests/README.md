@@ -1,0 +1,18 @@
+# ChanUI Lua checks
+
+Run the following commands from the addon root with Lua 5.1. The clients simulate game events, frames and guild messages locally.
+
+```sh
+luac5.1 -p src/*.lua tests/*.lua
+lua5.1 tests/allied_blacklist.lua
+lua5.1 tests/move_frames.lua
+lua5.1 tests/social_columns.lua
+```
+
+## Checks with real AceDB
+
+Use the development libraries in `Libs/`, or copy `LibStub`, `CallbackHandler-1.0` and `AceDB-3.0` from the `Libs/` directory of a packaged ChanUI release. You can also export each directory from its [packager source](../.pkgmeta) to the corresponding `Libs/` path with `svn export`. The Profile copy regression used LibStub 2, CallbackHandler 8 and AceDB 33.
+
+Each simulated client loads its own libraries. Use `require("tests.allied_blacklist")` to access the fixtures without running that suite. Pass `{ realAceDB = true }` to `network:AddClient(name, options)` or as the fifth argument of `NewClient`. To test a reload, pass the table returned by `client:Logout()` as `options.savedVariables` when creating a fresh client.
+
+Run `lua5.1 tests/static_popups.lua` to check rendered dialog rows and simulated Accept clicks after edits, Profile operations, upgrades and two saved-variable reloads.
