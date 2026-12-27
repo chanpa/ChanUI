@@ -143,6 +143,43 @@ local function HeldOptIn(key)
 	end, "A held press cannot opt in a same-name reset")
 end
 
+local function HeldMaster(key, standalone)
+	local network, player, peer = NewGuildmates()
+	player:SwitchProfile("Second")
+	for _, client in ipairs({ player, peer }) do
+		local args = client.options.args[key].args
+		args.monitoring.args.active.set(nil, true)
+		args.guildSync.args.enabled.set(nil, true)
+	end
+	network:Advance(30)
+	player.options.args[key].args.monitoring.args.active.set(nil, false)
+	if key == "blacklist" then
+		H.SaveEntry(player, "Scout-HomeRealm", "While disabled")
+	else
+		player.addon:AddKillOnSightEntry("Scout", "character", "While disabled")
+	end
+	local function PeerReport()
+		if key == "blacklist" then return H.FindEntry(peer, "Scout") end
+		return peer.addon:GetKillOnSightEntries()[1]
+	end
+	player:SwitchProfile("Default")
+	OpenSettings(player, key)
+	local function Master()
+		if standalone then return player.addon.optionsWindow.switches[key == "blacklist" and 4 or 3] end
+		return player:DialogWidget(key .. ".monitoring.active").frame
+	end
+	local release = player.window:Press(Master())
+	player:SwitchProfile("Second")
+	player:UpdateDialog()
+	release()
+	network:Advance(40)
+	Equal(PeerReport(), nil, "A held " .. key .. " master cannot resume another Profile's sharing")
+	assert(not player.options.args[key].args.monitoring.args.active.get(), "The destination remains disabled")
+	player.window:Click(Master())
+	network:Advance(40)
+	assert(PeerReport(), "A fresh master click resumes the destination's existing consent")
+end
+
 local function StaleClick(key)
 	local network, player, peer = NewGuildmates()
 	local first = player.guild
@@ -402,6 +439,8 @@ EditingDuringGuildChanges()
 PublicationStatus()
 Purge()
 for _, key in ipairs({ "killOnSight", "blacklist" }) do
+	HeldMaster(key, true)
+	HeldMaster(key, false)
 	StaleClick(key)
 	HeldOptIn(key)
 	ShareAndPause(key)
