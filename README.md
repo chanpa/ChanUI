@@ -92,7 +92,9 @@ You get one reminder while a listed character stays in the group, even when you 
 
 On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a non-hostile player's unit context menu to prefill the form. This includes friendly cross-faction players. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
-On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. [Copying a profile](#profiles) pauses sharing in the destination. The entries page groups reports for each character and shows who contributed each one.
+On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. [Copying a profile](#profiles) pauses sharing in the destination.
+
+**Entries** groups reports by character. Both the reminder and the list show your personal reason first, if you have one, followed by guild reports ordered by contributor name.
 
 If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
 

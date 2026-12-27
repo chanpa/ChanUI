@@ -67,15 +67,15 @@ local function PlainText(value)
 	return (value:gsub("|", "||"))
 end
 
-function CUI:GetBlacklistEntries()
-	local byKey, rows = {}, {}
+local function ReportsByKey(memberKeys)
+	local byKey = {}
 	local function Add(entry, author)
 		local key = IdentityKey(entry.name, entry.realm)
+		if memberKeys and not memberKeys[key] then return end
 		local row = byKey[key]
 		if not row then
 			row = { key = key, name = entry.name, realm = entry.realm, contributions = {} }
 			byKey[key] = row
-			rows[#rows + 1] = row
 		end
 		if author then
 			row.contributions[#row.contributions + 1] = { author = author, reason = entry.reason }
@@ -83,14 +83,26 @@ function CUI:GetBlacklistEntries()
 			row.personal = entry
 		end
 	end
-	for _, entry in ipairs(self.db.profile.blacklist.entries) do Add(entry) end
-	for _, snapshot in pairs(self:GetBlacklistGuildContributions() or {}) do
+	for _, entry in ipairs(CUI.db.profile.blacklist.entries) do Add(entry) end
+	for _, snapshot in pairs(CUI:GetBlacklistGuildContributions() or {}) do
 		for _, entry in ipairs(snapshot.entries) do Add(entry, snapshot.publisher) end
 	end
-	table.sort(rows, function(first, second) return first.key < second.key end)
-	for _, row in ipairs(rows) do
+	return byKey
+end
+
+local function OrderContributions(row)
+	if #row.contributions > 1 then
 		table.sort(row.contributions, function(first, second) return first.author < second.author end)
 	end
+end
+
+function CUI:GetBlacklistEntries()
+	local rows = {}
+	for _, row in pairs(ReportsByKey()) do
+		OrderContributions(row)
+		rows[#rows + 1] = row
+	end
+	table.sort(rows, function(first, second) return first.key < second.key end)
 	return rows
 end
 
@@ -99,6 +111,7 @@ local function Warn(row)
 		local message = CUI:ColorText("ffff2626", "Allied-player Blacklist:")
 			.. " " .. PlainText(CUI:FormatBlacklistIdentity(row.name, row.realm))
 		if row.personal and row.personal.reason ~= "" then message = message .. " — " .. PlainText(row.personal.reason) end
+		OrderContributions(row)
 		for _, contribution in ipairs(row.contributions) do
 			message = message .. " · " .. PlainText(contribution.author)
 			if contribution.reason ~= "" then message = message .. ": " .. PlainText(contribution.reason) end
@@ -137,12 +150,10 @@ local function ScanRoster()
 		warned, previousUnitsByGUID = {}, {}
 		return
 	end
-	local matches = {}
-	for _, row in ipairs(CUI:GetBlacklistEntries()) do matches[row.key] = row end
 	local playerName, playerRealm = UnitNameParts("player")
 	local playerKey = playerName and playerRealm and IdentityKey(playerName, playerRealm)
 	local playerGUID = ReadUnitGUID("player")
-	local present, unitsByGUID, unreadableSlots = {}, {}, {}
+	local members, memberKeys, unitsByGUID, unreadableSlots = {}, {}, {}, {}
 	for index = 1, count do
 		local unit = (raid and "raid" or "party") .. index
 		local name, realm = UnitNameParts(unit)
@@ -151,16 +162,29 @@ local function ScanRoster()
 		if guid then unitsByGUID[guid] = unit end
 		local isPlayer = (key and key == playerKey) or (guid and guid == playerGUID)
 		if not isPlayer and key then
-			local previous = present[key] or warned[key]
-			if previous and IsReplacement(previous, guid) then previous = nil end
-			-- Raid slots include the player. Keep known members while deferring uncertain new matches.
-			local canWarn = not raid or playerKey or (playerGUID and guid)
-			if previous or (canWarn and matches[key]) then
-				if not previous then Warn(matches[key]) end
-				present[key] = { unit = unit, guid = guid or (previous and previous.guid), name = name, realm = realm }
-			end
+			memberKeys[key] = true
+			members[#members + 1] = { key = key, unit = unit, guid = guid, name = name, realm = realm }
 		elseif not isPlayer then
 			unreadableSlots[unit] = { unit = unit, guid = guid, name = name, realm = realm }
+		end
+	end
+	-- Read current reports once, only if a member needs checking. Preserve roster order during moves.
+	local present, matches = {}
+	for _, member in ipairs(members) do
+		local key, guid = member.key, member.guid
+		local previous = present[key] or warned[key]
+		if previous and IsReplacement(previous, guid) then previous = nil end
+		-- Raid slots include the player. Keep known members while deferring uncertain new matches.
+		local canWarn = not raid or playerKey or (playerGUID and guid)
+		local match
+		if not previous and canWarn then
+			matches = matches or ReportsByKey(memberKeys)
+			match = matches[key]
+		end
+		if previous or match then
+			if match then Warn(match) end
+			member.guid = guid or (previous and previous.guid)
+			present[key] = member
 		end
 	end
 	-- Resolve moves by GUID before letting an unreadable slot keep its last occupant.
