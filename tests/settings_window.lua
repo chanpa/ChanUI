@@ -6,7 +6,7 @@ local function RunScript(frame, script, ...)
 	if handler then handler(frame, ...) end
 end
 
-return function(client)
+return function(client, deferOpen)
 	local env, addon = client.env, client.addon
 	local focus, pressed
 	env.GetCurrentKeyBoardFocus = function() return focus end
@@ -24,6 +24,7 @@ return function(client)
 		function frame:CreateTexture() return env.CreateFrame("Texture", nil, self) end
 		function frame:CreateFontString() return env.CreateFrame("FontString", nil, self) end
 		function frame:GetParent() return parent end
+		function frame:SetParent(value) parent = value end
 		function frame:IsObjectType(value) return kind == value end
 		function frame:GetScript(script) return self.scripts[script] end
 		function frame:IsShown() return self.shown end
@@ -58,7 +59,7 @@ return function(client)
 		function frame:GetThumbTexture() return self end
 		function frame:GetValue() return self.sliderValue end
 		function frame:SetValue(value)
-			local accepted = math.max(self.low, math.min(self.high, value))
+			local accepted = math.max(self.low or 0, math.min(self.high or 1, value))
 			if self.sliderValue == accepted then return end
 			self.sliderValue = accepted
 			RunScript(self, "OnValueChanged", accepted)
@@ -80,9 +81,14 @@ return function(client)
 
 	local window = {}
 	function window:FindLabel(text)
+		if not addon.optionsWindow then return nil end
 		for _, frame in ipairs(client.frames) do
 			if frame.IsVisible and frame:IsObjectType("FontString") and frame:IsVisible() and frame:GetText() == text then
-				return frame
+				local parent = frame:GetParent()
+				while parent do
+					if parent == addon.optionsWindow or parent == addon.optionsWindow.dropdown then return frame end
+					parent = parent:GetParent()
+				end
 			end
 		end
 		return nil
@@ -121,7 +127,10 @@ return function(client)
 		self:Press(button)()
 	end
 
-	setfenv(assert(loadfile("src/config_window.lua")), env)()
-	addon:OpenOptions()
+	function window:Open()
+		if not addon.optionsWindow then setfenv(assert(loadfile("src/config_window.lua")), env)() end
+		addon:OpenOptions()
+	end
+	if not deferOpen then window:Open() end
 	return window
 end

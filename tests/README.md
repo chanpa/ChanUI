@@ -27,3 +27,11 @@ Each simulated client loads its own libraries. Use `require("tests.allied_blackl
 Run `lua5.1 tests/static_popups.lua` to check rendered dialog rows and simulated Accept clicks after edits, Profile operations, upgrades and two saved-variable reloads.
 
 Run `lua5.1 tests/social_sorting.lua` to click Guildlist and Friendlist headings with real AceDB. The checks compare priorities, arrows and row order after Profile changes, Match Appearance, legacy upgrades and two saved-variable reloads. Both social suites use `tests/social_tooltip.lua` to record the rendered tooltip.
+
+## AceConfig and standalone settings
+
+Run `lua5.1 tests/settings_dialog.lua` with the AceDB libraries above plus `AceDBOptions-3.0`, `AceConfig-3.0`, `AceGUI-3.0`, `LibSharedMedia-3.0`, `AceGUI-3.0-SharedMediaWidgets` and `LibDDI-1.0` from the same package or the sources in [`.pkgmeta`](../.pkgmeta). The local run used AceDBOptions 15, AceConfig 3, AceConfigRegistry 22, AceConfigDialog 92, AceGUI 41, LibSharedMedia 12000001, AceGUISharedMediaWidgets 9004 and LibDDI revision 3.
+
+Pass `{ realAceDB = true, beforeLoad = require("tests.ace_config") }` to a simulated client. Call `client:ReadDialog()` to validate all five registered groups, then `client.dialog:Open("ChanUI")` and `client:SelectDialog("socials")`. Use `client:DialogWidget("socials.enableFriendlist")` to get an actual AceGUI control and `client:UpdateDialog()` to process deferred registry notifications. Call `client.window:Open()` for the standalone window.
+
+The fixture uses real dialog dispatch and widget pooling with simulated WoW frames. On packaged Forever and Mainline builds, record `/dump GetBuildInfo()` and library revisions, enable Lua errors and reload. Open the dialog first with `/run LibStub("AceConfigDialog-3.0"):Open("ChanUI")`, then open `/cui`. Check navigation, clipping, focus, media choices, disabled controls and the first edit after switching, copying and resetting a profile.

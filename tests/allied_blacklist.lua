@@ -275,6 +275,9 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
+	client.addon, client.env = addon, env
+	if options.realAceDB then InstallAceDB(env, libraries) end
+	if options.beforeLoad then options.beforeLoad(client, env, libraries) end
 	for _, file in ipairs({ "core", "static_popup", "social_list_logic", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
@@ -298,9 +301,7 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		addon.UpdateSocialRootStyle = function(_, root, header) root.texture = header.backdrop.texture end
 		addon.UpdateSocialRootPosition = Noop
 	end
-	client.addon, client.env = addon, env
 	if options.realAceDB then
-		InstallAceDB(env, libraries)
 		function client:SwitchProfile(name) addon.db:SetProfile(name) end
 		function client:CopyProfile(name) addon.db:CopyProfile(name) end
 		function client:ResetProfile() addon.db:ResetProfile() end

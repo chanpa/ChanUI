@@ -1,0 +1,187 @@
+-- Run from the addon root with lua5.1 tests/settings_dialog.lua.
+local fixtures = require("tests.allied_blacklist")
+local Equal = fixtures.Equal
+local client = fixtures.NewClient("Reviewer", { tickers = {} }, false, true, {
+	realAceDB = true, beforeLoad = require("tests.ace_config"),
+})
+local addon, window = client.addon, client.window
+local before = client.env.CopyTable(addon.db.profile)
+client:ReadDialog()
+local function SameSettings(saved, current, path)
+	for key, value in pairs(saved) do
+		if type(value) == "table" then
+			SameSettings(value, assert(current[key]), path .. "." .. key)
+		else
+			Equal(current[key], value, path .. "." .. key)
+		end
+	end
+	for key in pairs(current) do assert(saved[key] ~= nil, "Browsing added " .. path .. "." .. key) end
+end
+
+-- A normal preference added to the shared schema must reach both consumers.
+local example = false
+addon.configOptions.args.killOnSight.args.monitoring.args.example = {
+	type = "toggle", name = "Example preference", order = 2.5,
+	get = function() return example end,
+	set = function(_, value) example = value end,
+}
+client:ReadDialog()
+assert(not addon.optionsWindow, "First dialog read must work without /cui")
+client.dialog:Open("ChanUI")
+
+local function Control(path)
+	return client:DialogWidget(path)
+end
+
+local masters = {
+	"socials.enableFriendlist", "socials.enableGuildlist", "killOnSight.monitoring.active",
+	"blacklist.monitoring.active", "tweaks.gossip.selectForAllNPCs", "tweaks.staticPopup.enabled", "tweaks.moveFrames.enabled",
+}
+for _, path in ipairs(masters) do
+	client:SelectDialog(path:match("^[^.]+"))
+	assert(not Control(path):GetValue() and not Control(path).disabled, path .. " starts off and available")
+end
+client:SelectDialog("socials")
+assert(Control("socials.friendlist.header.font.size").disabled, "Disabled Friendlist disables its font in AceConfig")
+assert(Control("socials.friendlistAppearance.match") and Control("socials.guildlistAppearance.match"))
+client:SelectDialog("killOnSight")
+Equal(Control("killOnSight.alerts.font.size"):GetValue(), 32, "Kill on Sight font size")
+local order = table.concat(client:DialogWidgets(), ",")
+fixtures.Contains(order, "killOnSight.monitoring.enabled,killOnSight.monitoring.example,killOnSight.monitoring.deathPrompt",
+	"AceConfig orders the inserted monitoring preference")
+window:Open()
+for _, page in ipairs({
+	{ "socials", "friendlist", "Match Guildlist appearance" }, { "socials", "guildlist", "Match Friendlist appearance" },
+	{ "killOnSight", "killList", "Characters" }, { "killOnSight", "settings", "Example preference" },
+	{ "blacklist", "entries", "Add personal entry" }, { "blacklist", "settings", "Alert sound" },
+	{ "tweaks", "gossip", "Only in instances" }, { "tweaks", "staticPopup", "REPLACE_TRADESKILL_ENCHANT" },
+	{ "tweaks", "moveFrames", "Add frame" }, { "profiles", "profiles", "New profile" },
+}) do
+	addon:SelectOptionsTab(page[1], page[2])
+	assert(window:FindLabel(page[3]), "Missing " .. page[3])
+end
+addon:SelectOptionsTab("killOnSight")
+SameSettings(before, addon.db.profile, "Profile")
+assert(window:FindLabel("Example preference"), "The standalone window remembers Settings")
+window:Click(window:Sibling("Example preference", "Button"))
+client:UpdateDialog()
+assert(Control("killOnSight.monitoring.example"):GetValue(), "Both views use the inserted preference")
+local nearby = "Alert for nearby list matches"
+local master = "killOnSight.monitoring.active"
+local switches = addon.optionsWindow.switches
+Equal(#switches, 7, "Exactly one sidebar switch per master")
+assert(window:FindLabel("Requires Kill on Sight") and not window:Sibling(nearby, "Button"):IsEnabled())
+window:Click(Control(master).frame)
+assert(addon.db.profile.killOnSight.active, "AceConfig enabled Kill on Sight")
+Equal(switches[3].text:GetText(), "On", "AceConfig edit updates the sidebar")
+assert(window:Sibling(nearby, "Button"):IsEnabled(), "AceConfig edit enables standalone monitoring controls")
+local nearbyPath = "killOnSight.monitoring.enabled"
+window:Click(window:Sibling(nearby, "Button"))
+client:UpdateDialog()
+assert(Control(nearbyPath):GetValue(), "Standalone edit updates the open AceConfig dialog")
+window:Click(switches[3])
+client:UpdateDialog()
+assert(not Control(master):GetValue(), "Sidebar edit updates the open AceConfig dialog")
+assert(Control(nearbyPath).disabled and Control(nearbyPath):GetValue(), "Master off retains the disabled preference")
+
+client:SelectDialog("socials")
+addon:SelectOptionsTab("socials", "friendlist")
+window:Click(Control("socials.enableFriendlist").frame)
+local fontSize = "socials.friendlist.header.font.size"
+local view = addon.FriendlistView
+assert(not Control(fontSize).disabled)
+Control(fontSize).slider:SetValue(29)
+Equal(view.text.size, 29, "AceConfig updates the live Friendlist font")
+local number = window:Sibling("Font Size", "EditBox")
+Equal(tonumber(number:GetText()), 29, "AceConfig updates the standalone field")
+number:SetFocus()
+number:SetText("33")
+number:ClearFocus()
+Equal(view.text.size, 33, "Standalone edits update the live Friendlist font")
+client:UpdateDialog()
+Equal(Control(fontSize):GetValue(), 33, "Standalone edits update the open AceConfig slider")
+
+local backdrop = "socials.friendlist.header.backdrop.texture"
+Control(backdrop):Fire("OnValueChanged", "Blizzard Marble")
+Equal(view.root.texture, "Blizzard Marble", "AceConfig applies the chosen media")
+local dropdown = window:Sibling("Backdrop texture", "Button")
+Equal(dropdown.text:GetText(), "Blizzard Marble", "Standalone shows the chosen media name")
+window:Click(dropdown)
+window:Click(window:Button("Blizzard Parchment"))
+Equal(view.root.texture, "Blizzard Parchment", "Standalone applies the chosen media")
+client:UpdateDialog()
+Equal(Control(backdrop):GetValue(), "Blizzard Parchment", "AceConfig shows the standalone media choice")
+
+local picker = {}
+client.env.ColorPickerFrame = picker
+function picker:SetupColorPickerAndShow(info) self.info = info end
+function picker:GetColorRGB() return 0.4, 0.3, 0.2 end
+function picker:GetColorAlpha() return 0.8 end
+window:Click(window:Sibling("Backdrop color", "Button"))
+picker.info.swatchFunc()
+client:UpdateDialog()
+local color = "socials.friendlist.header.backdrop.color"
+Equal(Control(color).r, 0.4, "AceConfig shows the new standalone color")
+picker.info.cancelFunc(picker.info)
+client:UpdateDialog()
+Equal(Control(color).r, 0, "AceConfig shows the reverted standalone color")
+
+local media = client.env.LibStub("LibSharedMedia-3.0")
+assert(media:Register("sound", "Test Alert", "Interface/AddOns/Fixture/test-alert.ogg"))
+client:SelectDialog("blacklist")
+local sound = "blacklist.monitoring.sound"
+Equal(media:HashTable("sound")[""], nil, "Settings must not add an empty sound to SharedMedia")
+Equal(Control(sound).text:GetText(), "None", "The default alert sound has a readable name")
+addon:SelectOptionsTab("blacklist", "settings")
+window:Click(Control("blacklist.monitoring.active").frame)
+window:Click(window:Sibling("Alert sound", "Button"))
+window:Click(window:Button("Test Alert"))
+client:UpdateDialog()
+Equal(Control(sound):GetValue(), "Test Alert", "Late media registration is selectable in both views")
+fixtures.SaveEntry(client, "Scout-OtherRealm", "Loot theft")
+client.units.party1 = { "Scout", "OtherRealm" }
+client:Fire("GROUP_ROSTER_UPDATE")
+Equal(client.sounds[1][1], "Interface/AddOns/Fixture/test-alert.ogg", "The next group warning uses the selected sound")
+Control(sound):Fire("OnValueChanged", "")
+Equal(window:Sibling("Alert sound", "Button").text:GetText(), "None", "AceConfig clears the selected sound")
+
+local kosSize = "killOnSight.alerts.font.size"
+client:SelectDialog("killOnSight")
+addon:SelectOptionsTab("killOnSight", "settings")
+Control(kosSize).slider:SetValue(39)
+local source = addon.db.profile
+local function ChangeProfile(action, expected, size)
+	local stale = client:ReadDialog().killOnSight.args.alerts.args.font.args.size
+	client:SelectDialog("profiles")
+	action()
+	client:UpdateDialog()
+	local options = client:ReadDialog()
+	Equal(Control("profiles.choose"):GetValue(), "Second", "AceDB selected the destination")
+	Equal(options.profiles.handler:GetCurrentProfile(), "Second", "Profiles handler survives replacement")
+	stale.set(nil, 77)
+	Equal(source.killOnSight.alert.font.size, 39, "Late edit cannot change the source")
+	client:SelectDialog("killOnSight")
+	Equal(Control(kosSize):GetValue(), expected, "AceConfig reads the replacement Profile")
+	Equal(tonumber(window:Sibling("Font Size", "EditBox"):GetText()), expected, "Standalone reads the replacement Profile")
+	Control(kosSize).slider:SetValue(size)
+	Equal(addon.db.profile.killOnSight.alert.font.size, size, "First edit reaches the replacement")
+	Equal(tonumber(window:Sibling("Font Size", "EditBox"):GetText()), size, "First edit is visible in both views")
+	Equal(source.killOnSight.alert.font.size, 39, "The original Profile is unchanged")
+end
+ChangeProfile(function() Control("profiles.new"):Fire("OnEnterPressed", "Second") end, 32, 40)
+ChangeProfile(function() Control("profiles.copyfrom"):Fire("OnValueChanged", "Default") end, 39, 41)
+ChangeProfile(function() window:Click(Control("profiles.reset").frame) end, 32, 42)
+client:SwitchProfile("Default")
+client:UpdateDialog()
+Equal(Control(kosSize):GetValue(), 39, "Switching back updates the open AceConfig dialog")
+client:SelectDialog("profiles")
+addon:SelectOptionsTab("profiles")
+assert(window:FindLabel("Second"), "The inactive Profile is listed")
+Control("profiles.delete"):Fire("OnValueChanged", "Second")
+window:Click(client.dialog.popup.accept)
+client:UpdateDialog()
+assert(not window:FindLabel("Second"), "AceDB deletion refreshes standalone Profile rows")
+client.dialog:Close("ChanUI")
+client:UpdateDialog()
+assert(not client.dialog.OpenFrames.ChanUI, "AceConfig dialog closes and releases its widgets")
+print("AceConfig settings checks passed")
