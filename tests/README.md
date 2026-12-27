@@ -20,9 +20,12 @@ lua5.1 tests/blacklist_reminders.lua
 lua5.1 tests/deferred_placements.lua
 lua5.1 tests/guild_sync_consent.lua
 lua5.1 tests/guild_sync_actions.lua
+lua5.1 tests/nearby_alerts.lua
 ```
 
 The Blacklist reminder checks follow chat and the selected sound through roster changes, restricted names and GUIDs, reason edits and Profile operations. On packaged Forever and Mainline builds, repeat the cross-faction party-to-raid transition and slot moves during an encounter with restricted identities. Check that you never receive a reminder about yourself and that a returning member triggers a fresh reminder.
+
+The Nearby Alerts checks use `require("tests.nearby_client")()` to drive the standalone window, real AceDB and a controlled clock. They compare chat, sound and visible character and guild matches across overlapping views, restricted identity reads, replacements, returns just before and at five seconds, and Profile changes. On packaged Forever and Mainline builds, record `/dump GetBuildInfo()` and library revisions, enable Lua errors and reload. Check missing and changing targets, overlapping nameplates and an encounter with restricted data.
 
 The Guild Sync action checks open the standalone window with `require("tests.settings_window")(client)`. They simulate guild changes before and during clicks, delayed guild information and roster recovery. They cover first opt-in, purge while sharing is paused, focused drafts and scroll position. Closing Settings must stop display updates while authorized transfers continue. No messages leave the simulated guild.
 
@@ -44,4 +47,8 @@ Run `lua5.1 tests/guild_sync_dialog.lua` with the same libraries to check live g
 
 Pass `{ realAceDB = true, beforeLoad = require("tests.ace_config") }` to a simulated client. Call `client:ReadDialog()` to validate all five registered groups, then `client.dialog:Open("ChanUI")` and `client:SelectDialog("socials")`. Use `client:DialogWidget("socials.enableFriendlist")` to get an actual AceGUI control and `client:UpdateDialog()` to process deferred registry notifications. Call `client.window:Open()` for the standalone window.
 
+Run `lua5.1 tests/settings_lists.lua` with the same libraries. It opens both views, types into the rendered forms, checks incoming Kill List and Blacklist reports, and counts simulated popup clicks. It also checks widget reuse, focus and held actions across profile changes.
+
 The fixture uses real dialog dispatch and widget pooling with simulated WoW frames. On packaged Forever and Mainline builds, record `/dump GetBuildInfo()` and library revisions, enable Lua errors and reload. Open the dialog first with `/run LibStub("AceConfigDialog-3.0"):Open("ChanUI")`, then open `/cui`. Check navigation, clipping, focus, media choices, disabled controls and the first edit after switching, copying and resetting a profile.
+
+In each packaged client, expand Kill List entries, edit and clear personal reasons, and check attribution using synthetic reports from consenting testers. Verify Blacklist validation and row actions, the first click after typing, dialog removal, scrolling, and reopening all three lists after a profile change.

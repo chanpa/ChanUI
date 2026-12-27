@@ -28,58 +28,7 @@ local FRAME_PLACEMENT_ROW_COLORS = {
 	{ 0.10, 0.095, 0.085, 1 },
 }
 
-local function AddListRow(parent, width, index, options)
-	local height = options.height or 36
-	local row = UI.CreateRow(parent)
-	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(options.y or 0))
-	row:SetSize(width, height)
-	local active = options.active == true
-	UI.SetRowColor(row, index, options.rowColors, active and options.activeBackground)
-	if active and options.accent then
-		local marker = Texture(row, "OVERLAY")
-		marker:SetPoint("TOPLEFT")
-		marker:SetPoint("BOTTOMLEFT")
-		marker:SetWidth(options.accentWidth or 4)
-		marker:SetColorTexture(options.accent[1], options.accent[2], options.accent[3], 1)
-	end
-	local label = Font(row, options.fontSize or 12, active and (options.activeTextColor or TEXT) or (options.textColor or TEXT))
-	if active and options.activeFontSize then label:SetFont(OPTIONS_FONT, options.activeFontSize, options.activeFontFlags or "OUTLINE") end
-	label:SetPoint("LEFT", row, "TOPLEFT", active and options.accent and 12 or 10, -height / 2)
-	label:SetJustifyH("LEFT")
-	label:SetWordWrap(false)
-	local function RefreshText()
-		label:SetText(options.getText and options.getText() or options.text or "")
-	end
-	RefreshText()
-	local actions = options.actions or {}
-	local totalActionWidth = 0
-	for index, action in ipairs(actions) do
-		totalActionWidth = totalActionWidth + (action.width or 84)
-		if index > 1 then totalActionWidth = totalActionWidth + (action.gap or 8) end
-	end
-	label:SetPoint("RIGHT", row, "TOPRIGHT", -(totalActionWidth > 0 and totalActionWidth + 18 or 8), -height / 2)
-	local rightOffset = 6
-	for _, action in ipairs(actions) do
-		local button = MakeButton(row, action.label, action.width or 84, action.height or 26, action.onClick)
-		button:SetPoint("RIGHT", row, "TOPRIGHT", -rightOffset, -height / 2)
-		rightOffset = rightOffset + (action.width or 84) + (action.gap or 8)
-		if action.baseColor then
-			button.bg:SetColorTexture(unpack(action.baseColor))
-			SetScript(button, "OnEnter", function() button.bg:SetColorTexture(unpack(action.hoverColor or action.baseColor)) end)
-			SetScript(button, "OnLeave", function() button.bg:SetColorTexture(unpack(action.baseColor)) end)
-		end
-		if action.disabled then button:SetEnabled(false) end
-	end
-	if options.details and #options.details > 0 then
-		local details = Font(row, 12, MUTED)
-		details:SetPoint("TOPLEFT", row, "TOPLEFT", 18, -height)
-		details:SetWidth(math.max(width - 28, 1))
-		details:SetJustifyH("LEFT")
-		details:SetText(table.concat(options.details, "\n"))
-		row:SetHeight(height + details:GetStringHeight() + 8)
-	end
-	return row, RefreshText
-end
+local AddListRow = UI.AddListRow
 
 local function CreateNumberInput(parent, width, initialValue, onCommit, disabled)
 	local input = Frame(parent, "EditBox", "numberInput", "BackdropTemplate")
@@ -800,10 +749,14 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			add:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 			add:SetEnabled(not isDisabled)
 		end
-		SetScript(edit, "OnTextChanged", function(box, userInput)
-			if updateScrollContent then updateScrollContent() end
-			if userInput and type(option.set) == "function" then option.set(info, box:GetText()) end
-		end)
+		if option.dialogControl == "ChanUIDraftInput" then
+			UI.BindDraftInput(edit, { source = option.set, set = option.set, info = info })
+		else
+			SetScript(edit, "OnTextChanged", function(box, userInput)
+				if updateScrollContent then updateScrollContent() end
+				if userInput and type(option.set) == "function" then option.set(info, box:GetText()) end
+			end)
+		end
 		edit:SetText(Get() or "")
 		SetScript(edit, "OnEditFocusLost", function(box)
 			if box:GetText() ~= tostring(Get() or "") then Set(box:GetText()) end
@@ -1113,6 +1066,7 @@ function CUI:RefreshKillOnSightGuildSyncControls()
 end
 
 function CUI:RefreshBlacklistOptions()
+	UI.RefreshListRows(self.configOptions.args.blacklist.args.entries.args.rows.getListRows)
 	local window = VisibleOptionsPage("blacklist", "settings")
 	if window then
 		window.guildSyncControls.refresh()
@@ -1260,12 +1214,19 @@ function CUI:RefreshOptionsWindow()
 				end
 			elseif item.getListRows then
 				local rows = item.getListRows()
+				local listWidth = ControlRowWidth(item, context.width)
+				if item.listHeading then
+					local title = Font(context.parent, 11, MUTED)
+					title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
+					title:SetText(item.name)
+					context.y = context.y + 24
+				end
 				if #rows == 0 then
 					context.y = context.y + AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
 				end
 				for index, options in ipairs(rows) do
 					options.y = context.y
-					local row = AddListRow(context.parent, context.width, index, options)
+					local row = AddListRow(context.parent, listWidth, index, options)
 					context.y = context.y + row:GetHeight() + 4
 				end
 			elseif item.framePlacementRows then
@@ -1284,33 +1245,6 @@ function CUI:RefreshOptionsWindow()
 					window.framePlacementRows[row.name] = refresh
 					context.y = context.y + 36
 				end
-			elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
-				local items = item.getItems()
-				local title = Font(context.parent, 11, MUTED)
-				title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
-				title:SetText(item.name)
-				context.y = context.y + 24
-				for index, value in ipairs(items) do
-					local itemIndex = index
-					local listWidth = math.min(context.width * 0.68, 760)
-					AddListRow(context.parent, listWidth, index, {
-						y = context.y,
-						height = 32,
-						text = value,
-						actions = { {
-							label = "Remove",
-							width = 84,
-							baseColor = { 0.30, 0.09, 0.12, 1 },
-							hoverColor = { 0.48, 0.12, 0.16, 1 },
-							onClick = function()
-								item.removeItem(itemIndex)
-								CUI:RefreshOptionsWindow()
-							end,
-						} },
-					})
-					context.y = context.y + 36
-				end
-				if #items == 0 then context.y = context.y + 8 end
 			elseif item.type == "description" and item.dialogControl == "ChanUIKillOnSightTable" then
 				local widget = self.killOnSightTableWidget or AceGUI:Create("ChanUIKillOnSightTable")
 				if widget and widget.frame then

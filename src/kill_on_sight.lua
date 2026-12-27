@@ -6,7 +6,6 @@ local SOUND_COOLDOWN = 5
 local monitor, RescanUnits
 local monitoring = false
 local alertedUnits = {}
-local alertedIdentityCounts = {}
 local soundCooldowns = {}
 local alertFrame
 local alertText
@@ -166,11 +165,11 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 		return
 	end
 
-	local name, surname = GetUnitName(unit)
+	local name, surname, restrictedSurname = GetUnitName(unit)
 	local guild = GetUnitGuild(unit)
-	local characterName = IsReadable(name) and Trim(name) or ""
-	if characterName ~= "" and IsReadable(surname) and Trim(surname) ~= "" then
-		characterName = characterName .. " " .. Trim(surname)
+	local characterName = not restrictedSurname and name or ""
+	if characterName ~= "" and surname then
+		characterName = characterName .. " " .. surname
 	end
 	local characterEntry = FindMatch(characterName, "character")
 	local guildEntry = FindMatch(guild, "guild")
@@ -326,7 +325,32 @@ local function ShowKillOnSightAlert(entry, label, characterName)
 	end)
 end
 
-local function PlayKillOnSightSound(identity)
+local function Compatible(sighting, guid, name, realm)
+	return (not guid or not sighting.guid or guid == sighting.guid)
+		and (not name or not sighting.name or name == sighting.name)
+		and (not realm or not sighting.realm or realm == sighting.realm)
+end
+
+local function SameOpponent(sighting, guid, name, realm)
+	return Compatible(sighting, guid, name, realm)
+		and ((guid and guid == sighting.guid) or (name and name == sighting.name))
+end
+
+local function FindCooldown(guid, name, realm)
+	local now = GetTime()
+	local match
+	for opponent, expires in pairs(soundCooldowns) do
+		if expires <= now then
+			soundCooldowns[opponent] = nil
+		elseif SameOpponent(opponent, guid, name, realm) then
+			if match then return nil, true end
+			match = opponent
+		end
+	end
+	return match
+end
+
+local function PlayKillOnSightSound(sighting)
 	local soundName = CUI.db.profile.killOnSight.alert.sound
 	if not soundName or soundName == "" then
 		return
@@ -336,20 +360,18 @@ local function PlayKillOnSightSound(identity)
 		return
 	end
 
-	local now = GetTime()
-	for playerIdentity, expires in pairs(soundCooldowns) do
-		if expires <= now then
-			soundCooldowns[playerIdentity] = nil
-		end
-	end
-	if not soundCooldowns[identity] then
-		PlaySoundFile(soundPath, "Master")
-		soundCooldowns[identity] = now + SOUND_COOLDOWN
-	end
+	PlaySoundFile(soundPath, "Master")
+	soundCooldowns[sighting] = GetTime() + SOUND_COOLDOWN
 end
 
 IsReadable = function(value)
 	return not (issecretvalue and issecretvalue(value)) and type(value) == "string"
+end
+
+local function ReadIdentity(value)
+	if not IsReadable(value) then return nil end
+	local text = Trim(value)
+	if text ~= "" then return text end
 end
 
 GetUnitName = function(unit)
@@ -357,8 +379,8 @@ GetUnitName = function(unit)
 		return nil
 	end
 	local ok, name, surname = pcall(UnitName, unit)
-	if ok and IsReadable(name) and not (issecretvalue and issecretvalue(surname)) then
-		return name, surname
+	if ok then
+		return ReadIdentity(name), ReadIdentity(surname), issecretvalue and issecretvalue(surname)
 	end
 end
 
@@ -367,79 +389,84 @@ GetUnitGuild = function(unit)
 		return nil
 	end
 	local ok, guild = pcall(GetGuildInfo, unit)
-	if ok then
-		return guild
-	end
+	if ok then return ReadIdentity(guild) end
 end
 
-local function ClearUnitAlert(unit)
-	local identity = alertedUnits[unit]
-	if not identity then return end
-	alertedUnits[unit] = nil
-	local count = (alertedIdentityCounts[identity] or 1) - 1
-	if count <= 0 then
-		alertedIdentityCounts[identity] = nil
-	else
-		alertedIdentityCounts[identity] = count
+local function FindSighting(unit, guid, name, realm)
+	-- Prefer positive evidence across views to a slot with missing fields.
+	-- Never choose arbitrarily between two compatible namesakes.
+	local previous = alertedUnits[unit]
+	if previous and SameOpponent(previous, guid, name, realm) then return previous end
+	local match
+	for _, sighting in pairs(alertedUnits) do
+		if SameOpponent(sighting, guid, name, realm) then
+			if match and match ~= sighting then return nil, true end
+			match = sighting
+		end
 	end
+	if match then return match end
+	if previous and Compatible(previous, guid, name, realm) then return previous end
+end
+
+local function Observe(unit, sighting, guid, name, realm)
+	sighting.guid = guid or sighting.guid
+	sighting.name = name or sighting.name
+	sighting.realm = realm or sighting.realm
+	alertedUnits[unit] = sighting
 end
 
 local function CheckNameplate(unit)
 	local settings = CUI.db.profile.killOnSight
 	if not settings.active or not settings.enabled then
-		ClearUnitAlert(unit)
+		alertedUnits[unit] = nil
 		return
 	end
-	if not CUI:IsOpposingPlayer(unit) then
-		ClearUnitAlert(unit)
+	local opposing, player = CUI:IsOpposingPlayer(unit)
+	if opposing == false or player == false then
+		alertedUnits[unit] = nil
 		return
 	end
+	if not opposing and not alertedUnits[unit] then return end
 
-	local name, surname = GetUnitName(unit)
-	local guild = GetUnitGuild(unit)
-	local characterName = name
-	if IsReadable(name) and IsReadable(surname) and Trim(surname) ~= "" then
-		characterName = name .. " " .. surname
+	local name, surname, restrictedSurname = GetUnitName(unit)
+	local realm = surname and surname:lower()
+	local guid
+	if type(UnitGUID) == "function" then
+		local ok, value = pcall(UnitGUID, unit)
+		if ok then guid = ReadIdentity(value) end
 	end
+	local firstName = name and name:lower()
+	if not opposing then
+		if not Compatible(alertedUnits[unit], guid, firstName, realm) then alertedUnits[unit] = nil end
+		return
+	end
+	local sighting, ambiguous = FindSighting(unit, guid, firstName, realm)
+	if sighting then
+		Observe(unit, sighting, guid, firstName, realm)
+		return
+	end
+	alertedUnits[unit] = nil
+
+	-- A partial name can contradict the previous occupant without being a
+	-- complete name to match or display.
+	if restrictedSurname then name = nil end
+	if ambiguous or (not guid and not name) then return end
+	local characterName = name and realm and (name .. " " .. surname) or name
 	local entry = FindMatch(name, "character")
-	if not entry and IsReadable(name) and IsReadable(surname) and surname ~= "" then
-		entry = FindMatch(name .. " " .. surname, "character")
-	end
-	if not entry then
-		entry = FindMatch(guild, "guild")
-	end
-	if entry then
-		local identity
-		if type(UnitGUID) == "function" then
-			local ok, guid = pcall(UnitGUID, unit)
-			if ok and IsReadable(guid) then identity = "guid:" .. guid end
-		end
-		if not identity and IsReadable(name) then
-			local realm = IsReadable(surname) and surname or ""
-			identity = "name:" .. name:lower() .. "-" .. realm:lower()
-		end
-		if not identity then
-			ClearUnitAlert(unit)
-			return
-		end
+		or (realm and FindMatch(characterName, "character"))
+		or FindMatch(GetUnitGuild(unit), "guild")
+	if not entry then return end
 
-		if alertedUnits[unit] ~= identity then
-			ClearUnitAlert(unit)
-			alertedUnits[unit] = identity
-			alertedIdentityCounts[identity] = (alertedIdentityCounts[identity] or 0) + 1
-			if alertedIdentityCounts[identity] == 1 then
-				local label = entry.type == "guild" and "Guild" or "Character"
-				local message = BuildKillOnSightMessage(entry, label, false, characterName)
-				if CUI.db.profile.killOnSight.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-					DEFAULT_CHAT_FRAME:AddMessage(message)
-				end
-				ShowKillOnSightAlert(entry, label, characterName)
-				PlayKillOnSightSound(identity)
-			end
-		end
-	else
-		ClearUnitAlert(unit)
+	sighting, ambiguous = FindCooldown(guid, firstName, realm)
+	if ambiguous then return end
+	sighting = sighting or {}
+	Observe(unit, sighting, guid, firstName, realm)
+	local label = entry.type == "guild" and "Guild" or "Character"
+	if settings.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+		DEFAULT_CHAT_FRAME:AddMessage(BuildKillOnSightMessage(entry, label, false, characterName))
 	end
+	ShowKillOnSightAlert(entry, label, characterName)
+	if not soundCooldowns[sighting] then PlayKillOnSightSound(sighting) end
 end
 
 RescanUnits = function()
@@ -447,7 +474,7 @@ RescanUnits = function()
 	if UnitExists then
 		for index = 1, 40 do
 			local unit = "nameplate" .. index
-			if UnitExists(unit) then CheckNameplate(unit) end
+			if alertedUnits[unit] or UnitExists(unit) then CheckNameplate(unit) end
 		end
 	end
 	CheckNameplate("target")
@@ -469,7 +496,7 @@ local function OnMonitorEvent(_, event, unit)
 	elseif event == "NAME_PLATE_UNIT_ADDED" then
 		CheckNameplate(unit)
 	elseif event == "NAME_PLATE_UNIT_REMOVED" then
-		ClearUnitAlert(unit)
+		alertedUnits[unit] = nil
 	elseif event == "UNIT_NAME_UPDATE" and (unit == "target" or unit == "focus"
 		or unit == "mouseover" or unit:match("^nameplate%d+$")) then
 		CheckNameplate(unit)
@@ -483,7 +510,6 @@ local function StopMonitoring()
 	monitor:SetScript("OnEvent", nil)
 	monitor:Hide()
 	wipe(alertedUnits)
-	wipe(alertedIdentityCounts)
 	wipe(soundCooldowns)
 end
 

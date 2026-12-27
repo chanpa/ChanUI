@@ -50,16 +50,18 @@ local function UnitPredicate(predicate, ...)
 	return result
 end
 
--- Only a confirmed non-hostile player returns false. Unknown units get neither menu action.
+-- Only a confirmed non-hostile player returns false. The second result
+-- distinguishes a missing unit or NPC from an inconclusive player check.
 function CUI:IsOpposingPlayer(unit)
 	if (issecretvalue and issecretvalue(unit)) or type(unit) ~= "string" then return nil end
-	if not UnitPredicate(UnitIsPlayer, unit) then return nil end
+	local player = UnitPredicate(UnitIsPlayer, unit)
+	if not player then return nil, player end
 	local enemy = UnitPredicate(UnitIsEnemy, "player", unit)
-	if enemy then return true end
+	if enemy then return true, player end
 	local attackable = UnitPredicate(UnitCanAttack, "player", unit)
-	if attackable then return true end
-	if enemy == false and attackable == false then return false end
-	return nil
+	if attackable then return true, player end
+	if enemy == false and attackable == false then return false, player end
+	return nil, player
 end
 
 function CUI:FormatContextMenuLabel(label)
