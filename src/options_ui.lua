@@ -98,6 +98,7 @@ function UI.ResetPool(root)
 		local object = used[index]
 		if object:IsObjectType("EditBox") then
 			object:ClearFocus()
+			object.rangeOption = nil
 			object.lastCursorY, object.cursorOffset, object.cursorHeight = nil, nil, nil
 		end
 		if object.optionsScripts then

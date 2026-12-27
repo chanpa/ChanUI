@@ -21,7 +21,13 @@ return function(client, deferOpen)
 			"SetColorTexture", "SetJustifyH", "SetJustifyV", "SetWordWrap", "SetShadowColor", "SetShadowOffset", "SetDrawLayer",
 			"SetFrameLevel", "UpdateScrollChildRect", "SetClipsChildren", "SetOrientation", "SetValueStep", "SetObeyStepOnDrag",
 		}) do frame[method] = Noop end
-		function frame:CreateTexture() return env.CreateFrame("Texture", nil, self) end
+		function frame:CreateTexture(_, layer)
+			local texture = env.CreateFrame("Texture", nil, self)
+			texture.layer = layer
+			return texture
+		end
+		function frame:SetPoint(...) self.point = { ... } end
+		function frame:ClearAllPoints() self.point = nil end
 		function frame:CreateFontString() return env.CreateFrame("FontString", nil, self) end
 		function frame:GetParent() return parent end
 		function frame:SetParent(value) parent = value end
@@ -58,11 +64,11 @@ return function(client, deferOpen)
 		function frame:SetMinMaxValues(low, high) self.low, self.high = low, high end
 		function frame:GetThumbTexture() return self end
 		function frame:GetValue() return self.sliderValue end
-		function frame:SetValue(value)
+		function frame:SetValue(value, treatAsMouseEvent)
 			local accepted = math.max(self.low or 0, math.min(self.high or 1, value))
 			if self.sliderValue == accepted then return end
 			self.sliderValue = accepted
-			RunScript(self, "OnValueChanged", accepted)
+			RunScript(self, "OnValueChanged", accepted, treatAsMouseEvent == true)
 		end
 		function frame:GetText() return self.value end
 		function frame:SetText(text) self.value = text end
