@@ -26,15 +26,8 @@ function CUI:RecoverSocialSort(saved, defaults)
 
 	-- Old AceDB saves omitted fields matching their positional defaults.
 	-- Only restore fields on surviving rows, never whole missing positions.
-	local indices = {}
-	for index, sort in pairs(saved) do
-		if type(index) == "number" and index > 0 and index % 1 == 0 and type(sort) == "table" then
-			indices[#indices + 1] = index
-		end
-	end
-	table.sort(indices)
 	local sorting, seen = {}, {}
-	for _, index in ipairs(indices) do
+	for _, index in ipairs(self:SavedListIndices(saved, "table")) do
 		local sort = saved[index]
 		local original = defaults and defaults[index]
 		local column, direction = sort.column, sort.direction

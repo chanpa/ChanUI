@@ -25,6 +25,19 @@ function CUI:ApplyCurrentProfile()
 	self:UpdateBlacklist(true)
 end
 
+-- Positional defaults in old Profiles could leave sparse arrays. Preserve
+-- original positions so each feature can recover just its surviving values.
+function CUI:SavedListIndices(saved, valueType)
+	local indices = {}
+	for index, value in pairs(saved) do
+		if type(index) == "number" and index > 0 and index % 1 == 0 and type(value) == valueType then
+			indices[#indices + 1] = index
+		end
+	end
+	table.sort(indices)
+	return indices
+end
+
 ---@param fs FontString
 function CUI:SetFont(fs, fontName, fontSize, fontOutline, context)
 	local font = LSM:Fetch("font", fontName)
