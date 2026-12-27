@@ -294,6 +294,33 @@ local function ReplacementChain(block)
 	CheckAnchor(env.Base, 1, "TOP", env.UIParent, "BOTTOM", 1, 2)
 end
 
+local function EditedChain(base, middle)
+	local client, env, window = NewEditor()
+	env.Current, env[base] = Frame(env.UIParent), Frame(env.UIParent)
+	env[middle] = Frame(env[base])
+	local old = Frame(env[middle])
+	env.Child = old
+	Save(client, "Child", "Current")
+	Save(client, middle, "Child")
+	Save(client, base, middle)
+	client.combat, env[base].protected = true, true
+	Save(client, base, "Child")
+	CheckRow(window, base, "Child", "Waiting for combat to end")
+	env.Child = Frame(env[middle])
+	client:Fire("ADDON_LOADED", "ChildReplacement")
+	CheckAnchor(env[base], 1, "CENTER", env[middle], "CENTER", 0, 0)
+	client.combat = false
+	client:Fire("PLAYER_REGEN_ENABLED")
+	CheckAnchor(old, 1, "TOP", env[middle], "BOTTOM", 1, 2)
+	CheckAnchor(env.Child, 1, "CENTER", env.Current, "CENTER", 0, 0)
+	for _, name in ipairs({ base, middle }) do
+		CheckAnchor(env[name], 1, "CENTER", env.Child, "CENTER", 0, 0)
+		CheckRow(window, name, "Child", "Applied")
+	end
+end
+
+EditedChain("Panel", "Parent")
+EditedChain("Parent", "Panel")
 ReplacementChain()
 ReplacementChain("combat")
 ReplacementChain("restricted")
