@@ -308,6 +308,42 @@ local function RestrictedTokens()
 	Equal(#client.messages, 2, "A later scan can confirm the nameplate left")
 end
 
+local function ConvergingViews(guidFirst, revealEarly)
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Update(unit, player)
+		client.units[unit] = player
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+	local byName = { "Scout", "North", client.secret, guild = "Sentinels" }
+	local byGuid = { client.secret, client.secret, "Player-1", guild = "Sentinels" }
+	local full = { "Scout", "North", "Player-1", guild = "Sentinels" }
+	Update("target", guidFirst and byGuid or byName)
+	client:Advance(1)
+	Update("focus", guidFirst and byName or byGuid)
+	if revealEarly then
+		Update("target", full)
+		Update("focus", full)
+	end
+	Equal(#client.messages, 2, "Revealing the same identity does not replay either view")
+	Update("target")
+	Update("focus")
+	client:Advance(1)
+	Update("target", full)
+	Equal(#client.messages, 3, "The confirmed opponent can return before the sound deadline")
+	Contains(client:AlertText(), "Scout North", "A fresh sighting restores the visual warning")
+	Equal(#client.sounds, 2, "Converging identities retain the original sounds")
+	Update("target")
+	client:Advance(3)
+	Update("target", full)
+	Equal(#client.sounds, 2, "The later of the two deadlines is retained")
+	Update("target")
+	client:Advance(1)
+	Update("target", full)
+	Equal(#client.sounds, 3, "The player can sound again when the later deadline expires")
+end
+
 local function NamesakeAcrossViews()
 	local client = NewClient()
 	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
@@ -381,6 +417,9 @@ PartialReplacement()
 AmbiguousNamesake()
 ConflictingViews()
 NamesakeAcrossViews()
+ConvergingViews(true, true)
+ConvergingViews(false, true)
+ConvergingViews(true, false)
 RestrictedTokens()
 Activation()
 print("Nearby Alerts regression checks passed")
