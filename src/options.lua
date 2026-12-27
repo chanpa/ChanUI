@@ -1184,6 +1184,29 @@ local function GetGuildSyncOptions(config)
 	}
 end
 
+local function BindDialogButton(widget, event, getBinding)
+	local frame = widget.frame
+	UI.BindGesture(frame, event, getBinding, frame:GetScript(event), frame:GetScript("OnMouseDown"))
+end
+
+-- Use ChanUI's own pools so no other addon's controls inherit our scripts.
+local function RegisterDialogButton(kind)
+	local widgetType = "ChanUI" .. kind
+	if not AceGUI:GetWidgetVersion(widgetType) then
+		AceGUI:RegisterWidgetType(widgetType, function()
+			local widget = AceGUI:Create(kind)
+			widget.type = widgetType
+			BindDialogButton(widget, kind == "CheckBox" and "OnMouseUp" or "OnClick", function()
+				return widget:GetUserData("option")
+			end)
+			return widget
+		end, 1)
+	end
+	return widgetType
+end
+local DIALOG_CHECKBOX = RegisterDialogButton("CheckBox")
+local DIALOG_BUTTON = RegisterDialogButton("Button")
+
 -- Keep these controls in a separate AceGUI pool. A guild event can refresh
 -- them in place without releasing the other controls or their focused drafts.
 local function RegisterGuildSyncWidget(kind)
@@ -1195,17 +1218,9 @@ local function RegisterGuildSyncWidget(kind)
 			-- AceGUI toggles on mouse-up and activates a button on click. Only
 			-- forward the gesture if the original decision is still on screen.
 			if kind ~= "Label" then
-				local frame = widget.frame
 				local action = kind == "CheckBox" and "OnMouseUp" or "OnClick"
-				local down, activate = frame:GetScript("OnMouseDown"), frame:GetScript(action)
-				frame:SetScript("OnMouseDown", function(...)
-					widget.pressedView = widget.info and widget.info.view
-					if down then down(...) end
-				end)
-				frame:SetScript(action, function(...)
-					local pressed = widget.pressedView
-					widget.pressedView = nil
-					if widget.info and widget.info.view == pressed then activate(...) end
+				BindDialogButton(widget, action, function()
+					return widget.info and widget.info.view
 				end)
 			end
 			function widget:SetCustomData(info)
@@ -1221,7 +1236,7 @@ local function RegisterGuildSyncWidget(kind)
 			function widget:OnRelease()
 				local info = self.info
 				if not info then return end
-				self.info, self.pressedView = nil, nil
+				self.info = nil
 				info.widgets[self] = nil
 				if not next(info.widgets) then CUI:SetGuildSyncObserver(info, nil) end
 			end
@@ -1824,6 +1839,10 @@ local function AceOption(option, parentDisabled)
 		end
 	end
 	result.disabled = disabled
+	if not option.dialogControl then
+		if option.type == "toggle" then result.dialogControl = DIALOG_CHECKBOX end
+		if option.type == "execute" then result.dialogControl = DIALOG_BUTTON end
+	end
 	if type(option.set) == "function" then
 		local context = CUI.optionsProfileContext
 		result.set = function(info, ...)

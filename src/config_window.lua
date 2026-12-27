@@ -531,23 +531,14 @@ local function AddPanelLegend(panel, text, accent)
 	return legend
 end
 
--- A pooled button can be rebound between mouse-down and OnClick. Keep the
--- press on the button so replacing its scripts cannot redirect a held click.
 local function BindLiveAction(button, view, action)
-	SetScript(button, "OnMouseDown", function(_, key)
-		if key == "LeftButton" then button.pressedView = view end
-	end)
-	SetScript(button, "OnClick", function()
+	UI.BindAction(button, function()
 		local window = CUI.optionsWindow
 		local controls = window.guildSyncControls
 		if not controls or not window:IsShown() then return end
-		if view == controls.view then
-			local pressed = button.pressedView
-			button.pressedView = nil
-			if not pressed or pressed == view then action() end
-		end
+		if view == controls.view then action() end
 		controls.refresh()
-	end)
+	end, true, view)
 end
 
 local function AddControlRow(parent, option, key, y, width, inheritedDisabled, refreshControls)
@@ -612,7 +603,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			edgeSize = 1,
 		})
 		local function Toggle() Set(not Get()) end
-		if not refreshControls then SetScript(toggle, "OnClick", Toggle) end
+		if not refreshControls then UI.BindAction(toggle, Toggle) end
 		local state = Font(row, 11, MUTED)
 		state:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
 		state:SetPoint("RIGHT", row, "RIGHT", -12, 0)
@@ -800,7 +791,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		local arrow = Font(button, 13, MUTED)
 		arrow:SetPoint("RIGHT", button, "RIGHT", -12, 0)
 		arrow:SetText("v")
-		SetScript(button, "OnClick", function()
+		UI.BindAction(button, function()
 			if row.menu then
 				row.menu:Hide()
 				return
@@ -875,7 +866,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			menu:Show()
 			choiceScroll:UpdateScrollChildRect()
 			choiceScroll:SetVerticalScroll(0)
-		end)
+		end, not isDisabled)
 	elseif option.type == "range" then
 		local slider = Frame(row, "Slider", "range", "BackdropTemplate")
 		slider:SetPoint("TOPLEFT", 12, -controlTop)
