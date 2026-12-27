@@ -1190,22 +1190,32 @@ local function BindDialogButton(widget, event, getBinding)
 end
 
 -- Use ChanUI's own pools so no other addon's controls inherit our scripts.
-local function RegisterDialogButton(kind)
+local function RegisterDialogControl(kind)
 	local widgetType = "ChanUI" .. kind
 	if not AceGUI:GetWidgetVersion(widgetType) then
 		AceGUI:RegisterWidgetType(widgetType, function()
 			local widget = AceGUI:Create(kind)
 			widget.type = widgetType
-			BindDialogButton(widget, kind == "CheckBox" and "OnMouseUp" or "OnClick", function()
+			local function Binding()
 				return widget:GetUserData("option")
-			end)
+			end
+			if kind == "Slider" then
+				local slider = widget.slider
+				UI.BindSlider(slider, Binding, slider:GetScript("OnValueChanged"), slider:GetScript("OnMouseUp"),
+					function() widget:SetValue(widget:GetValue()) end)
+			else
+				BindDialogButton(widget, kind == "CheckBox" and "OnMouseUp" or "OnClick", Binding)
+			end
 			return widget
 		end, 1)
 	end
 	return widgetType
 end
-local DIALOG_CHECKBOX = RegisterDialogButton("CheckBox")
-local DIALOG_BUTTON = RegisterDialogButton("Button")
+local DIALOG_CONTROLS = {
+	toggle = RegisterDialogControl("CheckBox"),
+	execute = RegisterDialogControl("Button"),
+	range = RegisterDialogControl("Slider"),
+}
 
 -- Keep these controls in a separate AceGUI pool. A guild event can refresh
 -- them in place without releasing the other controls or their focused drafts.
@@ -1839,10 +1849,7 @@ local function AceOption(option, parentDisabled)
 		end
 	end
 	result.disabled = disabled
-	if not option.dialogControl then
-		if option.type == "toggle" then result.dialogControl = DIALOG_CHECKBOX end
-		if option.type == "execute" then result.dialogControl = DIALOG_BUTTON end
-	end
+	if not option.dialogControl then result.dialogControl = DIALOG_CONTROLS[option.type] end
 	if type(option.set) == "function" then
 		local context = CUI.optionsProfileContext
 		result.set = function(info, ...)

@@ -923,21 +923,19 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		numberInput = CreateNumberInput(row, 64, info, ApplyRange, isDisabled)
 		numberInput:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 		local preview
-		SetScript(slider, "OnValueChanged", function(_, value, isMouse)
+		UI.BindSlider(slider, function() return info end, function(_, value, isMouse)
 			UpdateFill()
-			if isMouse then
-				if not CanEdit() or slider.pressedBinding ~= info then return RefreshRange() end
+			if isMouse and CanEdit() then
 				preview = Normalize(value)
 				numberInput:SetText(tostring(preview))
 			end
-		end)
-		SetScript(slider, "OnSizeChanged", UpdateFill)
-		UI.BindGesture(slider, "OnMouseUp", function() return info end, function()
+		end, function()
 			if preview then
 				ApplyRange(preview)
 				preview = nil
 			end
-		end)
+		end, RefreshRange)
+		SetScript(slider, "OnSizeChanged", UpdateFill)
 		slider:SetEnabled(not isDisabled)
 		slider:EnableMouse(not isDisabled)
 		RefreshRange()

@@ -161,6 +161,17 @@ function UI.BindGesture(button, event, getBinding, activate, onPress)
 	end)
 end
 
+function UI.BindSlider(slider, getBinding, changed, release, restore)
+	UI.BindGesture(slider, "OnMouseUp", getBinding, release, slider:GetScript("OnMouseDown"))
+	UI.SetScript(slider, "OnValueChanged", function(frame, value, isMouse)
+		if isMouse and (not slider.pressedBinding or slider.pressedBinding ~= getBinding()
+			or slider.pressedProfile ~= CUI.optionsProfileContext) then
+			return restore()
+		end
+		changed(frame, value, isMouse)
+	end)
+end
+
 function UI.BindAction(button, onClick, enabled, view)
 	local binding = onClick and (view or {})
 	button.actionBinding = binding
