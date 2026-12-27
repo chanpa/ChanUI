@@ -33,7 +33,11 @@ Older saves sometimes lost the distinction between a suggested dialog and one yo
 
 Open `/cui` → **Tweaks → Move Frames**. Use `/fstack` to find the frame's exact name, then add a placement. Choose the point on the frame, the screen or another named frame as its destination, and the point on that destination. Offsets are in UI units. Positive X moves right and positive Y moves up. Click **Apply**, then turn on the sidebar switch to activate saved placements.
 
-Placements are saved per profile and can be enabled individually. To rename one, edit its frame name and click **Apply**. A removal confirmation only applies to the saved placement you selected. ChanUI restores the original anchors when you disable or remove a placement. You can save a placement before either named frame has loaded. The saved row shows when ChanUI is waiting for a frame or for combat to end. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
+Placements are saved per profile and can be enabled individually. To rename one, edit its frame name and click **Apply**. A removal confirmation only applies to the saved placement you selected. Disabling, removing or renaming a placement restores the frame's anchors from before its first move.
+
+If restoring a frame would create a loop, its row shows **Restore blocked by anchor cycle** and the frame stays in place. Move the other linked frame to **Screen** or another safe destination. ChanUI finishes the restoration as soon as you apply that edit, even if you already removed or renamed the original placement.
+
+You can save a placement before either named frame has loaded. The saved row shows when ChanUI is waiting for a frame or for combat to end. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
 
 ## Kill on Sight
 
