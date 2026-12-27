@@ -1144,7 +1144,9 @@ local function GetGuildSyncOptions(config)
 		return view, changed
 	end
 	local function View(info)
-		return info and info.view or ReadView()
+		if not info then return ReadView() end
+		if not info.view then info.view = ReadView() end
+		return info.view
 	end
 	local args = {
 		enabled = {
@@ -1315,14 +1317,16 @@ local SYNC_STATUS = RegisterGuildSyncWidget("Label")
 local SYNC_PURGE = RegisterGuildSyncWidget("Button")
 
 local function AceGuildSyncOptions(group)
-	local info = { view = group.getView(), widgets = {} }
+	-- AceConfig projects every tab, including hidden ones. Read the guild
+	-- only on first display and never invent a view for an unread action.
+	local info = { widgets = {} }
 	function info.refresh(binding)
 		local view, changed = group.getView(info.view)
 		if not changed then return end
 		local previous = info.view
 		info.view = view
 		-- AceConfig also shows retained reports while the list's master is off.
-		if not binding and previous.guild ~= view.guild and group.guildChanged then group.guildChanged() end
+		if not binding and previous and previous.guild ~= view.guild and group.guildChanged then group.guildChanged() end
 		local resize
 		for widget in pairs(info.widgets) do
 			local height = widget.frame:GetHeight()
@@ -1353,7 +1357,7 @@ local function AceGuildSyncOptions(group)
 				return enabled.desc
 			end,
 			get = function() return enabled.get(info) end,
-			set = function(_, value) enabled.set(info, value) end,
+			set = function(_, value) if info.view then enabled.set(info, value) end end,
 			disabled = function() return enabled.disabled(info) end,
 		},
 		status = {
@@ -1366,7 +1370,7 @@ local function AceGuildSyncOptions(group)
 			type = purge.type, name = purge.name, order = purge.order, width = "double",
 			dialogControl = SYNC_PURGE, arg = info,
 			disabled = function() return purge.disabled(info) end,
-			func = function() purge.func(info) end,
+			func = function() if info.view then purge.func(info) end end,
 		}
 	end
 	return { type = group.type, name = group.name, order = group.order, inline = true, args = args }
