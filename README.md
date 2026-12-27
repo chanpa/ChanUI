@@ -6,6 +6,8 @@ Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a f
 
 Guild Sync shows your current guild and sharing status while Settings is open, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
 
+AceConfig users can also open **ChanUI** to change feature switches, appearance, alerts and profiles. Both windows use the active profile and show the same changes. Use `/cui` for list editors, Guild Sync and individual frame placements.
+
 ## Social lists
 
 Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Each list keeps its sorting, position and anchors. Edits carry over even while the matching list is disabled. Turning off Match Appearance keeps the last copied style.
