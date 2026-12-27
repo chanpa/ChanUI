@@ -154,6 +154,24 @@ local function CrossFactionRaid(regionalNames, hideScoutGUID)
 	CheckReminders(client, before + 1, "An unrelated unreadable member cannot hide Scout's departure")
 end
 
+local function PartialPartyMove(regionalNames, hideName)
+	local client = NewClient(regionalNames)
+	local realm = regionalNames and "Watcher" or "OtherRealm"
+	SaveEntry(client, regionalNames and "Scout Watcher" or "Scout-OtherRealm", "First report")
+	client.units.party1 = { "Scout", realm, client.secret }
+	EnableBlacklist(client, true)
+	client.raid, client.units.party1 = true, nil
+	client.units.raid1 = client.units.player
+	client.units.raid2 = { hideName and client.secret or "Scout", hideName and realm or client.secret, "Player-2" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	client.units.raid2 = { "Scout", realm, "Player-2" }
+	client:Fire("UNIT_NAME_UPDATE", "raid2")
+	CheckReminders(client, 1, "Converting to a raid can reveal a GUID while another field is hidden")
+	client.units.raid2 = { "Scout", realm, "Player-3" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 2, "A later conflicting GUID still identifies a replacement")
+end
+
 local function PlayerTakesRaidSlot()
 	local client = NewClient()
 	SaveEntry(client, "Scout-OtherRealm", "First report")
@@ -399,6 +417,10 @@ PartialReplacement()
 CrossFactionRaid(false)
 CrossFactionRaid(true)
 CrossFactionRaid(false, true)
+PartialPartyMove(false, false)
+PartialPartyMove(false, true)
+PartialPartyMove(true, false)
+PartialPartyMove(true, true)
 PlayerTakesRaidSlot()
 ConflictingMove()
 MonitoringContext()
