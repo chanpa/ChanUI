@@ -245,4 +245,25 @@ assert(Control("profiles.copyfrom").disabled, "Standalone deletion removes the l
 client.dialog:Close("ChanUI")
 client:UpdateDialog()
 assert(not client.dialog.OpenFrames.ChanUI, "AceConfig dialog closes and releases its widgets")
+
+local function HeldSlider()
+	client.dialog:Open("ChanUI")
+	client:SelectDialog("killOnSight")
+	local slider = Control(kosSize).slider
+	local release = window:Press(slider)
+	slider:SetValue(66, true)
+	Equal(addon.db.profile.killOnSight.alert.font.size, 66, "AceConfig applies a current drag")
+	client:SwitchProfile("Second")
+	client:UpdateDialog()
+	slider:SetValue(67, true)
+	release()
+	Equal(addon.db.profile.killOnSight.alert.font.size, 32, "An old AceConfig drag cannot edit the destination")
+	Equal(Control(kosSize).slider:GetValue(), 32, "The thumb stays on the displayed setting")
+	local nextSlider = Control(kosSize).slider
+	local finish = window:Press(nextSlider)
+	nextSlider:SetValue(47, true)
+	finish()
+	Equal(addon.db.profile.killOnSight.alert.font.size, 47, "A new drag still works")
+end
+HeldSlider()
 print("AceConfig settings checks passed")
