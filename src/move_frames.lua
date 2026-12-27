@@ -208,7 +208,7 @@ function CUI:UpdateMoveFrames()
 
 	local previousStatuses = statuses
 	statuses = {}
-	local progress, retry
+	local progress, retry, blockedRestores
 
 	local function Change(name, frame, points, restoring)
 		local ok, before, reason = pcall(ChangePoints, frame, points)
@@ -222,6 +222,7 @@ function CUI:UpdateMoveFrames()
 		elseif reason == "cycle" then
 			statuses[name] = restoring and "Restore blocked by anchor cycle" or "Anchor cycle"
 			retry[name] = true
+			if restoring then blockedRestores[frame] = true end
 		elseif restoring and reason == "restricted" then
 			statuses[name] = "Restore blocked by restricted frame"
 		else
@@ -240,11 +241,9 @@ function CUI:UpdateMoveFrames()
 		statuses[name] = "Anchor cycle"
 		local entry, state = active[name], moved[name]
 		if active[entry.destination] and not Apply(entry.destination) then
-			-- If Base still points at the old Child, that Child cannot return to
-			-- Base. Release the stale link before applying the replacement.
-			local old = moved[entry.destination]
-			if retry[entry.destination] and old and state and state.relative == old.frame and
-				watched[entry.destination] ~= old.frame then
+			-- A blocked restore can itself depend on another moved frame.
+			-- Release each stale link back to the first safe original anchor.
+			if state and blockedRestores[state.relative] then
 				if not Restore(name, state) then return false end
 			end
 			retry[name] = retry[entry.destination]
@@ -280,7 +279,7 @@ function CUI:UpdateMoveFrames()
 	-- A successful move or restore can break another frame's anchor cycle.
 	-- Only reconsider blocked frames, and only after completing a change.
 	while true do
-		progress, retry = false, {}
+		progress, retry, blockedRestores = false, {}, {}
 		for name, state in pairs(moved) do
 			if not statuses[name] and (not active[name] or state.profile ~= settings or watched[name] ~= state.frame) then
 				Restore(name, state)
