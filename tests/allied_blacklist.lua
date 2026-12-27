@@ -55,8 +55,8 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 	-- The settings schema and Profile lifecycle reference unrelated modules.
 	for _, method in ipairs({
 		"DiscardOptionsInputFocus",
-		"NormalizeStaticPopupDialogs", "EnableFriendlist", "EnableGuildlist", "DisableFriendlist", "DisableGuildlist",
-		"EnableGossipAutoclick", "UpdateGossipAutoclick", "EnableStaticPopupAutoAccept", "UpdateMoveFrames",
+		"EnableFriendlist", "EnableGuildlist", "DisableFriendlist", "DisableGuildlist",
+		"EnableGossipAutoclick", "UpdateGossipAutoclick", "UpdateMoveFrames",
 	}) do
 		addon[method] = Noop
 	end
@@ -275,7 +275,7 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
-	for _, file in ipairs({ "core", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
+	for _, file in ipairs({ "core", "static_popup", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
 	if loadSocials then

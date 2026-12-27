@@ -23,7 +23,9 @@ Automatically select the first gossip option for any NPC. **Only in instances** 
 
 ### Static Popups
 
-Automatically click **Accept** for selected dialog names. Enter each StaticPopup dialog name and add it to the list. The defaults include trade skill replacement and instance reset dialogs, but automatic acceptance is off until enabled.
+When Static Popups is on, ChanUI clicks **Accept** only for the dialog names on your list. New and reset profiles start with automatic acceptance off and two suggestions, `REPLACE_TRADESKILL_ENCHANT` and `CONFIRM_RESET_INSTANCES`. Each profile keeps your exact list across switches, copies and reloads. Remove every name to keep all confirmations manual.
+
+Older saves sometimes lost the distinction between a suggested dialog and one you removed. ChanUI keeps only the names it can recover. If none survive, it accepts nothing, even with the switch on. To restore a dialog, open `/cui` → **Tweaks → Static Popups**, enter its exact name in **Dialog name** and click **Add**.
 
 ### Move Frames
 

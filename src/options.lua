@@ -1451,6 +1451,12 @@ local function DefaultBackdrop()
 	}
 end
 
+-- AceDB fills missing numeric defaults on every switch and copy. Seed complete
+-- lists only on creation and reset so an empty selection survives logout.
+local function InitializeProfileLists(profile)
+	profile.staticPopup.dialogs = { "REPLACE_TRADESKILL_ENCHANT", "CONFIRM_RESET_INSTANCES" }
+end
+
 local defaultOptions = {
 	char = { kosGuildCache = {}, kosWithdrawals = {} },
 	profile = {
@@ -1472,10 +1478,7 @@ local defaultOptions = {
 		},
 		blacklist = { active = false, sound = "", entries = {}, guildSync = {}, guildCache = {} },
 		moveFrames = { enabled = false, entries = {} },
-		staticPopup = {
-			enabled = false,
-			dialogs = { "REPLACE_TRADESKILL_ENCHANT", "CONFIRM_RESET_INSTANCES" },
-		},
+		staticPopup = { enabled = false },
 		gossip = {
 			selectForAllNPCs = false,
 			instancesOnly = false,
@@ -1583,6 +1586,9 @@ end
 
 function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
+	self.db.RegisterCallback(self, "OnNewProfile", function(_, db)
+		InitializeProfileLists(db.profile)
+	end)
 	local profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db, true)
 
 	-- config
@@ -1613,7 +1619,8 @@ function CUI:InitializeAce()
 	self.db.RegisterCallback(self, "OnProfileReset", "ProfileChanged")
 end
 
-function CUI:ProfileChanged()
+function CUI:ProfileChanged(event)
+	if event == "OnProfileReset" then InitializeProfileLists(self.db.profile) end
 	self:DiscardOptionsInputFocus()
 	CUI.optionsProfileContext = {}
 	self:ResetFramePlacementEditor()
