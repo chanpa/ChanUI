@@ -1180,7 +1180,7 @@ local function GetGuildSyncOptions(config)
 	end
 	return {
 		type = "group", name = "Guild Sync", section = true, order = config.order,
-		getView = ReadView, args = args,
+		getView = ReadView, guildChanged = config.guildChanged, args = args,
 	}
 end
 
@@ -1240,7 +1240,10 @@ local function AceGuildSyncOptions(group)
 	function info.refresh(binding)
 		local view, changed = group.getView(info.view)
 		if not changed then return end
+		local previous = info.view
 		info.view = view
+		-- AceConfig also shows retained reports while the list's master is off.
+		if not binding and previous.guild ~= view.guild and group.guildChanged then group.guildChanged() end
 		local resize
 		for widget in pairs(info.widgets) do
 			local height = widget.frame:GetHeight()
@@ -1606,6 +1609,7 @@ local function GetBlacklistOptions()
 			desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
 			read = CUI.GetBlacklistGuildSyncSettings, set = CUI.SetBlacklistGuildSync,
 			purge = CUI.PurgeBlacklistGuildContributions,
+			guildChanged = function() CUI:RefreshBlacklistOptions() end,
 		}),
 	}
 end

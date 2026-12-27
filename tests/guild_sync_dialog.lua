@@ -181,11 +181,15 @@ local function ShareAndPause(key)
 	local label = blacklist and "Share with current guild" or "Enable Guild Sync"
 	local function CheckStatus(checked, status)
 		status = "Adventurers · " .. status
+		local registered = player:ReadDialog()[key].args.guildSync.args
+		Equal(registered.status.name(), status, "Registered status")
+		Equal(registered.enabled.get(), checked, "Registered sharing")
 		Equal(player:DialogWidget(key .. ".guildSync.status").label:GetText(), status, "AceConfig status")
 		Equal(player:DialogWidget(path):GetValue(), checked, "AceConfig sharing")
 		assert(window:FindLabel(status), "Standalone status " .. status)
 		Equal(window:Sibling(label, "Button").mark:IsShown(), checked, "Standalone sharing")
 		if blacklist then
+			Equal(registered.purge.disabled(), checked, "Registered purge availability")
 			Equal(player:DialogWidget("blacklist.guildSync.purge").frame:IsEnabled(), not checked, "AceConfig purge")
 			Equal(window:Button("Purge received entries"):IsEnabled(), not checked, "Standalone purge")
 		end
@@ -241,6 +245,15 @@ local function Purge()
 	local function CheckReason(expected, why)
 		local entry = H.FindEntry(player, "Scout")
 		Equal(entry and entry.contributions[1].reason, expected, why)
+		player:RunTimers(0)
+		player:UpdateDialog()
+		local rows = player:DialogWidget("blacklist.entries.rows").frame
+		assert(window:FindLabel("Personal entry · Personal report", rows), "The displayed Blacklist retains personal reports")
+		if expected then
+			assert(window:FindLabel("Reporter-HomeRealm · " .. expected, rows), "The displayed reports must match the displayed guild")
+		else
+			assert(not window:FindLabel("Scout-HomeRealm", rows), "The purged report disappears from AceConfig")
+		end
 	end
 	local function Button()
 		return player:DialogWidget("blacklist.guildSync.purge").frame
