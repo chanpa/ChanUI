@@ -175,6 +175,11 @@ local function InvalidateEntries(window)
 	if section.editor then section.editor.refreshAfterEdit = nil end
 end
 
+local function SetGuildSyncControls(window, controls)
+	window.guildSyncControls = controls
+	CUI:SetGuildSyncObserver(window, controls and controls.refresh)
+end
+
 local function FocusedOptionsInput(window)
 	local focus = GetCurrentKeyBoardFocus()
 	local parent = focus
@@ -471,6 +476,7 @@ function CUI:CreateOptionsWindow()
 	window:SetScript("OnHide", function()
 		UI.CancelListRefresh(window)
 		InvalidateEntries(window)
+		SetGuildSyncControls(window, nil)
 		HideOptionsDropdown()
 		if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 		if window.showingKillOnSightSettings and self.SetKillOnSightPreview then
@@ -1148,7 +1154,7 @@ function CUI:RefreshOptionsWindow()
 	UI.CancelListRefresh(window)
 	InvalidateEntries(window)
 	window.framePlacementRows = {}
-	window.guildSyncControls = nil
+	local guildSyncControls
 	for _, button in ipairs(window.navigationButtons) do
 		if button.sectionKey then button:SetShown(button.sectionKey == window.activeTab) end
 		button:UpdateSelection(button:IsMouseOver())
@@ -1484,7 +1490,7 @@ function CUI:RefreshOptionsWindow()
 					local controls
 					if group == page.liveGuildSync then
 						controls = NewLiveControls(group)
-						window.guildSyncControls = controls
+						guildSyncControls = controls
 					end
 					RenderSection(group, 1, false, context, controls)
 				else
@@ -1494,6 +1500,7 @@ function CUI:RefreshOptionsWindow()
 		end
 		content:SetHeight(math.max(context.y + 10, 1))
 	end
+	SetGuildSyncControls(window, guildSyncControls)
 	content:Show()
 	UpdateOptionsScroll(window, content, scrollOffset)
 	local showingKillOnSightSettings = page.preview == true

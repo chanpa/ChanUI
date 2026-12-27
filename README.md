@@ -4,7 +4,7 @@ Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality
 
 Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
-Both Guild Sync switches and **Purge received entries** apply to the guild shown in Settings and the active profile. If the guild or profile changes while you click, ChanUI ignores that click and refreshes the controls. Check the guild name before clicking again.
+Guild Sync shows your current guild and sharing status while Settings is open, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
 
 ## Social lists
 
@@ -43,7 +43,9 @@ Placements are saved per profile and can be enabled individually. To rename one,
 
 If restoring a frame would create a loop, its row shows **Restore blocked by anchor cycle** and the frame stays in place. Move the other linked frame to **Screen** or another safe destination. ChanUI finishes the restoration as soon as you apply that edit, even if you already removed or renamed the original placement.
 
-You can save a placement before either named frame has loaded. The saved row shows when ChanUI is waiting for a frame or for combat to end. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
+You can save a placement before either named frame has loaded. The row shows which frame is missing. When an addon loads that frame, ChanUI applies the placement and finishes any linked restorations that are now safe. If an addon replaces a frame under the same name, ChanUI restores the old frame and remembers the replacement’s own original anchors.
+
+When a protected anchor blocks a change, the row shows **Waiting for combat to end**. You can keep editing or switch profiles. After combat, ChanUI checks the active profile and applies only the latest settings. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
 
 ## Kill on Sight
 

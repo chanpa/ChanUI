@@ -307,6 +307,31 @@ function CUI:ClearGuildSyncConsent(profileName)
 	end
 end
 
+local function IgnoreGuildUpdate(event, unit)
+	return event == "PLAYER_GUILD_UPDATE" and ((issecretvalue and issecretvalue(unit)) or (unit and unit ~= "player"))
+end
+
+-- Settings may be visible before the first opt-in, with no transfer session.
+local observers, displayWatcher = {}
+local function RefreshGuildSyncDisplays(_, event, unit)
+	if IgnoreGuildUpdate(event, unit) then return end
+	for _, refresh in pairs(observers) do refresh() end
+end
+
+function CUI:SetGuildSyncObserver(owner, refresh)
+	local watching = next(observers) ~= nil
+	observers[owner] = refresh
+	if not watching and refresh then
+		displayWatcher = displayWatcher or CreateFrame("Frame")
+		displayWatcher:SetScript("OnEvent", RefreshGuildSyncDisplays)
+		displayWatcher:RegisterEvent("PLAYER_GUILD_UPDATE")
+		displayWatcher:RegisterEvent("GUILD_ROSTER_UPDATE")
+	elseif watching and not next(observers) then
+		displayWatcher:UnregisterAllEvents()
+		displayWatcher:SetScript("OnEvent", nil)
+	end
+end
+
 -- Keep one reusable event frame per feature. A transfer belongs to exactly
 -- one active Profile, player and guild, even if the Profile is copied in place.
 local function NewSession(config)
@@ -361,10 +386,7 @@ local function NewSession(config)
 			end
 			return
 		end
-		if event == "PLAYER_GUILD_UPDATE" then
-			local unit = prefix
-			if (issecretvalue and issecretvalue(unit)) or (unit and unit ~= "player") then return end
-		end
+		if IgnoreGuildUpdate(event, prefix) then return end
 		local previous = state
 		if not Current() then config.update() end
 		if not state then return end
