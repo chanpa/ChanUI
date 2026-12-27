@@ -314,6 +314,29 @@ local function ReportDuringMove()
 	CheckReminders(client, 1, "Replacing a report during a slot move preserves continuous presence")
 end
 
+local function DuplicateMovingName(originalFirst, partial)
+	local client = NewClient()
+	client.raid = true
+	client.units.raid1 = client.units.player
+	client.units.raid2 = { "Scout", "HomeRealm", "Player-1" }
+	SaveEntry(client, "Scout-HomeRealm", "Personal")
+	EnableBlacklist(client, true)
+	local original = originalFirst and "raid2" or "raid3"
+	local stale = originalFirst and "raid3" or "raid2"
+	client.raidSize = 3
+	client.units[original] = { "Scout", partial and client.secret or "HomeRealm", "Player-1" }
+	client.units[stale] = { "Scout", "HomeRealm", "Player-2" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 1, "A stale qualified name must not hide the original GUID elsewhere in the raid")
+	client.units[original][2] = "HomeRealm"
+	client.units[stale][1] = "Medic"
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 1, "Resolving the duplicate name keeps Scout's original reminder")
+	client.units[original] = { "Scout", "HomeRealm", "Player-3" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 2, "A true replacement with a new GUID still warns")
+end
+
 local function RetainedReports()
 	local network = fixture.NewGuildNetwork()
 	local client = Guildmate(network, "Reviewer")
@@ -363,6 +386,10 @@ end
 
 CombinedReports()
 ReportDuringMove()
+DuplicateMovingName(false, false)
+DuplicateMovingName(true, false)
+DuplicateMovingName(false, true)
+DuplicateMovingName(true, true)
 RetainedReports()
 RaidPlayerNameGap()
 DeferredRaidArrival()
