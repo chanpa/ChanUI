@@ -4,6 +4,8 @@ Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality
 
 Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
+Both Guild Sync switches and **Purge received entries** apply to the guild shown in Settings and the active profile. If the guild or profile changes while you click, ChanUI ignores that click and refreshes the controls. Check the guild name before clicking again.
+
 ## Social lists
 
 Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Each list keeps its sorting, position and anchors. Edits carry over even while the matching list is disabled. Turning off Match Appearance keeps the last copied style.
@@ -37,7 +39,11 @@ Older saves sometimes lost the distinction between a suggested dialog and one yo
 
 Open `/cui` → **Tweaks → Move Frames**. Use `/fstack` to find the frame's exact name, then add a placement. Choose the point on the frame, the screen or another named frame as its destination, and the point on that destination. Offsets are in UI units. Positive X moves right and positive Y moves up. Click **Apply**, then turn on the sidebar switch to activate saved placements.
 
-Placements are saved per profile and can be enabled individually. To rename one, edit its frame name and click **Apply**. A removal confirmation only applies to the saved placement you selected. ChanUI restores the original anchors when you disable or remove a placement. You can save a placement before either named frame has loaded. The saved row shows when ChanUI is waiting for a frame or for combat to end. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
+Placements are saved per profile and can be enabled individually. To rename one, edit its frame name and click **Apply**. A removal confirmation only applies to the saved placement you selected. Disabling, removing or renaming a placement restores the frame's anchors from before its first move.
+
+If restoring a frame would create a loop, its row shows **Restore blocked by anchor cycle** and the frame stays in place. Move the other linked frame to **Screen** or another safe destination. ChanUI finishes the restoration as soon as you apply that edit, even if you already removed or renamed the original placement.
+
+You can save a placement before either named frame has loaded. The saved row shows when ChanUI is waiting for a frame or for combat to end. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
 
 ## Kill on Sight
 
@@ -82,7 +88,7 @@ On **Settings**, guild sync is off by default. Opting in shares your personal en
 
 If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
 
-Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears those local copies and preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
+Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears only the displayed guild’s local reports, even with the Blacklist switch off. It preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
 
 ## Profiles
 

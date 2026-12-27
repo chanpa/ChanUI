@@ -69,19 +69,19 @@ function CUI:GetBlacklistGuildSyncSettings()
 	return guild, name, consent, status
 end
 
-function CUI:SetBlacklistGuildSync(enabled)
-	local guild = Transport.GuildIdentity()
-	if not guild then return end
+function CUI:SetBlacklistGuildSync(enabled, view)
+	local guild = session.GuildForAction(view)
+	if not guild or not self.db.profile.blacklist.active then return end
 	session.SetConsent(guild, enabled)
 	self:UpdateBlacklist()
 end
 
-function CUI:PurgeBlacklistGuildContributions()
-	local guild = Transport.GuildIdentity()
-	local settings = self.db.profile.blacklist
-	if not guild or session.HasConsent(guild) then return end
-	settings.guildCache[guild] = nil
+function CUI:PurgeBlacklistGuildContributions(view)
+	local guild, consent = session.GuildForAction(view)
+	if not guild or consent then return end
+	self.db.profile.blacklist.guildCache[guild] = nil
 	self:BlacklistEntriesChanged(true)
+	self:RefreshBlacklistOptions()
 end
 
 function CUI:BlacklistGuildEntriesChanged()

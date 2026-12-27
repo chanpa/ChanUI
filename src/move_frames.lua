@@ -7,10 +7,13 @@ local function IsSecret(value)
 	return issecretvalue and issecretvalue(value)
 end
 
-local function GetAnchoringRestriction(frame)
+local function IsRestricted(frame)
+	local forbidden = frame.IsForbidden and frame:IsForbidden()
+	if IsSecret(forbidden) or forbidden then return true end
 	local check = frame.IsAnchoringRestricted
 	if IsSecret(check) then return true end
-	return check and check(frame)
+	local restricted = check and check(frame)
+	return IsSecret(restricted) or restricted
 end
 
 local function Resolve(name)
@@ -25,10 +28,8 @@ local function Resolve(name)
 	local isFrame = frame:IsObjectType("Frame")
 	if IsSecret(isFrame) then return "invalid", nil, restriction end
 	if not isFrame then return "invalid", nil, name .. " is not a frame" end
-	local forbidden = frame.IsForbidden and frame:IsForbidden()
-	if IsSecret(forbidden) or forbidden then return "invalid", nil, restriction end
-	local ok, restricted = pcall(GetAnchoringRestriction, frame)
-	if not ok or IsSecret(restricted) or restricted then return "invalid", nil, restriction end
+	local ok, restricted = pcall(IsRestricted, frame)
+	if not ok or restricted then return "invalid", nil, restriction end
 	return "ready", frame
 end
 
@@ -43,14 +44,18 @@ local function GetReadablePointCount(frame)
 	return count
 end
 
+local function GetReadablePoint(frame, index)
+	local point, relative, anchor, x, y = frame:GetPoint(index)
+	if IsSecret(point) or not point or IsSecret(relative) or IsSecret(anchor) or IsSecret(x) or IsSecret(y) then
+		error("Unavailable anchor")
+	end
+	return point, relative, anchor, x, y
+end
+
 local function Capture(frame)
 	local points = {}
 	for index = 1, GetReadablePointCount(frame) do
-		local point = { n = 5, frame:GetPoint(index) }
-		for field = 1, point.n do
-			if IsSecret(point[field]) then error("Restricted anchor") end
-		end
-		points[index] = point
+		points[index] = { n = 5, GetReadablePoint(frame, index) }
 	end
 	return points
 end
@@ -60,11 +65,14 @@ local function SetPoints(frame, points)
 	for _, point in ipairs(points) do frame:SetPoint(unpack(point, 1, point.n)) end
 end
 
-local function HasProtectedDestination(points)
+local function DestinationProblem(points, combat)
 	for _, point in ipairs(points) do
-		if point[2] and IsProtected(point[2]) then return true end
+		local destination = point[2]
+		if destination then
+			if combat and IsProtected(destination) then return "combat" end
+			if IsRestricted(destination) then return "restricted" end
+		end
 	end
-	return false
 end
 
 local function DependsOn(frame, source, visited)
@@ -74,19 +82,24 @@ local function DependsOn(frame, source, visited)
 	visited[frame] = true
 	if DependsOn(frame:GetParent(), source, visited) then return true end
 	for index = 1, GetReadablePointCount(frame) do
-		local _, relative = frame:GetPoint(index)
+		local _, relative = GetReadablePoint(frame, index)
 		if DependsOn(relative, source, visited) then return true end
 	end
 	return false
 end
 
 -- Check both sides of the change, including the anchors that would be detached.
-local function ChangePoints(frame, points, destination)
+local function ChangePoints(frame, points)
 	local combat = InCombatLockdown()
-	if combat and (IsProtected(frame) or HasProtectedDestination(points)) then return nil, true end
+	if combat and IsProtected(frame) then return nil, "combat" end
+	if IsRestricted(frame) then return nil, "restricted" end
 	local before = Capture(frame)
-	if combat and HasProtectedDestination(before) then return nil, true end
-	if destination and DependsOn(destination, frame, {}) then return end
+	local problem = DestinationProblem(points, combat) or DestinationProblem(before, combat)
+	if problem then return nil, problem end
+	local visited = {}
+	for _, point in ipairs(points) do
+		if DependsOn(point[2], frame, visited) then return nil, "cycle" end
+	end
 	if pcall(SetPoints, frame, points) then return before end
 	pcall(SetPoints, frame, before)
 end
@@ -151,9 +164,10 @@ end
 
 function CUI:GetFramePlacementStatus(name)
 	local settings = self.db.profile.moveFrames
+	if statuses[name] then return statuses[name] end
 	if not settings.entries[name].enabled then return "Disabled" end
 	if not settings.enabled then return "Master switch off" end
-	return statuses[name] or "Waiting"
+	return "Waiting"
 end
 
 function CUI:UpdateMoveFrames()
@@ -164,32 +178,41 @@ function CUI:UpdateMoveFrames()
 		if entry.enabled then active[name] = entry end
 	end
 
-	-- Restoring one frame can break a temporary cycle blocking another's original anchor.
-	repeat
-		local progress, failed = false, false
-		for name, state in pairs(moved) do
-			local current = _G[name]
-			if state.profile ~= settings or not active[name] or IsSecret(current) or current ~= state.frame then
-				local ok, restored, deferred = pcall(ChangePoints, state.frame, state.original)
-				if ok and restored then
-					moved[name] = nil
-					progress = true
-				elseif deferred then
-					pending = true
-				else
-					failed = true
-				end
-			end
-		end
-	until not progress or not failed
-
 	local previousStatuses = statuses
 	statuses = {}
+	local progress, retry
+
+	local function Change(name, frame, points, restoring)
+		local ok, before, reason = pcall(ChangePoints, frame, points)
+		if ok and before then
+			progress = true
+			return before
+		end
+		if reason == "combat" then
+			statuses[name] = "Waiting for combat to end"
+			pending = true
+		elseif reason == "cycle" then
+			statuses[name] = restoring and "Restore blocked by anchor cycle" or "Anchor cycle"
+			retry[name] = true
+		elseif restoring and reason == "restricted" then
+			statuses[name] = "Restore blocked by restricted frame"
+		else
+			statuses[name] = restoring and "Could not restore previous anchors" or "Unable to anchor safely"
+		end
+	end
+
+	local function Restore(name, state)
+		local current = _G[name]
+		if active[name] and state.profile == settings and not IsSecret(current) and current == state.frame then return end
+		if Change(name, state.frame, state.original, true) then moved[name] = nil end
+	end
+
 	local function Apply(name)
 		if statuses[name] then return statuses[name] == "Applied" end
 		statuses[name] = "Anchor cycle"
 		local entry = active[name]
 		if active[entry.destination] and not Apply(entry.destination) then
+			retry[name] = retry[entry.destination]
 			statuses[name] = "Destination placement unavailable"
 			return false
 		end
@@ -207,25 +230,13 @@ function CUI:UpdateMoveFrames()
 		end
 
 		local state = moved[name]
-		if state and (state.profile ~= settings or state.frame ~= frame) then
-			statuses[name] = pending and "Waiting for combat to end" or "Could not restore previous anchors"
-			return false
-		end
 		if state and state.entry == entry and state.relative == relative then
 			statuses[name] = "Applied"
 			return true
 		end
 		local points = { { n = 5, entry.point, relative, entry.relativePoint, entry.x, entry.y } }
-		local ok, before, deferred = pcall(ChangePoints, frame, points, relative)
-		if deferred then
-			pending = true
-			statuses[name] = "Waiting for combat to end"
-			return false
-		end
-		if not ok or not before then
-			statuses[name] = "Unable to anchor safely"
-			return false
-		end
+		local before = Change(name, frame, points)
+		if not before then return false end
 		moved[name] = {
 			frame = frame, original = state and state.original or before,
 			profile = settings, entry = entry, relative = relative,
@@ -234,7 +245,18 @@ function CUI:UpdateMoveFrames()
 		return true
 	end
 
-	for name in pairs(active) do Apply(name) end
+	-- A successful move or restore can break another frame's anchor cycle.
+	-- Only reconsider blocked frames, and only after completing a change.
+	while true do
+		progress, retry = false, {}
+		for name, state in pairs(moved) do
+			if not statuses[name] then Restore(name, state) end
+		end
+		for name in pairs(active) do Apply(name) end
+		if not progress or not next(retry) then break end
+		for name in pairs(retry) do statuses[name] = nil end
+	end
+
 	if listener then listener:UnregisterAllEvents() end
 	local hasActive = next(active) ~= nil
 	if hasActive or pending then

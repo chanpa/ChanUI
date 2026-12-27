@@ -9,13 +9,18 @@ lua5.1 tests/move_frames.lua
 lua5.1 tests/social_columns.lua
 ```
 
+The Move Frames suite edits linked placements in both orders, checks every restored anchor and exercises a rejected change in the standalone settings window. It verifies row text and editor focus with simulated frames. Check real frame restrictions, combat and game-managed layouts separately on packaged Forever and Mainline builds.
+
 ## Checks with real AceDB
 
 Use the development libraries in `Libs/`, or copy `LibStub`, `CallbackHandler-1.0` and `AceDB-3.0` from the `Libs/` directory of a packaged ChanUI release. You can also export each directory from its [packager source](../.pkgmeta) to the corresponding `Libs/` path with `svn export`. The Profile copy regression used LibStub 2, CallbackHandler 8 and AceDB 33.
 
 ```sh
 lua5.1 tests/guild_sync_consent.lua
+lua5.1 tests/guild_sync_actions.lua
 ```
+
+The Guild Sync action checks open the standalone window with `require("tests.settings_window")(client)`. They simulate a guild change before an event arrives and a held click across a control refresh. No messages leave the simulated guild.
 
 Each simulated client loads its own libraries. Use `require("tests.allied_blacklist")` to access the fixtures without running that suite. Pass `{ realAceDB = true }` to `network:AddClient(name, options)` or as the fifth argument of `NewClient`. To test a reload, pass the table returned by `client:Logout()` as `options.savedVariables` when creating a fresh client.
 

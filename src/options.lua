@@ -1068,6 +1068,55 @@ local function GetAlertSoundOption(getSettings, order)
 	}
 end
 
+local function GetGuildSyncOptions(config)
+	-- Keep the same decision while only the roster status changes.
+	local function ReadView(previous)
+		local guild, name, enabled, status = config.read(CUI)
+		local profile, active = CUI.optionsProfileContext, CUI.db.profile[config.feature].active
+		local view = previous
+		if not view or view.profile ~= profile or view.guild ~= guild or view.enabled ~= enabled or view.active ~= active then
+			view = { profile = profile, guild = guild, enabled = enabled, active = active }
+		end
+		local text = name and (name .. " · " .. status) or status
+		local changed = view.status ~= text
+		view.status = text
+		return view, changed
+	end
+	local function View(info)
+		return info and info.view or ReadView()
+	end
+	local args = {
+		enabled = {
+			type = "toggle", name = config.label, desc = config.desc, order = 1,
+			get = function(info) return View(info).enabled end,
+			set = function(info, enabled) config.set(CUI, enabled, View(info)) end,
+			disabledReason = function(info) return View(info).guild and config.master or "guild information" end,
+			disabled = function(info)
+				local view = View(info)
+				return not view.guild or not view.active
+			end,
+		},
+		status = {
+			type = "description", order = 2,
+			getText = function(info) return View(info).status end,
+		},
+	}
+	if config.purge then
+		args.purge = {
+			type = "execute", name = "Purge received entries", order = 3, hideName = true,
+			disabled = function(info)
+				local view = View(info)
+				return not view.guild or view.enabled
+			end,
+			func = function(info) config.purge(CUI, View(info)) end,
+		}
+	end
+	return {
+		type = "group", name = "Guild Sync", section = true, order = config.order,
+		getView = ReadView, args = args,
+	}
+end
+
 local function GetKillOnSightOptions()
 	local context = CUI.optionsProfileContext
 	local alertSettings = CUI.db.profile.killOnSight.alert
@@ -1212,34 +1261,11 @@ local function GetKillOnSightOptions()
 			},
 		},
 	}
-	args.guildSync = {
-		type = "group", name = "Guild Sync", section = true, order = 1,
-		args = {
-			enabled = {
-				type = "toggle", name = "Enable Guild Sync", order = 1,
-				desc = "Share all personal Kill on Sight entries, author names, and reasons with your current guild. Offline guildmates may retain their last copy after you turn this off.",
-				get = function()
-					local _, _, enabled = CUI:GetKillOnSightGuildSyncSettings()
-					return enabled
-				end,
-				set = function(_, enabled) CUI:SetKillOnSightGuildSync(enabled) end,
-				disabledReason = function()
-					return CUI:GetKillOnSightGuildSyncSettings() and "Kill on Sight" or "guild information"
-				end,
-				disabled = function()
-					local guild = CUI:GetKillOnSightGuildSyncSettings()
-					return not guild or not CUI.db.profile.killOnSight.active
-				end,
-			},
-			status = {
-				type = "description", order = 2,
-				getText = function()
-					local _, name, _, status = CUI:GetKillOnSightGuildSyncSettings()
-					return name and (name .. " · " .. status) or status
-				end,
-			},
-		},
-	}
+	args.guildSync = GetGuildSyncOptions({
+		order = 1, master = "Kill on Sight", feature = "killOnSight", label = "Enable Guild Sync",
+		desc = "Share all personal Kill on Sight entries, author names, and reasons with your current guild. Offline guildmates may retain their last copy after you turn this off.",
+		read = CUI.GetKillOnSightGuildSyncSettings, set = CUI.SetKillOnSightGuildSync,
+	})
 	args.entriesTable = {
 		type = "description",
 		name = " ",
@@ -1378,42 +1404,12 @@ local function GetBlacklistOptions()
 				rows = { type = "description", order = 1, name = "No blacklist entries.", getListRows = GetBlacklistListRows },
 			},
 		},
-		guildSync = {
-			type = "group", name = "Guild Sync", section = true, order = 3,
-			args = {
-				enabled = {
-					type = "toggle", name = "Share with current guild", order = 1,
-					desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
-					get = function()
-						local _, _, enabled = CUI:GetBlacklistGuildSyncSettings()
-						return enabled
-					end,
-					set = function(_, enabled) CUI:SetBlacklistGuildSync(enabled) end,
-					disabledReason = function()
-						return CUI:GetBlacklistGuildSyncSettings() and "Blacklist" or "guild information"
-					end,
-					disabled = function()
-						local guild = CUI:GetBlacklistGuildSyncSettings()
-						return not guild or not CUI.db.profile.blacklist.active
-					end,
-				},
-				status = {
-					type = "description", order = 2,
-					getText = function()
-						local _, name, _, status = CUI:GetBlacklistGuildSyncSettings()
-						return name and (name .. " · " .. status) or status
-					end,
-				},
-				purge = {
-					type = "execute", name = "Purge received entries", order = 3, hideName = true,
-					disabled = function()
-						local guild, _, enabled = CUI:GetBlacklistGuildSyncSettings()
-						return not guild or enabled
-					end,
-					func = function() CUI:PurgeBlacklistGuildContributions() end,
-				},
-			},
-		},
+		guildSync = GetGuildSyncOptions({
+			order = 3, master = "Blacklist", feature = "blacklist", label = "Share with current guild",
+			desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
+			read = CUI.GetBlacklistGuildSyncSettings, set = CUI.SetBlacklistGuildSync,
+			purge = CUI.PurgeBlacklistGuildContributions,
+		}),
 	}
 end
 
