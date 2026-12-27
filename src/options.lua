@@ -1189,6 +1189,39 @@ local function BindDialogButton(widget, event, getBinding)
 	UI.BindGesture(frame, event, getBinding, frame:GetScript(event), frame:GetScript("OnMouseDown"))
 end
 
+-- AceConfig asks for the new options before releasing the old controls.
+-- Carry only the focused field through that refresh, keyed by its schema
+-- entry and Profile. Neither text nor focus belongs to the pooled widget.
+local dialogInputs = {}
+local function DialogInputBinding(option)
+	local binding = { source = option, context = CUI.optionsProfileContext }
+	local focus = GetCurrentKeyBoardFocus()
+	local previous = dialogInputs[focus]
+	if previous and previous.source == option and previous.context == binding.context then
+		local text = focus:GetText()
+		if not issecretvalue or not issecretvalue(text) then binding.text = text end
+	end
+	return binding
+end
+
+local function BindDialogInput(widget)
+	local box, release = widget.editbox, widget.OnRelease
+	function widget:SetCustomData(binding)
+		dialogInputs[box] = binding
+		if not self.disabled and binding.text and binding.context == CUI.optionsProfileContext then
+			box:SetText(binding.text)
+			UI.FocusWhenShown(self.frame, box)
+			binding.text = nil
+		end
+	end
+	function widget:OnRelease()
+		dialogInputs[box] = nil
+		self.frame:SetScript("OnShow", nil)
+		box:ClearFocus()
+		if release then release(self) end
+	end
+end
+
 -- Use ChanUI's own pools so no other addon's controls inherit our scripts.
 local function RegisterDialogControl(kind)
 	local widgetType = "ChanUI" .. kind
@@ -1200,9 +1233,14 @@ local function RegisterDialogControl(kind)
 				return widget:GetUserData("option")
 			end
 			if kind == "Slider" then
+				BindDialogInput(widget)
 				local slider = widget.slider
 				UI.BindSlider(slider, Binding, slider:GetScript("OnValueChanged"), slider:GetScript("OnMouseUp"),
 					function() widget:SetValue(widget:GetValue()) end)
+			elseif kind == "EditBox" then
+				BindDialogInput(widget)
+				local button = widget.button
+				UI.BindGesture(button, "OnClick", Binding, button:GetScript("OnClick"))
 			elseif kind == "ColorPicker" then
 				UI.BindGesture(widget.frame, "OnClick", Binding, function(button)
 					if widget.disabled then return end
@@ -1229,6 +1267,7 @@ local DIALOG_CONTROLS = {
 	toggle = RegisterDialogControl("CheckBox"),
 	execute = RegisterDialogControl("Button"),
 	range = RegisterDialogControl("Slider"),
+	input = RegisterDialogControl("EditBox"),
 	color = RegisterDialogControl("ColorPicker"),
 }
 
@@ -1864,7 +1903,12 @@ local function AceOption(option, parentDisabled)
 		end
 	end
 	result.disabled = disabled
-	if not option.dialogControl then result.dialogControl = DIALOG_CONTROLS[option.type] end
+	if not option.dialogControl and not option.multiline then
+		result.dialogControl = DIALOG_CONTROLS[option.type]
+		if (option.type == "input" or option.type == "range") and not option.arg then
+			result.arg = DialogInputBinding(option)
+		end
+	end
 	if type(option.set) == "function" then
 		local context = CUI.optionsProfileContext
 		result.set = function(info, ...)
