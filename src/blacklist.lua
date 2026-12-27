@@ -132,6 +132,14 @@ local function IsReplacement(previous, guid)
 	return previousUnitsByGUID[guid] ~= nil
 end
 
+local function MemberPriority(previous, guid)
+	if previous then
+		if guid and previous.guid == guid then return 3 end
+		if IsReplacement(previous, guid) then return 0 end
+	end
+	return guid and 2 or 1
+end
+
 -- A partial identity can keep an existing reminder only if every readable part agrees.
 local function KeepReminder(present, key, previous, member)
 	if not member or IsReplacement(previous, member.guid) then return end
@@ -153,7 +161,7 @@ local function ScanRoster()
 	local playerName, playerRealm = UnitNameParts("player")
 	local playerKey = playerName and playerRealm and IdentityKey(playerName, playerRealm)
 	local playerGUID = ReadUnitGUID("player")
-	local members, memberKeys, unitsByGUID, unreadableSlots = {}, {}, {}, {}
+	local order, members, unitsByGUID, unreadableSlots = {}, {}, {}, {}
 	for index = 1, count do
 		local unit = (raid and "raid" or "party") .. index
 		local name, realm = UnitNameParts(unit)
@@ -162,37 +170,41 @@ local function ScanRoster()
 		if guid then unitsByGUID[guid] = unit end
 		local isPlayer = (key and key == playerKey) or (guid and guid == playerGUID)
 		if not isPlayer and key then
-			memberKeys[key] = true
-			members[#members + 1] = { key = key, unit = unit, guid = guid, name = name, realm = realm }
+			-- A moving member's old slot can briefly show the same name.
+			-- Choose one representative, favoring the known GUID in either slot.
+			local selected = members[key]
+			if not selected then order[#order + 1] = key end
+			if not selected or MemberPriority(warned[key], guid) > MemberPriority(warned[key], selected.guid) then
+				members[key] = { unit = unit, guid = guid, name = name, realm = realm }
+			end
 		elseif not isPlayer then
 			unreadableSlots[unit] = { unit = unit, guid = guid, name = name, realm = realm }
 		end
 	end
-	-- Read current reports once, only if a member needs checking. Preserve roster order during moves.
+	-- A partial name with the original GUID also outranks a stale duplicate.
 	local present, matches = {}
-	for _, member in ipairs(members) do
-		local key, guid = member.key, member.guid
-		local previous = present[key] or warned[key]
-		if previous and IsReplacement(previous, guid) then previous = nil end
-		-- Raid slots include the player. Keep known members while deferring uncertain new matches.
-		local canWarn = not raid or playerKey or (playerGUID and guid)
-		local match
-		if not previous and canWarn then
-			matches = matches or ReportsByKey(memberKeys)
-			match = matches[key]
-		end
-		if previous or match then
-			if match then Warn(match) end
-			member.guid = guid or (previous and previous.guid)
-			present[key] = member
-		end
-	end
-	-- Resolve moves by GUID before letting an unreadable slot keep its last occupant.
 	for key, previous in pairs(warned) do
 		local unit = unitsByGUID[previous.guid]
-		if not present[key] and unit then
+		if unit then
 			KeepReminder(present, key, previous, unreadableSlots[unit])
 			unreadableSlots[unit] = nil
+		end
+	end
+	-- Read current reports once, only if a member needs checking. Preserve roster order during moves.
+	for _, key in ipairs(order) do
+		if not present[key] then
+			local member, previous = members[key], warned[key]
+			if previous and not IsReplacement(previous, member.guid) then
+				member.guid = member.guid or previous.guid
+				present[key] = member
+			elseif not raid or playerKey or (playerGUID and member.guid) then
+				-- Raid slots include the player. Defer uncertain new matches.
+				matches = matches or ReportsByKey(members)
+				if matches[key] then
+					Warn(matches[key])
+					present[key] = member
+				end
+			end
 		end
 	end
 	for key, previous in pairs(warned) do
