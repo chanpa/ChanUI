@@ -10,6 +10,7 @@ local function Contains(actual, expected, context)
 end
 
 local function InstallAceDB(env, libraries)
+	env.strmatch = string.match -- WoW global used by older packaged LibStub revisions.
 	env.GetCurrentRegion = function() return 1 end
 	env.UnitRace = function() return "Human", "Human" end
 	env.UnitClass = function() return "Mage", "MAGE" end
