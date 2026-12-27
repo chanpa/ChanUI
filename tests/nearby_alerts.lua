@@ -365,6 +365,27 @@ local function NamesakeAcrossViews()
 	Equal(#client.messages, 3, "The original North can return independently")
 end
 
+local function ReturningNamesakeBesideLiveTarget(northFirst)
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Update(unit, realm, guid)
+		client.units[unit] = realm and { "Scout", realm, guid, guild = "Sentinels" }
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+	if northFirst then Update("target", "North", client.secret) end
+	Update("focus", "South", "Player-2")
+	if not northFirst then Update("target", "North", client.secret) end
+	Update("focus")
+	client:Advance(1)
+	Update("focus", client.secret, "Player-2")
+	Equal(#client.messages, 3, "The returning South GUID outweighs North's live first name")
+	Update("focus", "South", "Player-2")
+	Update("target", "North", "Player-1")
+	Equal(#client.messages, 3, "Learning both full identities preserves continuous North and returning South")
+	Equal(#client.sounds, 2, "Both namesakes keep independent sound histories")
+end
+
 local function ReturningNamesake()
 	local client = NewClient()
 	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
@@ -436,6 +457,8 @@ AmbiguousNamesake()
 ConflictingViews()
 NamesakeAcrossViews()
 ReturningNamesake()
+ReturningNamesakeBesideLiveTarget(true)
+ReturningNamesakeBesideLiveTarget(false)
 ConvergingViews(true, true)
 ConvergingViews(false, true)
 ConvergingViews(true, false)
