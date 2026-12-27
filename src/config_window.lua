@@ -81,20 +81,6 @@ local function AddListRow(parent, width, index, options)
 	return row, RefreshText
 end
 
-local function SetCurrentProfile(db, name)
-	-- AceDB normally writes this mapping in SetProfile. Keep the saved
-	-- character selection in sync here as well, so the custom profile UI
-	-- always persists the choice under the same key AceDB reads on startup.
-	if db.sv and db.keys and db.keys.char then
-		db.sv.profileKeys = db.sv.profileKeys or {}
-		db.sv.profileKeys[db.keys.char] = name
-	end
-	db:SetProfile(name)
-	if db.sv and db.keys and db.keys.char then
-		db.sv.profileKeys[db.keys.char] = name
-	end
-end
-
 local function CreateNumberInput(parent, width, initialValue, onCommit, disabled)
 	local input = Frame(parent, "EditBox", "numberInput", "BackdropTemplate")
 	local committedValue = tonumber(initialValue) or 0
@@ -134,6 +120,14 @@ local function MakeInfo(key, option)
 		"ChanUI", key, options = CUI.configOptions, appName = "ChanUI",
 		[0] = "ChanUI", option = option, type = option.type, uiType = "custom",
 	}
+end
+
+local function SetOption(info, ...)
+	if type(info.option.set) ~= "function" then return end
+	info.option.set(info, ...)
+	if info.type ~= "input" and not info.view then
+		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+	end
 end
 
 local function HideOptionsDropdown()
@@ -203,22 +197,33 @@ local function FocusedOptionsInput(window)
 	end
 end
 
-local function ResizeOptionsWindow(window, afterEdit)
+local function RefreshOptionsAfterInput(window, afterEdit)
 	if window.refreshing or not window:IsShown() then return end
-	if UI.DeferListRefresh(window, function() ResizeOptionsWindow(window) end, afterEdit) then return end
+	if UI.DeferListRefresh(window, function() RefreshOptionsAfterInput(window) end, afterEdit) then return end
 	local focus = FocusedOptionsInput(window)
 	if not focus then
 		CUI:RefreshOptionsWindow()
-	elseif not window.resizePending then
+	elseif not window.refreshPending then
 		-- Let the editor commit normally and the click finish before recycling controls.
-		window.resizePending = true
+		window.refreshPending = true
 		local commit = focus:GetScript("OnEditFocusLost")
 		SetScript(focus, "OnEditFocusLost", function(box, ...)
-			window.resizePending = nil
+			window.refreshPending = nil
 			box:SetScript("OnEditFocusLost", commit)
 			if commit then commit(box, ...) end
-			ResizeOptionsWindow(window, true)
+			RefreshOptionsAfterInput(window, true)
 		end)
+	end
+end
+
+function CUI:RefreshOptionsSection(section, sidebar)
+	local window = self.optionsWindow
+	if not window or not window:IsShown() then return end
+	if (not section or window.activeTab == section) and not window.entries then
+		RefreshOptionsAfterInput(window)
+	elseif sidebar then
+		-- An edit on another tab can still change a sidebar switch.
+		for _, switch in ipairs(window.switches) do switch:UpdateValue() end
 	end
 end
 
@@ -425,7 +430,7 @@ function CUI:CreateOptionsWindow()
 		if switchPath then
 			local switch = MakeButton(sidebarContent, "", 48, 34, function()
 				local option, info = GetNavigationOption(section.key, switchPath)
-				option.set(info, not option.get(info))
+				SetOption(info, not option.get(info))
 				self:RefreshOptionsWindow()
 			end)
 			row.switch = switch
@@ -500,7 +505,7 @@ function CUI:CreateOptionsWindow()
 	end)
 	self:SelectOptionsTab("socials")
 	window:Show()
-	scroll:SetScript("OnSizeChanged", function() ResizeOptionsWindow(window) end)
+	scroll:SetScript("OnSizeChanged", function() RefreshOptionsAfterInput(window) end)
 end
 
 local function AddSectionHeading(parent, label, y, depth, disabled)
@@ -648,7 +653,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		return nil
 	end
 	local function Set(value, ...)
-		if type(option.set) == "function" then option.set(info, value, ...) end
+		SetOption(info, value, ...)
 		-- Committing an edit box on focus loss happens before the clicked control
 		-- receives its click. Rebuilding the window here destroys that click target.
 		-- Text inputs do not change option structure or layout, so refresh other
@@ -833,6 +838,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		button:SetEnabled(not isDisabled)
 		if isDisabled then button.text:SetTextColor(unpack(MUTED)) end
 		local values = option.values or {}
+		if type(values) == "function" then values = values(info) or {} end
 		local optionsWindow = CUI.optionsWindow
 		local current = Get()
 		button.text:ClearAllPoints()
@@ -907,7 +913,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			for index, choice in ipairs(choices) do
 				local choiceText = choice.text ~= "" and choice.text or "None"
 				local item = MakeButton(choiceContent, tostring(choiceText), choiceWidth - 4, 30, function()
-					if type(option.set) == "function" then option.set(info, choice.value) end
+					SetOption(info, choice.value)
 					menu:Hide()
 					CUI:RefreshOptionsWindow()
 				end)
@@ -956,7 +962,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		local numberInput
 		local function ApplyRange(value)
 			value = Normalize(value)
-			if type(option.set) == "function" then option.set(info, value) end
+			SetOption(info, value)
 			slider:SetValue(value)
 			if numberInput then numberInput:SetValue(value) end
 		end
@@ -988,11 +994,11 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 				swatchFunc = function()
 					if context ~= CUI.optionsProfileContext then return end
 					local nr, ng, nb = ColorPickerFrame:GetColorRGB()
-					if type(option.set) == "function" then option.set(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha()) end
+					SetOption(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha())
 				end,
 				cancelFunc = function(previous)
 					if context ~= CUI.optionsProfileContext then return end
-					if previous and type(option.set) == "function" then option.set(info, previous.r, previous.g, previous.b, previous.opacity) end
+					if previous then SetOption(info, previous.r, previous.g, previous.b, previous.opacity) end
 				end,
 			}
 			ColorPickerFrame:SetupColorPickerAndShow(infoColor)
@@ -1062,6 +1068,13 @@ local function VisibleOptionsPage(tab, subTab)
 	if window and window:IsShown() and not window.refreshing and window.activeTab == tab and window.activeSubTab == subTab then
 		return window
 	end
+end
+
+local function RefreshProfileRows(target)
+	-- A genuine Profile change has already rebuilt the page.
+	if target.context ~= CUI.optionsProfileContext then return end
+	local window = VisibleOptionsPage("profiles", "profiles")
+	if window then RefreshOptionsAfterInput(window) end
 end
 
 function CUI:FramePlacementStatusesChanged(changed)
@@ -1157,7 +1170,7 @@ function CUI:RefreshOptionsWindow()
 	local window = self.optionsWindow
 	if not window or not window:IsShown() or not self.configOptions or window.refreshing then return end
 	window.refreshing = true
-	window.resizePending = nil
+	window.refreshPending = nil
 	UI.CancelListRefresh(window)
 	InvalidateEntries(window)
 	window.framePlacementRows = {}
@@ -1329,7 +1342,7 @@ function CUI:RefreshOptionsWindow()
 		local current = db:GetCurrentProfile()
 		local context = CUI.optionsProfileContext
 		local function Confirm(dialog, name)
-			StaticPopup_Show(dialog, name, nil, { name = name, context = context })
+			StaticPopup_Show(dialog, name, nil, { name = name, profile = db.profiles[name], context = context })
 		end
 		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
 		controlsBody:ClearAllPoints()
@@ -1359,7 +1372,7 @@ function CUI:RefreshOptionsWindow()
 				if existing == name then return end
 			end
 			CUI.profileNameInput = ""
-			SetCurrentProfile(db, name)
+			db:SetProfile(name)
 		end, "primary")
 		create:SetPoint("LEFT", nameInput, "RIGHT", 8, 0)
 		local controlsPanelHeight = 18 + toolbar:GetHeight() + SECTION_BOTTOM_PADDING
@@ -1416,7 +1429,7 @@ function CUI:RefreshOptionsWindow()
 						baseColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.10, 0.21, 0.35, 1 },
 						hoverColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.16, 0.32, 0.5, 1 },
 						disabled = isCurrent,
-						onClick = function() SetCurrentProfile(db, profileName) end,
+						onClick = function() db:SetProfile(profileName) end,
 					},
 				},
 			})
@@ -1431,21 +1444,16 @@ function CUI:RefreshOptionsWindow()
 				text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
 				OnAccept = function(_, data)
-					if data.context ~= CUI.optionsProfileContext then return end
-					local profileName = data.name
-					local current = db:GetCurrentProfile()
-					if profileName ~= current then db:SetProfile(profileName) end
-					db:ResetProfile()
-					if profileName ~= current then SetCurrentProfile(db, current) end
+					CUI:ResetProfile(data)
+					RefreshProfileRows(data)
 				end,
 			}
 			StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
 				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
 				OnAccept = function(_, data)
-					if data.context ~= CUI.optionsProfileContext then return end
-					db:DeleteProfile(data.name)
-					CUI:RefreshOptionsWindow()
+					if not CUI:IsCurrentProfileTarget(data) then return RefreshProfileRows(data) end
+					db:DeleteProfile(data.name) -- OnProfileDeleted refreshes both views.
 				end,
 			}
 			self.profileDialogsCreated = true

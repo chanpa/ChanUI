@@ -75,14 +75,14 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 				global = CopyDefaults(defaults.global or {}),
 				GetCurrentProfile = function() return client.profile end,
 			}
-			local profiles = { Default = db.profile }
+			db.profiles = { Default = db.profile }
 			local callbacks = {}
 			function db.RegisterCallback(owner, event, method)
 				callbacks[event] = function(...) owner[method](owner, event, db, ...) end
 			end
 			function client:SwitchProfile(nextProfile)
-				profiles[nextProfile] = profiles[nextProfile] or CopyDefaults(defaults.profile)
-				self.profile, db.profile = nextProfile, profiles[nextProfile]
+				db.profiles[nextProfile] = db.profiles[nextProfile] or CopyDefaults(defaults.profile)
+				self.profile, db.profile = nextProfile, db.profiles[nextProfile]
 				callbacks.OnProfileChanged(nextProfile)
 			end
 			local function ReplaceProfile(source, event)
@@ -91,7 +91,7 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 				for key, value in pairs(values) do db.profile[key] = value end
 				callbacks[event]()
 			end
-			function client:CopyProfile(source) ReplaceProfile(profiles[source], "OnProfileCopied") end
+			function client:CopyProfile(source) ReplaceProfile(db.profiles[source], "OnProfileCopied") end
 			function client:ResetProfile() ReplaceProfile(defaults.profile, "OnProfileReset") end
 			return db
 		end },
@@ -117,8 +117,8 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		ChanUIDB = options.savedVariables,
 		StaticPopupDialogs = {},
 		CopyTable = CopyDefaults,
-		StaticPopup_Show = function(id, _, _, data)
-			client.popup = id
+		StaticPopup_Show = function(id, text, _, data)
+			client.popup, client.popupText = id, text
 			client.accept = function() client.dialogs[id].OnAccept(nil, data) end
 		end,
 		StaticPopup_Hide = function(id)
@@ -275,6 +275,9 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
+	client.addon, client.env = addon, env
+	if options.realAceDB then InstallAceDB(env, libraries) end
+	if options.beforeLoad then options.beforeLoad(client, env, libraries) end
 	for _, file in ipairs({ "core", "static_popup", "social_list_logic", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
@@ -298,9 +301,7 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		addon.UpdateSocialRootStyle = function(_, root, header) root.texture = header.backdrop.texture end
 		addon.UpdateSocialRootPosition = Noop
 	end
-	client.addon, client.env = addon, env
 	if options.realAceDB then
-		InstallAceDB(env, libraries)
 		function client:SwitchProfile(name) addon.db:SetProfile(name) end
 		function client:CopyProfile(name) addon.db:CopyProfile(name) end
 		function client:ResetProfile() addon.db:ResetProfile() end
