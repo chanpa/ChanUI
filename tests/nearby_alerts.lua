@@ -365,7 +365,7 @@ local function NamesakeAcrossViews()
 	Equal(#client.messages, 3, "The original North can return independently")
 end
 
-local function ReturningNamesakeBesideLiveTarget(northFirst)
+local function ReturningNamesakeBesideLiveTarget(northFirst, eastVisible)
 	local client = NewClient()
 	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
 	Monitor(client)
@@ -376,14 +376,18 @@ local function ReturningNamesakeBesideLiveTarget(northFirst)
 	if northFirst then Update("target", "North", client.secret) end
 	Update("focus", "South", "Player-2")
 	if not northFirst then Update("target", "North", client.secret) end
+	if eastVisible then Update("mouseover", "East", client.secret) end
 	Update("focus")
 	client:Advance(1)
 	Update("focus", client.secret, "Player-2")
-	Equal(#client.messages, 3, "The returning South GUID outweighs North's live first name")
+	local opponents = eastVisible and 3 or 2
+	Equal(#client.messages, opponents + 1, "The returning South GUID outweighs all live first names")
+	client:Advance(5)
 	Update("focus", "South", "Player-2")
 	Update("target", "North", "Player-1")
-	Equal(#client.messages, 3, "Learning both full identities preserves continuous North and returning South")
-	Equal(#client.sounds, 2, "Both namesakes keep independent sound histories")
+	if eastVisible then Update("mouseover", "East", "Player-3") end
+	Equal(#client.messages, opponents + 1, "Revealing the full identities does not restart the warning")
+	Equal(#client.sounds, opponents, "All namesakes keep independent sound histories")
 end
 
 local function ReturningNamesake()
@@ -459,6 +463,7 @@ NamesakeAcrossViews()
 ReturningNamesake()
 ReturningNamesakeBesideLiveTarget(true)
 ReturningNamesakeBesideLiveTarget(false)
+ReturningNamesakeBesideLiveTarget(true, true)
 ConvergingViews(true, true)
 ConvergingViews(false, true)
 ConvergingViews(true, false)
