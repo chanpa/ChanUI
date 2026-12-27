@@ -925,13 +925,14 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		local preview
 		SetScript(slider, "OnValueChanged", function(_, value, isMouse)
 			UpdateFill()
-			if isMouse and CanEdit() then
+			if isMouse then
+				if not CanEdit() or slider.pressedBinding ~= info then return RefreshRange() end
 				preview = Normalize(value)
 				numberInput:SetText(tostring(preview))
 			end
 		end)
 		SetScript(slider, "OnSizeChanged", UpdateFill)
-		SetScript(slider, "OnMouseUp", function()
+		UI.BindGesture(slider, "OnMouseUp", function() return info end, function()
 			if preview then
 				ApplyRange(preview)
 				preview = nil
