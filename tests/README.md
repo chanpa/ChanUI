@@ -23,7 +23,9 @@ lua5.1 tests/guild_sync_actions.lua
 lua5.1 tests/nearby_alerts.lua
 ```
 
-The Blacklist reminder checks follow chat and the selected sound through roster changes, restricted names and GUIDs, reason edits and Profile operations. On packaged Forever and Mainline builds, repeat the cross-faction party-to-raid transition and slot moves during an encounter with restricted identities. Check that you never receive a reminder about yourself and that a returning member triggers a fresh reminder.
+The Blacklist reminder checks follow chat and the selected sound through roster changes, restricted names and GUIDs, reason edits and Profile operations. They compare visible Entries with reminders after renames, replacement and empty guild lists, a pause with an offline author, purge, resume and guild changes.
+
+On packaged Forever and Mainline builds, repeat the cross-faction party-to-raid transition and slot moves during an encounter with restricted identities. Check that you never receive a reminder about yourself and that a returning member triggers a fresh reminder. Measure frame times separately with Entries closed, 500 personal reports and one listed party member. After the first reminder, compare 20 unchanged group updates on each revision, then open Entries and check all 500 rows in order. Record the client build, embedded library revisions and group size.
 
 The Nearby Alerts checks use `require("tests.nearby_client")()` to drive the standalone window, real AceDB and a controlled clock. They compare chat, sound and visible character and guild matches across overlapping views, restricted identity reads, replacements, returns just before and at five seconds, and Profile changes. On packaged Forever and Mainline builds, record `/dump GetBuildInfo()` and library revisions, enable Lua errors and reload. Check missing and changing targets, overlapping nameplates and an encounter with restricted data.
 
