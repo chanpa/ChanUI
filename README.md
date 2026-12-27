@@ -65,7 +65,9 @@ When Kill on Sight is enabled, an opposing player's context menu can add their c
 
 Turning off Kill on Sight hides enemy menu actions, clears pending death prompts and pauses nearby alerts and Guild Sync. Your preferences and existing guild consent are preserved. Editing a reason keeps the current alert cooldown.
 
-Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The sound plays at most once every five seconds per matched player. The center-screen alert's text, colors, and position are configurable. The preview appears while the Kill on Sight settings tab is open and the screen alert option is enabled.
+Choose whether a match prints in chat, shows a center-screen alert, or plays a SharedMedia sound. The sound plays at most once every five seconds per matched player. Each new screen alert replaces the previous one and stays visible for five seconds. You can adjust its font, colors and position or close Settings without interrupting the warning.
+
+With Kill on Sight and screen text enabled, **Kill on Sight → Settings** shows a silent preview, even when **Nearby Alerts** is off. A real match takes priority. The preview returns when the warning ends if you're still on Settings. Turning off Nearby Alerts ends the live warning. Turning off screen text or Kill on Sight clears both.
 
 ![Kill on Sight settings](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-settings.png?raw=true)
 ![Kill on Sight text alert](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-text-alert.png?raw=true)
