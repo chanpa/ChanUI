@@ -53,7 +53,9 @@ When a protected anchor blocks a change, the row shows **Waiting for combat to e
 
 Use **Kill List** to add and manage entries, and **Settings** for monitoring, guild sync, and alerts.
 
-Maintain character and guild entries with a reason. The list is saved with the current profile. When nearby alerts are enabled, Chan UI checks opposing player nameplates, your target, focus, and mouseover for matches. Unreadable names are skipped.
+Save characters and guilds with a reason in the current profile. **Nearby Alerts** checks opposing players on nameplates, your target, focus, and mouseover. You get one warning per opponent while any of those views remains. If the game temporarily hides part of a name or ID, ChanUI keeps the current warning history and waits for enough readable information to identify a new match.
+
+Once an opponent leaves every view, their return can trigger another chat or screen alert. Opponents who match the same guild each have their own sound limit.
 
 ![Kill on Sight character and guild lists](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-lists.png?raw=true)
 
@@ -84,7 +86,9 @@ Guild contributions remain available while their authors are offline. Removing y
 
 ## Allied-player Blacklist
 
-Use the **Blacklist** switch in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. You get one reminder while a listed character stays in the group. If they leave and rejoin, you can get another reminder. Under **Blacklist → Settings → Monitoring**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
+Use the **Blacklist** switch in the `/cui` sidebar to get chat reminders about characters in your party or raid, including cross-faction groups. Under **Blacklist → Settings → Monitoring**, choose a SharedMedia **Alert sound** to play with the reminder. **None** is the default.
+
+You get one reminder while a listed character stays in the group, even when you convert the party to a raid, move members between slots or briefly lose access to a name. If ChanUI cannot tell whether a raid member is you, it waits until it can identify them before sending a new reminder. Someone who leaves and rejoins can trigger another reminder.
 
 On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a non-hostile player's unit context menu to prefill the form. This includes friendly cross-faction players. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
