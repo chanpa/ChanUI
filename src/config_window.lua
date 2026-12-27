@@ -30,8 +30,9 @@ local FRAME_PLACEMENT_ROW_COLORS = {
 
 local AddListRow = UI.AddListRow
 
-local function CreateNumberInput(parent, width, onCommit, disabled)
+local function CreateNumberInput(parent, width, binding, onCommit, disabled)
 	local input = Frame(parent, "EditBox", "numberInput", "BackdropTemplate")
+	input.rangeBinding = binding
 	input:SetSize(width, 26)
 	input:SetAutoFocus(false)
 	input:SetFont(OPTIONS_FONT, 12, "")
@@ -42,7 +43,9 @@ local function CreateNumberInput(parent, width, onCommit, disabled)
 	input:SetBackdropColor(0.025, 0.035, 0.05, 1)
 	input:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
 	input:SetEnabled(not disabled)
-	SetScript(input, "OnEnterPressed", function(box) box:ClearFocus() end)
+	SetScript(input, "OnEnterPressed", function(box)
+		if box.rangeBinding == binding then box:ClearFocus() end
+	end)
 	SetScript(input, "OnEditFocusLost", function(box)
 		if disabled then return end
 		local text = box:GetText()
@@ -139,7 +142,7 @@ local function RefreshOptionsAfterInput(window, afterEdit)
 	if UI.DeferListRefresh(window, function() RefreshOptionsAfterInput(window) end, afterEdit) then return end
 	local focus = FocusedOptionsInput(window)
 	-- Range drafts survive a redraw unless the other view disabled or replaced the setting.
-	if not focus or focus.rangeOption then
+	if not focus or focus.rangeBinding then
 		CUI:RefreshOptionsWindow()
 	elseif not window.refreshPending then
 		-- Let the editor commit normally and the click finish before recycling controls.
@@ -903,6 +906,10 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			return math.max(minValue, math.min(maxValue, value))
 		end
 		local numberInput
+		local context = CUI.optionsProfileContext
+		local function CanEdit()
+			return not isDisabled and numberInput.rangeBinding == info and context == CUI.optionsProfileContext
+		end
 		local function UpdateFill()
 			local fraction = high > low and (slider:GetValue() - low) / (high - low) or 0
 			bar:SetWidth(math.max(1, slider:GetWidth() * fraction))
@@ -915,19 +922,19 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			UpdateFill()
 		end
 		local function ApplyRange(value)
+			if not CanEdit() then return end
 			if value and value > -math.huge and value < math.huge then
 				value = Normalize(value)
 				if value ~= Get() then SetOption(info, value) end
 			end
 			RefreshRange()
 		end
-		numberInput = CreateNumberInput(row, 64, ApplyRange, isDisabled)
-		numberInput.rangeOption = option
+		numberInput = CreateNumberInput(row, 64, info, ApplyRange, isDisabled)
 		numberInput:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 		local preview
 		SetScript(slider, "OnValueChanged", function(_, value, isMouse)
 			UpdateFill()
-			if isMouse and not isDisabled then
+			if isMouse and CanEdit() then
 				preview = Normalize(value)
 				numberInput:SetText(tostring(preview))
 			end
@@ -1147,7 +1154,7 @@ function CUI:RefreshOptionsWindow()
 	-- A same-page rebuild clears focus while recycling controls. Only restore
 	-- a draft if the same field still edits the same enabled option.
 	local focus = content and content == window.content and FocusedOptionsInput(window)
-	local range = focus and focus.rangeOption
+	local range = focus and focus.rangeBinding
 	local draft
 	if range then
 		draft = focus:GetText()
@@ -1471,7 +1478,7 @@ function CUI:RefreshOptionsWindow()
 	end
 	SetGuildSyncControls(window, guildSyncControls)
 	content:Show()
-	if draft and focus.rangeOption == range and focus:IsEnabled() then
+	if draft and focus.rangeBinding and focus.rangeBinding.option == range.option and focus:IsEnabled() then
 		focus:SetText(draft)
 		focus:SetFocus()
 	end
