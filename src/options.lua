@@ -1686,6 +1686,28 @@ function CUI:InitializeAce()
 	end)
 end
 
+-- A switch, copy or active reset replaces the context. Resetting an inactive
+-- Profile replaces just its saved table, even though its name stays the same.
+function CUI:IsCurrentProfileTarget(target)
+	return target.context == self.optionsProfileContext and type(target.profile) == "table"
+		and self.db.profiles[target.name] == target.profile
+end
+
+function CUI:ResetProfile(target)
+	if not self:IsCurrentProfileTarget(target) then return end
+	local db, name = self.db, target.name
+	if name == db:GetCurrentProfile() then
+		db:ResetProfile()
+	else
+		-- AceDB only resets the current Profile. Leave all character selections
+		-- intact and let AceDB supply its defaults on the next activation.
+		local profile = {}
+		InitializeProfileLists(profile)
+		self:ClearGuildSyncConsent(name)
+		db.profiles[name] = profile
+	end
+end
+
 function CUI:ProfileChanged(event)
 	if event == "OnProfileCopied" or event == "OnProfileReset" then
 		-- OnProfileCopied supplies the source name. Revoke the active destination.

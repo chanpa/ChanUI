@@ -45,7 +45,9 @@ Placements are saved per profile and can be enabled individually. To rename one,
 
 If restoring a frame would create a loop, its row shows **Restore blocked by anchor cycle** and the frame stays in place. Move the other linked frame to **Screen** or another safe destination. ChanUI finishes the restoration as soon as you apply that edit, even if you already removed or renamed the original placement.
 
-You can save a placement before either named frame has loaded. The saved row shows when ChanUI is waiting for a frame or for combat to end. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
+You can save a placement before either named frame has loaded. The row shows which frame is missing. When an addon loads that frame, ChanUI applies the placement and finishes any linked restorations that are now safe. If an addon replaces a frame under the same name, ChanUI restores the old frame and remembers the replacement’s own original anchors.
+
+When a protected anchor blocks a change, the row shows **Waiting for combat to end**. You can keep editing or switch profiles. After combat, ChanUI checks the active profile and applies only the latest settings. ChanUI rejects frames that restrict anchoring. A game layout manager can override an applied placement.
 
 ## Kill on Sight
 
@@ -100,4 +102,6 @@ Enter a name to create and switch to a profile. From each profile row, switch to
 
 **Upgrading from an older version?** Older sharing choices could travel with a copied profile. ChanUI keeps your entries and leaves those switches off until you opt in again. Review each list, then turn on Guild Sync under **Kill on Sight → Settings** or **Blacklist → Settings** for each profile and guild you want to share with.
 
-Switching, copying, or resetting a profile discards unsaved settings drafts and dismisses pending profile and frame placement confirmations. Save any edits you want to keep first.
+**Reset** restores only the profile named in the confirmation. Resetting another profile leaves your current alerts, sharing, panels, frame placements and drafts alone. Characters using the reset profile keep it selected and get its defaults at their next login.
+
+Switching profiles, choosing **Copy into current** or resetting the current profile applies the new settings immediately. These actions discard unsaved drafts and dismiss pending profile and frame placement confirmations. Save any edits you want to keep first.

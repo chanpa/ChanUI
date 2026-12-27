@@ -81,20 +81,6 @@ local function AddListRow(parent, width, index, options)
 	return row, RefreshText
 end
 
-local function SetCurrentProfile(db, name)
-	-- AceDB normally writes this mapping in SetProfile. Keep the saved
-	-- character selection in sync here as well, so the custom profile UI
-	-- always persists the choice under the same key AceDB reads on startup.
-	if db.sv and db.keys and db.keys.char then
-		db.sv.profileKeys = db.sv.profileKeys or {}
-		db.sv.profileKeys[db.keys.char] = name
-	end
-	db:SetProfile(name)
-	if db.sv and db.keys and db.keys.char then
-		db.sv.profileKeys[db.keys.char] = name
-	end
-end
-
 local function CreateNumberInput(parent, width, initialValue, onCommit, disabled)
 	local input = Frame(parent, "EditBox", "numberInput", "BackdropTemplate")
 	local committedValue = tonumber(initialValue) or 0
@@ -1083,6 +1069,13 @@ local function VisibleOptionsPage(tab, subTab)
 	end
 end
 
+local function RefreshProfileRows(target)
+	-- A genuine Profile change has already rebuilt the page.
+	if target.context ~= CUI.optionsProfileContext then return end
+	local window = VisibleOptionsPage("profiles", "profiles")
+	if window then RefreshOptionsAfterInput(window) end
+end
+
 function CUI:FramePlacementStatusesChanged(changed)
 	local window = VisibleOptionsPage("tweaks", "moveFrames")
 	if not window then return end
@@ -1348,7 +1341,7 @@ function CUI:RefreshOptionsWindow()
 		local current = db:GetCurrentProfile()
 		local context = CUI.optionsProfileContext
 		local function Confirm(dialog, name)
-			StaticPopup_Show(dialog, name, nil, { name = name, context = context })
+			StaticPopup_Show(dialog, name, nil, { name = name, profile = db.profiles[name], context = context })
 		end
 		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
 		controlsBody:ClearAllPoints()
@@ -1378,7 +1371,7 @@ function CUI:RefreshOptionsWindow()
 				if existing == name then return end
 			end
 			CUI.profileNameInput = ""
-			SetCurrentProfile(db, name)
+			db:SetProfile(name)
 		end, "primary")
 		create:SetPoint("LEFT", nameInput, "RIGHT", 8, 0)
 		local controlsPanelHeight = 18 + toolbar:GetHeight() + SECTION_BOTTOM_PADDING
@@ -1435,7 +1428,7 @@ function CUI:RefreshOptionsWindow()
 						baseColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.10, 0.21, 0.35, 1 },
 						hoverColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.16, 0.32, 0.5, 1 },
 						disabled = isCurrent,
-						onClick = function() SetCurrentProfile(db, profileName) end,
+						onClick = function() db:SetProfile(profileName) end,
 					},
 				},
 			})
@@ -1450,21 +1443,16 @@ function CUI:RefreshOptionsWindow()
 				text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
 				OnAccept = function(_, data)
-					if data.context ~= CUI.optionsProfileContext then return end
-					local profileName = data.name
-					local current = db:GetCurrentProfile()
-					if profileName ~= current then db:SetProfile(profileName) end
-					db:ResetProfile()
-					if profileName ~= current then SetCurrentProfile(db, current) end
+					CUI:ResetProfile(data)
+					RefreshProfileRows(data)
 				end,
 			}
 			StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
 				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
 				OnAccept = function(_, data)
-					if data.context ~= CUI.optionsProfileContext then return end
-					db:DeleteProfile(data.name)
-					CUI:RefreshOptionsWindow()
+					if CUI:IsCurrentProfileTarget(data) then db:DeleteProfile(data.name) end
+					RefreshProfileRows(data)
 				end,
 			}
 			self.profileDialogsCreated = true

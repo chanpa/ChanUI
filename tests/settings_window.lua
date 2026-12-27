@@ -110,6 +110,17 @@ return function(client, deferOpen)
 		return button
 	end
 
+	function window:RowButton(rowText, action)
+		local row = assert(self:FindLabel(rowText), "Missing row " .. rowText):GetParent()
+		for _, label in ipairs(client.frames) do
+			if label.IsVisible and label:IsObjectType("FontString") and label:IsVisible() and label:GetText() == action then
+				local button = label:GetParent()
+				if button:IsObjectType("Button") and button:GetParent() == row then return button end
+			end
+		end
+		error("Missing " .. action .. " on row " .. rowText)
+	end
+
 	-- A refresh during a press can replace the script on a recycled button.
 	function window:Press(button)
 		assert(button:IsVisible() and button:IsEnabled(), "Cannot press a hidden or disabled button")

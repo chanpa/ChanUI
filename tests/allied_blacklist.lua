@@ -75,14 +75,14 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 				global = CopyDefaults(defaults.global or {}),
 				GetCurrentProfile = function() return client.profile end,
 			}
-			local profiles = { Default = db.profile }
+			db.profiles = { Default = db.profile }
 			local callbacks = {}
 			function db.RegisterCallback(owner, event, method)
 				callbacks[event] = function(...) owner[method](owner, event, db, ...) end
 			end
 			function client:SwitchProfile(nextProfile)
-				profiles[nextProfile] = profiles[nextProfile] or CopyDefaults(defaults.profile)
-				self.profile, db.profile = nextProfile, profiles[nextProfile]
+				db.profiles[nextProfile] = db.profiles[nextProfile] or CopyDefaults(defaults.profile)
+				self.profile, db.profile = nextProfile, db.profiles[nextProfile]
 				callbacks.OnProfileChanged(nextProfile)
 			end
 			local function ReplaceProfile(source, event)
@@ -91,7 +91,7 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 				for key, value in pairs(values) do db.profile[key] = value end
 				callbacks[event]()
 			end
-			function client:CopyProfile(source) ReplaceProfile(profiles[source], "OnProfileCopied") end
+			function client:CopyProfile(source) ReplaceProfile(db.profiles[source], "OnProfileCopied") end
 			function client:ResetProfile() ReplaceProfile(defaults.profile, "OnProfileReset") end
 			return db
 		end },
@@ -117,8 +117,8 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		ChanUIDB = options.savedVariables,
 		StaticPopupDialogs = {},
 		CopyTable = CopyDefaults,
-		StaticPopup_Show = function(id, _, _, data)
-			client.popup = id
+		StaticPopup_Show = function(id, text, _, data)
+			client.popup, client.popupText = id, text
 			client.accept = function() client.dialogs[id].OnAccept(nil, data) end
 		end,
 		StaticPopup_Hide = function(id)
