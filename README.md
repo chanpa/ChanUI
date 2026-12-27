@@ -51,7 +51,9 @@ When a protected anchor blocks a change, the row shows **Waiting for combat to e
 
 Use **Kill List** to add and manage entries, and **Settings** for monitoring, guild sync, and alerts.
 
-Maintain character and guild entries with a reason. The list is saved with the current profile. When nearby alerts are enabled, Chan UI checks opposing player nameplates, your target, focus, and mouseover for matches. Unreadable names are skipped.
+Save characters and guilds with a reason in the current profile. **Nearby Alerts** checks opposing players on nameplates, your target, focus, and mouseover. You get one warning per opponent while any of those views remains. If the game temporarily hides part of a name or ID, ChanUI keeps the current warning history and waits for enough readable information to identify a new match.
+
+Once an opponent leaves every view, their return can trigger another chat or screen alert. Opponents who match the same guild each have their own sound limit.
 
 ![Kill on Sight character and guild lists](https://github.com/chanpa/ChanUI/blob/main/images/kill-on-sight-lists.png?raw=true)
 
