@@ -308,6 +308,27 @@ local function RestrictedTokens()
 	Equal(#client.messages, 2, "A later scan can confirm the nameplate left")
 end
 
+local function NamesakeAcrossViews()
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Update(unit, realm, guid)
+		client.units[unit] = realm and { "Scout", realm, guid, guild = "Sentinels" }
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+	Update("target", "North", client.secret)
+	Update("focus", "South", "Player-2")
+	client:Advance(5)
+	Update("target", client.secret, "Player-2")
+	Update("focus")
+	Update("target", "South", "Player-2")
+	Equal(#client.messages, 2, "A GUID on focus identifies South despite the target's matching first name")
+	Equal(#client.sounds, 2, "A continuously visible namesake does not replay the sound")
+	Equal(client:AlertText(), nil, "Revealing South's qualifier does not restart the visual alert")
+	Update("target", "North", "Player-1")
+	Equal(#client.messages, 3, "The original North can return independently")
+end
+
 local function Activation()
 	local client = NewClient()
 	client.units.target = { "Scout", "North", "Player-1", guild = "Sentinels" }
@@ -359,6 +380,7 @@ ReturnWithNewEvidence()
 PartialReplacement()
 AmbiguousNamesake()
 ConflictingViews()
+NamesakeAcrossViews()
 RestrictedTokens()
 Activation()
 print("Nearby Alerts regression checks passed")
