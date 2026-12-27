@@ -80,13 +80,14 @@ return function(client, deferOpen)
 	end
 
 	local window = {}
-	function window:FindLabel(text)
-		if not addon.optionsWindow then return nil end
+	function window:FindLabel(text, root)
+		local target = root or addon.optionsWindow
+		if not target then return nil end
 		for _, frame in ipairs(client.frames) do
 			if frame.IsVisible and frame:IsObjectType("FontString") and frame:IsVisible() and frame:GetText() == text then
 				local parent = frame:GetParent()
 				while parent do
-					if parent == addon.optionsWindow or parent == addon.optionsWindow.dropdown then return frame end
+					if parent == target or (not root and parent == addon.optionsWindow.dropdown) then return frame end
 					parent = parent:GetParent()
 				end
 			end
@@ -110,8 +111,8 @@ return function(client, deferOpen)
 		return button
 	end
 
-	function window:RowButton(rowText, action)
-		local row = assert(self:FindLabel(rowText), "Missing row " .. rowText):GetParent()
+	function window:RowButton(rowText, action, root)
+		local row = assert(self:FindLabel(rowText, root), "Missing row " .. rowText):GetParent()
 		for _, label in ipairs(client.frames) do
 			if label.IsVisible and label:IsObjectType("FontString") and label:IsVisible() and label:GetText() == action then
 				local button = label:GetParent()

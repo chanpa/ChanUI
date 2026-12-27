@@ -22,6 +22,8 @@ local function InstallPopup(client, env)
 	end
 end
 
+if ... == "tests.static_popups" then return InstallPopup end
+
 local function Login(savedVariables)
 	return H.NewClient("Reviewer", nil, nil, nil, {
 		realAceDB = true, savedVariables = savedVariables, beforeInitialize = InstallPopup,

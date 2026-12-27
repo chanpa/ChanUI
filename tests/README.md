@@ -45,4 +45,8 @@ Run `lua5.1 tests/settings_dialog.lua` with the AceDB libraries above plus `AceD
 
 Pass `{ realAceDB = true, beforeLoad = require("tests.ace_config") }` to a simulated client. Call `client:ReadDialog()` to validate all five registered groups, then `client.dialog:Open("ChanUI")` and `client:SelectDialog("socials")`. Use `client:DialogWidget("socials.enableFriendlist")` to get an actual AceGUI control and `client:UpdateDialog()` to process deferred registry notifications. Call `client.window:Open()` for the standalone window.
 
+Run `lua5.1 tests/settings_lists.lua` with the same libraries. It opens both views, types into the rendered forms, checks incoming Kill List and Blacklist reports, and counts simulated popup clicks. It also checks widget reuse, focus and held actions across profile changes.
+
 The fixture uses real dialog dispatch and widget pooling with simulated WoW frames. On packaged Forever and Mainline builds, record `/dump GetBuildInfo()` and library revisions, enable Lua errors and reload. Open the dialog first with `/run LibStub("AceConfigDialog-3.0"):Open("ChanUI")`, then open `/cui`. Check navigation, clipping, focus, media choices, disabled controls and the first edit after switching, copying and resetting a profile.
+
+In each packaged client, expand Kill List entries, edit and clear personal reasons, and check attribution using synthetic reports from consenting testers. Verify Blacklist validation and row actions, the first click after typing, dialog removal, scrolling, and reopening all three lists after a profile change.
