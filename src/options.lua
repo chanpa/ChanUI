@@ -1451,10 +1451,50 @@ local function DefaultBackdrop()
 	}
 end
 
+local function DefaultSocialSort(includeRealm)
+	local sorting = {
+		{ column = "level", direction = "desc" },
+		{ column = "name", direction = "asc" },
+	}
+	if includeRealm then table.insert(sorting, 1, { column = "realm", direction = "asc" }) end
+	return sorting
+end
+
+local function DefaultFriendSorts()
+	return {
+		wow_retail = DefaultSocialSort(true),
+		wow_forever = DefaultSocialSort(false),
+		wow_classic_mop = DefaultSocialSort(true),
+		wow_classic_anniversary = DefaultSocialSort(true),
+		wow_classic_anniversary_tbc = DefaultSocialSort(true),
+		wow_unknown = DefaultSocialSort(true),
+	}
+end
+
 -- AceDB fills missing numeric defaults on every switch and copy. Seed complete
 -- lists only on creation and reset so an empty selection survives logout.
 local function InitializeProfileLists(profile)
+	profile.staticPopup = profile.staticPopup or {}
 	profile.staticPopup.dialogs = { "REPLACE_TRADESKILL_ENCHANT", "CONFIRM_RESET_INSTANCES" }
+
+	profile.socials = profile.socials or {}
+	local socials = profile.socials
+	socials.guildlist = socials.guildlist or {}
+	socials.friendlist = socials.friendlist or {}
+	socials.guildlist.sorting = DefaultSocialSort(true)
+	socials.friendlist.sorting = DefaultFriendSorts()
+end
+
+function CUI:NormalizeSocialSorting()
+	local socials = self.db.profile.socials
+	socials.guildlist.sorting = self:RecoverSocialSort(socials.guildlist.sorting, DefaultSocialSort(true))
+	local games = DefaultFriendSorts()
+	if type(socials.friendlist.sorting) == "table" then
+		for client, saved in pairs(socials.friendlist.sorting) do
+			games[client] = self:RecoverSocialSort(saved, games[client])
+		end
+	end
+	socials.friendlist.sorting = games
 end
 
 local defaultOptions = {
@@ -1488,37 +1528,6 @@ local defaultOptions = {
 			enableFriendlist = false,
 			enableGuildlist = false,
 			friendlist = {
-				sorting = {
-					wow_retail = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_forever = {
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_classic_mop = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_classic_anniversary = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_classic_anniversary_tbc = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_unknown = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-				},
 				header = {
 					positioning = DefaultPosition("TOPRIGHT", 0),
 					font = DefaultFont(24),
@@ -1532,11 +1541,6 @@ local defaultOptions = {
 				},
 			},
 			guildlist = {
-				sorting = {
-					{ column = "realm", direction = "asc" },
-					{ column = "level", direction = "desc" },
-					{ column = "name", direction = "asc" },
-				},
 				header = {
 					positioning = DefaultPosition("TOPLEFT", 0),
 					font = DefaultFont(24),
