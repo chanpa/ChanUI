@@ -114,6 +114,7 @@ function UI.ResetPool(root)
 		object:Hide()
 		object:ClearAllPoints()
 		object.actionBinding = nil
+		object.colorBinding = nil
 		object.optionsSlots.count = 0
 		used[index] = nil
 	end
@@ -179,6 +180,31 @@ function UI.BindAction(button, onClick, enabled, view)
 		if button.actionBinding == binding then return binding end
 	end, onClick)
 	button:SetEnabled(enabled ~= false)
+end
+
+-- ColorPickerFrame can outlive the button that opened it. A new pick or a
+-- released control retires every callback, including opacity and Cancel.
+local activeColorBinding
+function UI.OpenColorPicker(button, hasAlpha, apply, r, g, b, a)
+	local context, binding = CUI.optionsProfileContext, {}
+	button.colorBinding, activeColorBinding = binding, binding
+	local function Current()
+		return context == CUI.optionsProfileContext and activeColorBinding == binding and button.colorBinding == binding
+	end
+	local function Update()
+		if not Current() then return end
+		local red, green, blue = ColorPickerFrame:GetColorRGB()
+		apply(red, green, blue, hasAlpha and ColorPickerFrame:GetColorAlpha() or 1)
+	end
+	ColorPickerFrame:SetupColorPickerAndShow({
+		r = r, g = g, b = b, opacity = a or 1, hasOpacity = hasAlpha,
+		swatchFunc = Update, opacityFunc = Update,
+		cancelFunc = function()
+			if not Current() then return end
+			button.colorBinding = nil
+			apply(r, g, b, a or 1)
+		end,
+	})
 end
 
 local BUTTON_STYLES = {

@@ -940,23 +940,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		slider:EnableMouse(not isDisabled)
 		RefreshRange()
 	elseif option.type == "color" then
-		local swatch = MakeButton(row, "", 32, 24, function()
-			local r, g, b, a = Get()
-			local context = CUI.optionsProfileContext
-			local infoColor = {
-				r = r or 1, g = g or 1, b = b or 1, opacity = a or 1,
-				hasOpacity = option.hasAlpha,
-				swatchFunc = function()
-					if context ~= CUI.optionsProfileContext then return end
-					local nr, ng, nb = ColorPickerFrame:GetColorRGB()
-					SetOption(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha())
-				end,
-				cancelFunc = function(previous)
-					if context ~= CUI.optionsProfileContext then return end
-					if previous then SetOption(info, previous.r, previous.g, previous.b, previous.opacity) end
-				end,
-			}
-			ColorPickerFrame:SetupColorPickerAndShow(infoColor)
+		local swatch = MakeButton(row, "", 32, 24, function(button)
+			UI.OpenColorPicker(button, option.hasAlpha, function(...) SetOption(info, ...) end, Get())
 		end)
 		swatch:SetPoint("TOPLEFT", 12, -controlTop)
 		swatch:SetEnabled(not isDisabled)

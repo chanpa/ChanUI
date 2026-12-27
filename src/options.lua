@@ -1203,6 +1203,20 @@ local function RegisterDialogControl(kind)
 				local slider = widget.slider
 				UI.BindSlider(slider, Binding, slider:GetScript("OnValueChanged"), slider:GetScript("OnMouseUp"),
 					function() widget:SetValue(widget:GetValue()) end)
+			elseif kind == "ColorPicker" then
+				UI.BindGesture(widget.frame, "OnClick", Binding, function(button)
+					if widget.disabled then return end
+					ColorPickerFrame:Hide()
+					ColorPickerFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+					ColorPickerFrame:SetFrameLevel(button:GetFrameLevel() + 10)
+					ColorPickerFrame:SetClampedToScreen(true)
+					UI.OpenColorPicker(button, widget.HasAlpha, function(...)
+						widget:SetColor(...)
+						widget:Fire(ColorPickerFrame:IsVisible() and "OnValueChanged" or "OnValueConfirmed", ...)
+					end, widget.r, widget.g, widget.b, widget.a)
+					AceGUI:ClearFocus()
+				end)
+				function widget:OnRelease() self.frame.colorBinding = nil end
 			else
 				BindDialogButton(widget, kind == "CheckBox" and "OnMouseUp" or "OnClick", Binding)
 			end
@@ -1215,6 +1229,7 @@ local DIALOG_CONTROLS = {
 	toggle = RegisterDialogControl("CheckBox"),
 	execute = RegisterDialogControl("Button"),
 	range = RegisterDialogControl("Slider"),
+	color = RegisterDialogControl("ColorPicker"),
 }
 
 -- Keep these controls in a separate AceGUI pool. A guild event can refresh
