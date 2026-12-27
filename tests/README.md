@@ -21,10 +21,12 @@ lua5.1 tests/guild_sync_consent.lua
 lua5.1 tests/guild_sync_actions.lua
 ```
 
-The Guild Sync action checks open the standalone window with `require("tests.settings_window")(client)`. They simulate a guild change before an event arrives and a held click across a control refresh. No messages leave the simulated guild.
+The Guild Sync action checks open the standalone window with `require("tests.settings_window")(client)`. They simulate guild changes before and during clicks, delayed guild information and roster recovery. They cover first opt-in, purge while sharing is paused, focused drafts and scroll position. Closing Settings must stop display updates while authorized transfers continue. No messages leave the simulated guild.
 
 The deferred Frame Placement checks use the same simulated anchors as `tests/move_frames.lua`. They check saved row text, focus and actual points through combat, Profile switches, copies, resets, late addon loads and same-name replacements. On packaged Forever and Mainline builds, record `/dump GetBuildInfo()`, library revisions and any layout manager overrides when repeating these checks with Lua errors enabled.
 
 Each simulated client loads its own libraries. Use `require("tests.allied_blacklist")` to access the fixtures without running that suite. Pass `{ realAceDB = true }` to `network:AddClient(name, options)` or as the fifth argument of `NewClient`. To test a reload, pass the table returned by `client:Logout()` as `options.savedVariables` when creating a fresh client.
 
 Run `lua5.1 tests/static_popups.lua` to check rendered dialog rows and simulated Accept clicks after edits, Profile operations, upgrades and two saved-variable reloads.
+
+Run `lua5.1 tests/social_sorting.lua` to click Guildlist and Friendlist headings with real AceDB. The checks compare priorities, arrows and row order after Profile changes, Match Appearance, legacy upgrades and two saved-variable reloads. Both social suites use `tests/social_tooltip.lua` to record the rendered tooltip.

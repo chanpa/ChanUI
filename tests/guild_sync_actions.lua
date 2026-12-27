@@ -13,7 +13,7 @@ end
 local function ChangeGuild(client, guild)
 	client.guild = guild
 	client:Fire("PLAYER_GUILD_UPDATE", "player")
-	client:Fire("GUILD_ROSTER_UPDATE")
+	client:Fire("GUILD_ROSTER_UPDATE", false)
 end
 
 local features = {
@@ -37,6 +37,119 @@ local features = {
 
 local function Settings(client, feature)
 	return client.options.args[feature.key].args
+end
+
+local function FirstOptIn(feature)
+	local network, player, peer = NewGuildmates()
+	local former = network:AddClient("Former", { realAceDB = true })
+	local first = player.guild
+	local second = { name = "Other", roster = { "Reviewer-HomeRealm", "Reporter-HomeRealm" } }
+	ChangeGuild(peer, second)
+	for _, client in ipairs(network.clients) do
+		Settings(client, feature).monitoring.args.active.set(nil, true)
+		if client ~= player then Settings(client, feature).guildSync.args.enabled.set(nil, true) end
+	end
+	feature.save(player)
+	local window = OpenWindow(player)
+	player.addon:SelectOptionsTab(feature.key, "settings")
+	if feature.key == "killOnSight" then
+		assert(not window:Sibling("Alert for nearby list matches", "Button").mark:IsShown())
+	end
+	local toggle = window:Sibling(feature.label, "Button")
+	assert(window:FindLabel("Adventurers · " .. feature.paused))
+	local release = window:Press(toggle)
+	first.roster = { "Former-HomeRealm" }
+	player.guild = second
+	player:Fire("PLAYER_GUILD_UPDATE", "player")
+	assert(window:FindLabel("Other · " .. feature.paused), "The displayed guild follows membership before first opt-in")
+	assert(toggle:IsEnabled() and not toggle.mark:IsShown())
+	release()
+	network:Advance(20)
+	Equal(feature.reason(peer), nil, "A held press cannot opt in the new guild")
+	player.roster = { "Reviewer-HomeRealm", player.secret }
+	window:Click(toggle)
+	assert(toggle.mark:IsShown() and window:FindLabel("Other · Waiting for the guild roster."))
+	window:Click(window:Button("×"))
+	network:Advance(20)
+	Equal(feature.reason(peer), nil, "Closing Settings cannot bypass roster verification")
+	player.roster = nil
+	network:Advance(20)
+	Equal(feature.reason(peer), "Private reason", "Only a fresh opt-in shares with the new guild")
+	Equal(feature.reason(former), nil, "The old guild receives no reason")
+	player.addon:OpenOptions()
+	assert(window:FindLabel("Other · Guild sync is active.") and toggle.mark:IsShown())
+end
+
+local function DelayedMembership(feature)
+	local network, player = NewGuildmates()
+	local guild = player.guild
+	Settings(player, feature).monitoring.args.active.set(nil, true)
+	local window = OpenWindow(player)
+	player.addon:SelectOptionsTab(feature.key, "settings")
+	local toggle = window:Sibling(feature.label, "Button")
+	local purge = feature.key == "blacklist" and window:Button("Purge received entries")
+	local function Waiting()
+		assert(window:FindLabel("Waiting for guild information.") and window:FindLabel("Requires guild information"))
+		assert(not toggle:IsEnabled() and not toggle.mark:IsShown())
+		if purge then assert(not purge:IsEnabled()) end
+	end
+	local release = window:Press(toggle)
+	player.guild = nil
+	player:Fire("PLAYER_GUILD_UPDATE", "player")
+	Waiting()
+	player.guild = { roster = guild.roster }
+	player:Fire("PLAYER_GUILD_UPDATE", "player")
+	Waiting()
+	player.guild.name = player.secret
+	player:Fire("GUILD_ROSTER_UPDATE", true)
+	Waiting()
+	player.guild = guild
+	player:Fire("GUILD_ROSTER_UPDATE", false)
+	assert(window:FindLabel("Adventurers · " .. feature.paused), "Roster events recover delayed guild information")
+	assert(not window:FindLabel("Requires guild information"))
+	assert(toggle:IsEnabled() and not toggle.mark:IsShown())
+	if purge then assert(purge:IsEnabled()) end
+	release()
+	network:Advance(20)
+	assert(not toggle.mark:IsShown(), "A held press expires even when the same guild returns")
+
+	player:SwitchProfile("Unconfigured")
+	assert(not toggle:IsEnabled() and not toggle.mark:IsShown())
+	ChangeGuild(player, nil)
+	Waiting()
+	player:CopyProfile("Default")
+	Waiting()
+	ChangeGuild(player, guild)
+	assert(window:FindLabel("Adventurers · " .. feature.paused))
+	assert(toggle:IsEnabled() and not toggle.mark:IsShown(), "Copied settings recover without consent")
+	player:ResetProfile()
+	ChangeGuild(player, { name = "Other", roster = guild.roster })
+	assert(window:FindLabel("Other · " .. feature.paused) and not toggle:IsEnabled())
+	if purge then assert(purge:IsEnabled(), "A paused Blacklist leaves purge available after reset") end
+	network:Advance(20)
+	Equal(player.sent or 0, 0, "Restoring guild information cannot start a transfer")
+end
+
+local function EditingDuringRosterUpdates()
+	local _, player = NewGuildmates()
+	player.options.args.killOnSight.args.monitoring.args.active.set(nil, true)
+	local window = OpenWindow(player)
+	player.addon:SelectOptionsTab("killOnSight", "settings")
+	local offset = window:Sibling("Relative X position", "EditBox")
+	local scroll = player.addon.optionsWindow.scroll
+	scroll:SetVerticalScroll(150)
+	offset:SetFocus()
+	offset:SetText("-")
+	player.guild = { name = "Other", roster = player.guild.roster }
+	player:Fire("PLAYER_GUILD_UPDATE", "party1")
+	player:Fire("PLAYER_GUILD_UPDATE", player.secret)
+	assert(window:FindLabel("Adventurers · Guild sync is off."), "Ignore other units and unreadable events")
+	player:Fire("PLAYER_GUILD_UPDATE", "player")
+	player:Fire("GUILD_ROSTER_UPDATE", false)
+	assert(window:FindLabel("Other · Guild sync is off."))
+	Equal(player.env.GetCurrentKeyBoardFocus(), offset, "Guild updates preserve focus")
+	Equal(offset:GetText(), "-", "Guild updates preserve a partial number")
+	Equal(scroll:GetVerticalScroll(), 150, "Guild updates preserve the page position")
 end
 
 local function StaleOptIn(feature)
@@ -145,7 +258,6 @@ local function ReboundSwitch(feature)
 	local original = window:Sibling(feature.label, "Button")
 	local delayed = original:GetScript("OnClick")
 	ChangeGuild(player, second)
-	player.addon:RefreshOptionsWindow()
 	player.guild = first
 	delayed(original, "LeftButton", false)
 	assert(not Settings(player, feature).guildSync.args.enabled.get(), "A retired handler cannot revive an earlier decision")
@@ -192,7 +304,7 @@ local function UnavailableActions(feature)
 		assert(not toggle:IsEnabled() and not toggle.mark:IsShown())
 		if feature.key == "blacklist" then assert(not window:Button("Purge received entries"):IsEnabled()) end
 		restore()
-		player.addon:RefreshOptionsWindow()
+		player:Fire("GUILD_ROSTER_UPDATE", false)
 		assert(toggle:IsEnabled() and not toggle.mark:IsShown())
 	end
 	Unavailable(function() player.guild = nil end, function() player.guild = guild end)
@@ -211,6 +323,36 @@ local function UnavailableActions(feature)
 	Settings(player, feature).monitoring.args.active.set(nil, true)
 	network:Advance(20)
 	Equal(feature.reason(peer), nil, "Unavailable actions never publish a personal reason")
+end
+
+local function DisplayLifetime()
+	local _, player = NewGuildmates()
+	local window = OpenWindow(player)
+	local function CheckListeners(expected)
+		for _, event in ipairs({ "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE" }) do
+			local count = player.events[event] and 1 or 0
+			for _, frame in ipairs(player.frames) do
+				if frame.events[event] then count = count + 1 end
+			end
+			Equal(count, expected, event .. " subscriptions with both features off")
+		end
+	end
+	CheckListeners(0)
+	player.addon:SelectOptionsTab("killOnSight", "settings")
+	CheckListeners(1)
+	player.addon:SelectOptionsTab("blacklist", "settings")
+	CheckListeners(1)
+	player.addon:SelectOptionsTab("blacklist", "entries")
+	CheckListeners(0)
+	player.addon:SelectOptionsTab("blacklist", "settings")
+	window:Click(window:Button("×"))
+	CheckListeners(0)
+	ChangeGuild(player, { name = "Other", roster = player.guild.roster })
+	player.addon:OpenOptions()
+	CheckListeners(1)
+	assert(window:FindLabel("Other · Guild sync is paused."))
+	assert(window:FindLabel("Requires Blacklist"))
+	assert(window:Button("Purge received entries"):IsEnabled())
 end
 
 local function StalePurge()
@@ -235,22 +377,37 @@ local function StalePurge()
 	local window = OpenWindow(player)
 	player.addon:SelectOptionsTab("blacklist", "settings")
 	local purge = window:Button("Purge received entries")
+	local toggle = window:Sibling("Share with current guild", "Button")
 	assert(not purge:IsEnabled(), "Purge is unavailable while sharing")
-	window:Click(window:Sibling("Share with current guild", "Button"))
 	H.EnableBlacklist(player, false)
 	ChangeGuild(player, first)
-	player.addon:RefreshOptionsWindow()
+	assert(not toggle.mark:IsShown() and purge:IsEnabled(), "First guild is paused")
+	ChangeGuild(player, second)
+	assert(window:FindLabel("Other · Enable the Allied-player Blacklist to sync."))
+	assert(toggle.mark:IsShown() and not toggle:IsEnabled() and not purge:IsEnabled(), "Second guild remains opted in")
+	H.EnableBlacklist(player, true)
+	player:Fire("GUILD_ROSTER_UPDATE", false)
+	window:Click(toggle)
+	H.EnableBlacklist(player, false)
+	ChangeGuild(player, first)
 	assert(window:FindLabel("Adventurers · Guild sync is paused."))
 	assert(window:FindLabel("Requires Blacklist"))
 	assert(purge:IsEnabled(), "The master is optional for purge")
 	Equal(H.FindEntry(player, "Scout").contributions[1].reason, "First guild", "First guild retained")
 
+	local release = window:Press(purge)
+	ChangeGuild(player, second)
+	assert(window:FindLabel("Other · Guild sync is paused.") and window:FindLabel("Requires Blacklist"))
+	assert(purge:IsEnabled() and not toggle:IsEnabled() and not toggle.mark:IsShown())
+	release()
+	Equal(H.FindEntry(player, "Scout").contributions[1].reason, "Second guild", "Membership events cancel a held purge")
+	ChangeGuild(player, first)
 	player.guild = second
 	Equal(H.FindEntry(player, "Scout").contributions[1].reason, "Second guild", "Second guild retained")
 	window:Click(purge)
 	assert(H.FindEntry(player, "Scout"), "An old purge cannot erase the new guild's report")
 	assert(window:FindLabel("Other · Guild sync is paused."))
-	local release = window:Press(purge)
+	release = window:Press(purge)
 	player:SwitchProfile("Copy")
 	player:CopyProfile("Default")
 	release()
@@ -279,8 +436,12 @@ local function StalePurge()
 	Equal(H.FindEntry(player, "Scout").contributions[1].reason, "First guild", "Purge preserves other guilds")
 end
 
+DisplayLifetime()
+EditingDuringRosterUpdates()
 StalePurge()
 for _, feature in ipairs(features) do
+	FirstOptIn(feature)
+	DelayedMembership(feature)
 	StaleOptIn(feature)
 	StaleOptOut(feature)
 	ReboundSwitch(feature)

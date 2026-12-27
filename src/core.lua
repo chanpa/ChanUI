@@ -11,6 +11,7 @@ end
 
 function CUI:ApplyCurrentProfile()
 	self:NormalizeStaticPopupDialogs()
+	self:NormalizeSocialSorting()
 	local appearanceSource = self.db.profile.socials.appearanceSource
 	if appearanceSource and appearanceSource ~= "" then
 		self:SyncSocialAppearance(appearanceSource)
