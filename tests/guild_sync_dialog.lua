@@ -42,7 +42,14 @@ local function DisplayLifetime()
 			Equal(count, expected, event .. " subscriptions with both masters off")
 		end
 	end
+	local getGuildInfo = player.env.GetGuildInfo
+	player.env.GetGuildInfo = function() error("Hidden Guild Sync settings should not query the player's guild") end
 	player:ReadDialog()
+	player.dialog:Open("ChanUI")
+	player:SelectDialog("profiles")
+	player.env.LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+	player:UpdateDialog()
+	player.env.GetGuildInfo = getGuildInfo
 	CheckListeners(0)
 	OpenSettings(player, "blacklist")
 	CheckListeners(1)
