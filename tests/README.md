@@ -16,10 +16,13 @@ The Move Frames suite edits linked placements in both orders, checks every resto
 Use the development libraries in `Libs/`, or copy `LibStub`, `CallbackHandler-1.0` and `AceDB-3.0` from the `Libs/` directory of a packaged ChanUI release. You can also export each directory from its [packager source](../.pkgmeta) to the corresponding `Libs/` path with `svn export`. The Profile copy regression used LibStub 2, CallbackHandler 8 and AceDB 33.
 
 ```sh
+lua5.1 tests/blacklist_reminders.lua
 lua5.1 tests/deferred_placements.lua
 lua5.1 tests/guild_sync_consent.lua
 lua5.1 tests/guild_sync_actions.lua
 ```
+
+The Blacklist reminder checks follow chat and the selected sound through roster changes, restricted names and GUIDs, reason edits and Profile operations. On packaged Forever and Mainline builds, repeat the cross-faction party-to-raid transition and slot moves during an encounter with restricted identities. Check that you never receive a reminder about yourself and that a returning member triggers a fresh reminder.
 
 The Guild Sync action checks open the standalone window with `require("tests.settings_window")(client)`. They simulate guild changes before and during clicks, delayed guild information and roster recovery. They cover first opt-in, purge while sharing is paused, focused drafts and scroll position. Closing Settings must stop display updates while authorized transfers continue. No messages leave the simulated guild.
 
