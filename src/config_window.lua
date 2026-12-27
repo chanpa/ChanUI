@@ -1297,9 +1297,6 @@ function CUI:RefreshOptionsWindow()
 		local db = self.db
 		local current = db:GetCurrentProfile()
 		local context = CUI.optionsProfileContext
-		local function Confirm(dialog, name)
-			StaticPopup_Show(dialog, name, nil, { name = name, profile = db.profiles[name], context = context })
-		end
 		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
 		controlsBody:ClearAllPoints()
 		controlsBody:SetPoint("TOPLEFT", controlsPanel, "TOPLEFT", 12, -18)
@@ -1367,12 +1364,12 @@ function CUI:RefreshOptionsWindow()
 						label = "Delete", width = 92,
 						baseColor = { 0.30, 0.10, 0.12, 1 }, hoverColor = { 0.48, 0.14, 0.16, 1 },
 						disabled = isCurrent,
-						onClick = function() Confirm("CHANUI_DELETE_PROFILE", profileName) end,
+						onClick = function() CUI:ConfirmProfileAction("CHANUI_DELETE_PROFILE", profileName, context) end,
 					},
 					{
 						label = "Reset", width = 82,
 						baseColor = { 0.22, 0.16, 0.12, 1 }, hoverColor = { 0.34, 0.23, 0.14, 1 },
-						onClick = function() Confirm("CHANUI_RESET_PROFILE", profileName) end,
+						onClick = function() CUI:ConfirmProfileAction("CHANUI_RESET_PROFILE", profileName, context) end,
 					},
 					{
 						label = "Copy into current", width = 154,
@@ -1402,14 +1399,6 @@ function CUI:RefreshOptionsWindow()
 				OnAccept = function(_, data)
 					CUI:ResetProfile(data)
 					RefreshProfileRows(data)
-				end,
-			}
-			StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
-				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
-				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(_, data)
-					if not CUI:IsCurrentProfileTarget(data) then return RefreshProfileRows(data) end
-					db:DeleteProfile(data.name) -- OnProfileDeleted refreshes both views.
 				end,
 			}
 			self.profileDialogsCreated = true

@@ -1836,6 +1836,13 @@ local function AceOption(option, parentDisabled)
 	end
 	if option.dialogControl == "ChanUIDraftInput" then result.arg = UI.DraftBinding(option.set, result.set) end
 	if option.dialogControl == "ChanUIKillOnSightTable" then result.arg = FocusedReason() end
+	if option == CUI.configOptions.args.profiles and result.args then
+		-- AceDBOptions shares its original args across addons. Override only
+		-- this projection, before AceConfig can confirm a deletion by name.
+		local context, delete = CUI.optionsProfileContext, result.args.delete
+		delete.confirm, delete.confirmText = nil, nil
+		delete.set = function(_, name) CUI:ConfirmProfileAction("CHANUI_DELETE_PROFILE", name, context) end
+	end
 	-- Keep the complete tab in AceConfigDialog's scroll frame. Mixing inline
 	-- controls and tree nodes leaves the inline controls above that frame.
 	if option.section then result.inline = true end
@@ -1887,13 +1894,18 @@ end
 
 -- A switch, copy or active reset replaces the context. Resetting an inactive
 -- Profile replaces just its saved table, even though its name stays the same.
-function CUI:IsCurrentProfileTarget(target)
-	return target.context == self.optionsProfileContext and type(target.profile) == "table"
-		and self.db.profiles[target.name] == target.profile
+local function IsCurrentProfileTarget(target)
+	return target.context == CUI.optionsProfileContext and type(target.profile) == "table"
+		and CUI.db.profiles[target.name] == target.profile
+end
+
+function CUI:ConfirmProfileAction(dialog, name, context)
+	local target = { name = name, profile = self.db.profiles[name], context = context }
+	if IsCurrentProfileTarget(target) then StaticPopup_Show(dialog, name, nil, target) end
 end
 
 function CUI:ResetProfile(target)
-	if not self:IsCurrentProfileTarget(target) then return end
+	if not IsCurrentProfileTarget(target) then return end
 	local db, name = self.db, target.name
 	if name == db:GetCurrentProfile() then
 		db:ResetProfile()
@@ -1906,6 +1918,15 @@ function CUI:ResetProfile(target)
 		db.profiles[name] = profile
 	end
 end
+
+StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
+	text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
+	whileDead = true, hideOnEscape = true, timeout = 0,
+	OnAccept = function(_, target)
+		if not IsCurrentProfileTarget(target) or target.name == CUI.db:GetCurrentProfile() then return end
+		CUI.db:DeleteProfile(target.name) -- OnProfileDeleted refreshes both views.
+	end,
+}
 
 function CUI:ProfileChanged(event)
 	if event == "OnProfileCopied" or event == "OnProfileReset" then
