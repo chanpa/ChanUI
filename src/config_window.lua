@@ -125,7 +125,11 @@ end
 
 local function SetGuildSyncControls(window, controls)
 	window.guildSyncControls = controls
-	CUI:SetGuildSyncObserver(window, controls and controls.refresh)
+	if window.activeTab == "blacklist" and window.entries then
+		CUI:WatchBlacklistContributions(window, window.entries.refresh)
+	else
+		CUI:SetGuildSyncObserver(window, controls and controls.refresh)
+	end
 end
 
 local function FocusedOptionsInput(window)
@@ -1052,7 +1056,11 @@ function CUI:RefreshBlacklistOptions()
 		window.guildSyncControls.refresh()
 	else
 		window = VisibleOptionsPage("blacklist", "entries")
-		if window and window.entries then window.entries.refresh() end
+		if window and window.entries then
+			-- A first snapshot or purge changes whether membership needs watching.
+			self:WatchBlacklistContributions(window, window.entries.refresh)
+			window.entries.refresh()
+		end
 	end
 end
 

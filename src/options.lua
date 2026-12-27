@@ -1695,7 +1695,7 @@ local function GetBlacklistOptions()
 			desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
 			read = CUI.GetBlacklistGuildSyncSettings, set = CUI.SetBlacklistGuildSync,
 			purge = CUI.PurgeBlacklistGuildContributions,
-			guildChanged = function() CUI:RefreshBlacklistOptions() end,
+			guildChanged = function() UI.RefreshListRows(GetBlacklistListRows) end,
 		}),
 	}
 end
