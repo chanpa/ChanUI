@@ -355,6 +355,52 @@ local function DisplayLifetime()
 	assert(window:Button("Purge received entries"):IsEnabled())
 end
 
+local function PausedEntries()
+	local network, player, peer = NewGuildmates()
+	for _, client in ipairs(network.clients) do
+		H.EnableBlacklist(client, true)
+		H.Share(client, true)
+	end
+	H.SaveEntry(peer, "Scout-HomeRealm", "First guild")
+	H.SaveEntry(player, "Local-HomeRealm", "Personal")
+	network:Advance(30)
+	H.Share(player, false)
+	H.EnableBlacklist(player, false)
+	peer.online = false
+	local first = player.guild
+	local window = OpenWindow(player)
+	player.addon:SelectOptionsTab("blacklist", "entries")
+	local reason = "Reporter-HomeRealm · First guild"
+	assert(window:FindLabel(reason))
+	local draft = window:Sibling("Character name", "EditBox")
+	draft:SetFocus()
+	draft:SetText("Unfinished")
+	local scroll = player.addon.optionsWindow.scroll
+	scroll:SetVerticalScroll(10)
+	ChangeGuild(player, { name = "Other", roster = first.roster })
+	assert(not window:FindLabel(reason) and not window:FindLabel("Scout-HomeRealm"), "A former guild's rows disappear")
+	assert(window:FindLabel("Personal entry · Personal"), "Personal reports stay visible during a guild change")
+	Equal(player.env.GetCurrentKeyBoardFocus(), draft, "Refreshing reports preserves editor focus")
+	Equal(draft:GetText(), "Unfinished", "A guild event leaves the draft alone")
+	Equal(scroll:GetVerticalScroll(), 10, "A guild event preserves the list offset")
+	player.guild = first
+	player:Fire("GUILD_ROSTER_UPDATE", true)
+	assert(window:FindLabel(reason), "The paused contribution returns with the original guild")
+	ChangeGuild(player, nil)
+	assert(not window:FindLabel(reason), "Leaving a guild also hides its reports")
+	draft:ClearFocus()
+	player.addon:SelectOptionsTab("profiles")
+	local getGuildInfo = player.env.GetGuildInfo
+	player.env.GetGuildInfo = function() error("Closed Entries should stop reading membership") end
+	ChangeGuild(player, first)
+	player.env.GetGuildInfo = getGuildInfo
+	player.addon:SelectOptionsTab("blacklist", "entries")
+	assert(window:FindLabel(reason))
+	window:Click(window:Button("×"))
+	player.env.GetGuildInfo = function() error("Hidden Entries should stop reading membership") end
+	ChangeGuild(player, nil)
+end
+
 local function StalePurge()
 	local network, player, peer = NewGuildmates()
 	local first = player.guild
@@ -437,6 +483,7 @@ local function StalePurge()
 end
 
 DisplayLifetime()
+PausedEntries()
 EditingDuringRosterUpdates()
 StalePurge()
 for _, feature in ipairs(features) do
