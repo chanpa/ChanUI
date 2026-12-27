@@ -275,20 +275,22 @@ local function NewClient(name, network, regionalNames, loadSocials, options)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
-	for _, file in ipairs({ "core", "static_popup", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
+	for _, file in ipairs({ "core", "static_popup", "social_list_logic", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
 	if loadSocials then
 		libraries["LibQTip-2.0"] = {}
 		env.BNGetNumFriends = function() return 0 end
 		env.C_GuildInfo = { GuildRoster = Noop }
-		for _, file in ipairs({ "social_list", "friendlist_view", "guildlist_view", "friendlist", "guildlist" }) do
+		for _, file in ipairs({ "list_utils", "social_list", "friendlist_view", "guildlist_view", "friendlist", "guildlist" }) do
 			setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 		end
 		addon.CreatePopupDialog = Noop
-		addon.CreateSocialRoot = function()
-			local text = { Show = Noop, Hide = Noop, GetText = function() return "Online" end }
-			return { ChanUIHeaderText = text, Show = Noop, Hide = Noop, SetScript = Noop }
+		addon.CreateSocialRoot = function(_, frameName, _, onEnter)
+			local root = env.CreateFrame("Frame", frameName)
+			root.ChanUIHeaderText = { Show = Noop, Hide = Noop, GetText = function() return "Online" end }
+			root:SetScript("OnEnter", onEnter)
+			return root
 		end
 		addon.SetFont = function(_, text, _, size) text.size = size end
 		addon.CreateSocialListFonts = function(_, _, font) return font.size end
