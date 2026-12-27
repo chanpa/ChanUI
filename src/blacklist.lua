@@ -141,11 +141,44 @@ local function MemberPriority(previous, guid)
 end
 
 -- A partial identity can keep an existing reminder only if every readable part agrees.
+local function Compatible(previous, key, member)
+	return member and not IsReplacement(previous, member.guid)
+		and IdentityKey(member.name or previous.name, member.realm or previous.realm) == key
+end
+
 local function KeepReminder(present, key, previous, member)
-	if not member or IsReplacement(previous, member.guid) then return end
-	if IdentityKey(member.name or previous.name, member.realm or previous.realm) ~= key then return end
+	if not Compatible(previous, key, member) then return end
 	previous.unit, previous.guid = member.unit, member.guid or previous.guid
 	present[key] = previous
+end
+
+-- A party-to-raid move can change the slot and reveal a GUID while hiding
+-- another field. Accept a partial move only when both sides are unique.
+local function KeepPartialMoves(present, unitsByGUID, slots)
+	if not next(slots) then return end
+	local candidates, claims = {}, {}
+	for key, previous in pairs(warned) do
+		if not present[key] and not unitsByGUID[previous.guid] then
+			for unit, member in pairs(slots) do
+				if (member.name or member.realm) and Compatible(previous, key, member) then
+					candidates[key] = candidates[key] == nil and unit or false
+					claims[unit] = claims[unit] == nil and key or false
+				end
+			end
+		end
+	end
+	for key, unit in pairs(candidates) do
+		if unit and claims[unit] == key then
+			KeepReminder(present, key, warned[key], slots[unit])
+			slots[unit] = nil
+		end
+	end
+	-- With no stronger evidence a slot can keep its own compatible occupant.
+	for key, previous in pairs(warned) do
+		if not present[key] and not unitsByGUID[previous.guid] then
+			KeepReminder(present, key, previous, slots[previous.unit])
+		end
+	end
 end
 
 local function ScanRoster()
@@ -207,11 +240,7 @@ local function ScanRoster()
 			end
 		end
 	end
-	for key, previous in pairs(warned) do
-		if not present[key] and not unitsByGUID[previous.guid] then
-			KeepReminder(present, key, previous, unreadableSlots[previous.unit])
-		end
-	end
+	KeepPartialMoves(present, unitsByGUID, unreadableSlots)
 	warned, previousUnitsByGUID = present, unitsByGUID
 end
 
