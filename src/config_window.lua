@@ -122,6 +122,14 @@ local function MakeInfo(key, option)
 	}
 end
 
+local function SetOption(info, ...)
+	if type(info.option.set) ~= "function" then return end
+	info.option.set(info, ...)
+	if info.type ~= "input" and not info.view then
+		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+	end
+end
+
 local function HideOptionsDropdown()
 	local window = CUI.optionsWindow
 	if window and window.openDropdown then
@@ -205,6 +213,17 @@ local function RefreshOptionsAfterInput(window, afterEdit)
 			if commit then commit(box, ...) end
 			RefreshOptionsAfterInput(window, true)
 		end)
+	end
+end
+
+function CUI:RefreshOptionsSection(section, sidebar)
+	local window = self.optionsWindow
+	if not window or not window:IsShown() then return end
+	if (not section or window.activeTab == section) and not window.entries then
+		RefreshOptionsAfterInput(window)
+	elseif sidebar then
+		-- An edit on another tab can still change a sidebar switch.
+		for _, switch in ipairs(window.switches) do switch:UpdateValue() end
 	end
 end
 
@@ -411,7 +430,7 @@ function CUI:CreateOptionsWindow()
 		if switchPath then
 			local switch = MakeButton(sidebarContent, "", 48, 34, function()
 				local option, info = GetNavigationOption(section.key, switchPath)
-				option.set(info, not option.get(info))
+				SetOption(info, not option.get(info))
 				self:RefreshOptionsWindow()
 			end)
 			row.switch = switch
@@ -634,7 +653,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		return nil
 	end
 	local function Set(value, ...)
-		if type(option.set) == "function" then option.set(info, value, ...) end
+		SetOption(info, value, ...)
 		-- Committing an edit box on focus loss happens before the clicked control
 		-- receives its click. Rebuilding the window here destroys that click target.
 		-- Text inputs do not change option structure or layout, so refresh other
@@ -819,6 +838,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		button:SetEnabled(not isDisabled)
 		if isDisabled then button.text:SetTextColor(unpack(MUTED)) end
 		local values = option.values or {}
+		if type(values) == "function" then values = values(info) or {} end
 		local optionsWindow = CUI.optionsWindow
 		local current = Get()
 		button.text:ClearAllPoints()
@@ -893,7 +913,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			for index, choice in ipairs(choices) do
 				local choiceText = choice.text ~= "" and choice.text or "None"
 				local item = MakeButton(choiceContent, tostring(choiceText), choiceWidth - 4, 30, function()
-					if type(option.set) == "function" then option.set(info, choice.value) end
+					SetOption(info, choice.value)
 					menu:Hide()
 					CUI:RefreshOptionsWindow()
 				end)
@@ -942,7 +962,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		local numberInput
 		local function ApplyRange(value)
 			value = Normalize(value)
-			if type(option.set) == "function" then option.set(info, value) end
+			SetOption(info, value)
 			slider:SetValue(value)
 			if numberInput then numberInput:SetValue(value) end
 		end
@@ -974,11 +994,11 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 				swatchFunc = function()
 					if context ~= CUI.optionsProfileContext then return end
 					local nr, ng, nb = ColorPickerFrame:GetColorRGB()
-					if type(option.set) == "function" then option.set(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha()) end
+					SetOption(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha())
 				end,
 				cancelFunc = function(previous)
 					if context ~= CUI.optionsProfileContext then return end
-					if previous and type(option.set) == "function" then option.set(info, previous.r, previous.g, previous.b, previous.opacity) end
+					if previous then SetOption(info, previous.r, previous.g, previous.b, previous.opacity) end
 				end,
 			}
 			ColorPickerFrame:SetupColorPickerAndShow(infoColor)
@@ -1432,8 +1452,8 @@ function CUI:RefreshOptionsWindow()
 				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
 				OnAccept = function(_, data)
-					if CUI:IsCurrentProfileTarget(data) then db:DeleteProfile(data.name) end
-					RefreshProfileRows(data)
+					if not CUI:IsCurrentProfileTarget(data) then return RefreshProfileRows(data) end
+					db:DeleteProfile(data.name) -- OnProfileDeleted refreshes both views.
 				end,
 			}
 			self.profileDialogsCreated = true

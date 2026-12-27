@@ -449,6 +449,19 @@ local function GetFontWidget(dbentry, updater)
 	return settings
 end
 
+-- SharedMedia's hash values are file paths or IDs. Both renderers need
+-- display names, including media registered after ChanUI initialized.
+local function MediaChoices(kind)
+	return function()
+		local choices = {}
+		for name in pairs(LSM:HashTable(kind)) do choices[name] = name end
+		if kind == "sound" then
+			choices.None, choices[""] = nil, "None"
+		end
+		return choices
+	end
+end
+
 local function GetBorderWidget(dbentry, updater)
 	local settings = {
 		type = "group",
@@ -462,7 +475,7 @@ local function GetBorderWidget(dbentry, updater)
 		name = "Frame borders",
 		width = "full",
 		dialogControl = "LSM30_Border",
-		values = LSM:HashTable("border"),
+		values = MediaChoices("border"),
 		order = 1,
 		get = function()
 			return dbentry.name
@@ -536,7 +549,7 @@ local function GetTextureWidget(dbentry, updater)
 				name = "Backdrop texture",
 				width = "full",
 				order = 1,
-				values = LSM:HashTable("background"),
+				values = MediaChoices("background"),
 				dialogControl = "LSM30_Background",
 				get = function()
 					return dbentry.texture
@@ -787,7 +800,7 @@ local function GetGossipOptions()
 		instancesOnly = {
 			type = "toggle",
 			name = "Only in instances",
-			desc = "Automatically select gossip options only while inside an instance. Enable Gossip in the sidebar to use this setting.",
+			desc = "Automatically select gossip options only while inside an instance. Enable automatic gossip selection to use this setting.",
 			width = "full",
 			order = 2,
 			disabledReason = "automatic gossip selection",
@@ -821,7 +834,7 @@ local function GetStaticPopupOptions()
 			type = "toggle",
 			sidebarOnly = true,
 			name = "Automatically accept selected dialogs",
-			desc = "Click Accept for static popups whose dialog names are listed below.",
+			desc = "Click Accept only for the dialogs on your list.",
 			width = "full",
 			order = 1,
 			get = function()
@@ -833,6 +846,7 @@ local function GetStaticPopupOptions()
 			end,
 		},
 		dialogInput = {
+			standaloneOnly = true,
 			type = "input",
 			name = "Dialog name",
 			desc = "Enter one StaticPopup dialog name, such as CONFIRM_RESET_INSTANCES.",
@@ -847,6 +861,7 @@ local function GetStaticPopupOptions()
 			end,
 		},
 		dialogList = {
+			standaloneOnly = true,
 			type = "description",
 			name = "DIALOGS",
 			dialogControl = "ChanUIRemovableList",
@@ -1027,7 +1042,7 @@ end
 
 local function GetTweaksOptions()
 	return {
-		moveFrames = { type = "group", name = "Move Frames", order = 3, args = GetMoveFramesOptions() },
+		moveFrames = { type = "group", name = "Move Frames", inline = true, order = 3, args = GetMoveFramesOptions() },
 		gossip = {
 			type = "group",
 			name = "Gossip",
@@ -1053,15 +1068,13 @@ local function NotifyOptionsChanged()
 end
 
 local function GetAlertSoundOption(getSettings, order)
-	local sounds = LSM:HashTable("sound")
-	sounds[""] = "None"
 	return {
 		type = "select",
 		name = "Alert sound",
 		desc = "Choose a SharedMedia sound, or None to disable sound alerts.",
 		width = "full",
-		dialogControl = "LSM30_Sound",
-		values = sounds,
+		itemControl = "DDI-Sound",
+		values = MediaChoices("sound"),
 		order = order,
 		get = function() return getSettings().sound end,
 		set = function(_, value) getSettings().sound = value end,
@@ -1113,7 +1126,7 @@ local function GetGuildSyncOptions(config)
 	end
 	return {
 		type = "group", name = "Guild Sync", section = true, order = config.order,
-		getView = ReadView, args = args,
+		standaloneOnly = true, getView = ReadView, args = args,
 	}
 end
 
@@ -1138,6 +1151,7 @@ local function GetKillOnSightOptions()
 		return {
 			type = "group",
 			name = "Add " .. label,
+			standaloneOnly = true,
 			section = true,
 			order = order,
 			args = {
@@ -1181,7 +1195,7 @@ local function GetKillOnSightOptions()
 				enabled = {
 					type = "toggle",
 					name = "Alert for nearby list matches",
-					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped. Enable Kill on Sight in the sidebar to use this setting.",
+					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped. Enable Kill on Sight to use this setting.",
 					order = 2,
 					disabled = function() return not CUI.db.profile.killOnSight.active end,
 					disabledReason = "Kill on Sight",
@@ -1267,6 +1281,7 @@ local function GetKillOnSightOptions()
 		read = CUI.GetKillOnSightGuildSyncSettings, set = CUI.SetKillOnSightGuildSync,
 	})
 	args.entriesTable = {
+		standaloneOnly = true,
 		type = "description",
 		name = " ",
 		dialogControl = "ChanUIKillOnSightTable",
@@ -1305,6 +1320,7 @@ local function GetBlacklistEntryForm(draft)
 	form = {
 		type = "group",
 		name = draft.original and "Edit personal entry" or "Add personal entry",
+		standaloneOnly = true,
 		section = true, order = 1,
 		args = {
 			name = name,
@@ -1400,6 +1416,7 @@ local function GetBlacklistOptions()
 		entryForm = GetBlacklistEntryForm({}),
 		entries = {
 			type = "group", name = "Blacklist entries", section = true, order = 2,
+			standaloneOnly = true,
 			args = {
 				rows = { type = "description", order = 1, name = "No blacklist entries.", getListRows = GetBlacklistListRows },
 			},
@@ -1584,6 +1601,47 @@ local function BuildProfileOptions(profiles)
 	}
 end
 
+-- AceConfig validates every field, including hidden groups. Project only the
+-- settings it can render and keep the live bindings from the current Profile.
+local WINDOW_FIELDS = { section = true, sidebarOnly = true, hideName = true, disabledReason = true, buttonStyle = true }
+
+local function AceOption(option, parentDisabled)
+	if option.standaloneOnly then return end
+	local result = {}
+	local disabled = option.disabled
+	-- AceConfig uses the nearest disabled condition. ChanUI also disables
+	-- nested appearance sections when the parent list is turned off.
+	if parentDisabled and disabled ~= nil then
+		local own = disabled
+		disabled = function(info)
+			return parentDisabled == true or (type(parentDisabled) == "function" and parentDisabled(info))
+				or own == true or (type(own) == "function" and own(info))
+		end
+	end
+	for key, value in pairs(option) do
+		if key == "args" then
+			result.args = {}
+			for name, child in pairs(value) do result.args[name] = AceOption(child, disabled or parentDisabled) end
+		elseif not WINDOW_FIELDS[key] then
+			result[key] = value
+		end
+	end
+	result.disabled = disabled
+	if type(option.set) == "function" then
+		local context = CUI.optionsProfileContext
+		result.set = function(info, ...)
+			if context ~= CUI.optionsProfileContext then return end
+			option.set(info, ...)
+			if CUI.optionsWindow then CUI:RefreshOptionsSection(info and info[1], option.sidebarOnly) end
+		end
+	end
+	-- Keep the complete tab in AceConfigDialog's scroll frame. Mixing inline
+	-- controls and tree nodes leaves the inline controls above that frame.
+	if option.section then result.inline = true end
+	if result.type == "description" and result.name == "" and result.desc then result.name = result.desc end
+	return result
+end
+
 function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
 	self.db.RegisterCallback(self, "OnNewProfile", function(_, db)
@@ -1605,7 +1663,9 @@ function CUI:InitializeAce()
 			args = profiles.args,
 		}),
 	}
-	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", self.configOptions)
+	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", function()
+		return AceOption(self.configOptions)
+	end)
 	self:RegisterChatCommand("cui", "SlashCommand")
 	self:RegisterChatCommand("chanui", "SlashCommand")
 
@@ -1619,6 +1679,8 @@ function CUI:InitializeAce()
 	self.db.RegisterCallback(self, "OnProfileReset", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileDeleted", function(_, _, name)
 		self:ClearGuildSyncConsent(name)
+		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+		if self.optionsWindow then self:RefreshOptionsSection("profiles") end
 	end)
 end
 
