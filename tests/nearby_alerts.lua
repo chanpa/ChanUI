@@ -365,6 +365,24 @@ local function NamesakeAcrossViews()
 	Equal(#client.messages, 3, "The original North can return independently")
 end
 
+local function ReturningNamesake()
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Target(realm, guid)
+		client.units.target = realm and { "Scout", realm, guid, guild = "Sentinels" }
+		client:Fire("PLAYER_TARGET_CHANGED")
+	end
+	Target("North", client.secret)
+	Target("South", "Player-2")
+	Target()
+	Target(client.secret, "Player-2")
+	Equal(#client.messages, 3, "A confirmed returning GUID outweighs a compatible first-name cooldown")
+	Equal(#client.sounds, 2, "The returning namesake keeps the correct deadline")
+	Target("North", "Player-1")
+	Equal(#client.sounds, 2, "The other namesake keeps its own deadline")
+end
+
 local function Activation()
 	local client = NewClient()
 	client.units.target = { "Scout", "North", "Player-1", guild = "Sentinels" }
@@ -417,6 +435,7 @@ PartialReplacement()
 AmbiguousNamesake()
 ConflictingViews()
 NamesakeAcrossViews()
+ReturningNamesake()
 ConvergingViews(true, true)
 ConvergingViews(false, true)
 ConvergingViews(true, false)
