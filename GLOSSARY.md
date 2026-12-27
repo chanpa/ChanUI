@@ -30,7 +30,7 @@ The collection of character and guild targets for **Kill on Sight**. When **Guil
 A character or guild target saved with the active **Profile**. It can carry an author and a reason.
 
 **Guild Sync**:
-Opt-in sharing of the active **Profile**'s **Personal Entries**, author names, and reasons with the current guild. Consent applies to that profile and guild.
+Opt-in sharing of the active **Profile**'s **Personal Entries**, author names, and reasons with the current guild. Consent applies to that list, profile and guild. Copying a profile leaves both lists private in the destination.
 
 **Guild Contribution**:
 A **Kill List** entry received from a guildmate through **Guild Sync**. It retains its attribution and reason, including when several guildmates contribute the same target.
