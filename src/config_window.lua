@@ -579,6 +579,21 @@ local function AddPanelLegend(panel, text, accent)
 	return legend
 end
 
+-- A pooled button can be rebound between mouse-down and OnClick. Keep the
+-- press on the button so replacing its scripts cannot redirect a held click.
+local function BindLiveAction(button, controls, action)
+	local view = controls.view
+	SetScript(button, "OnMouseDown", function(_, key)
+		if key == "LeftButton" then button.pressedView = view end
+	end)
+	SetScript(button, "OnClick", function()
+		local pressed = button.pressedView
+		button.pressedView = nil
+		if view == controls.view and (not pressed or pressed == view) then action() end
+		controls.refresh()
+	end)
+end
+
 local function AddControlRow(parent, option, key, y, width, inheritedDisabled, refreshControls)
 	width = ControlRowWidth(option, width)
 	local height = ControlRowHeight(option)
@@ -606,6 +621,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		desc:SetText(option.desc)
 	end
 	local info = MakeInfo(key, option)
+	if refreshControls then info.view = refreshControls.view end
 	local function IsDisabled()
 		return inheritedDisabled or (type(option.disabled) == "function" and option.disabled(info) or option.disabled == true)
 	end
@@ -627,7 +643,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		-- receives its click. Rebuilding the window here destroys that click target.
 		-- Text inputs do not change option structure or layout, so refresh other
 		-- controls immediately and let input actions refresh when they need it.
-		if option.type ~= "input" then CUI:RefreshOptionsWindow() end
+		if not refreshControls and option.type ~= "input" then CUI:RefreshOptionsWindow() end
 	end
 	local controlTop = option.hideName and 10 or (option.desc and 52 or 31)
 	if option.type == "toggle" then
@@ -639,7 +655,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			edgeFile = "Interface/Buttons/WHITE8X8",
 			edgeSize = 1,
 		})
-		SetScript(toggle, "OnClick", function() Set(not Get()) end)
+		local function Toggle() Set(not Get()) end
+		if not refreshControls then SetScript(toggle, "OnClick", Toggle) end
 		local state = Font(row, 11, MUTED)
 		state:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
 		state:SetPoint("RIGHT", row, "RIGHT", -12, 0)
@@ -650,6 +667,10 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		toggle.mark:SetSize(19, 19)
 		toggle.mark:SetPoint("CENTER")
 		local function RefreshToggle()
+			if refreshControls then
+				info.view = refreshControls.view
+				BindLiveAction(toggle, refreshControls, Toggle)
+			end
 			local checked = not not Get()
 			isDisabled = IsDisabled()
 			UpdateLabelColors()
@@ -773,12 +794,19 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			if box:GetText() ~= tostring(Get() or "") then Set(box:GetText()) end
 		end)
 	elseif option.type == "execute" then
-		local button = MakeButton(row, option.name or "Run", 180, 28, function()
+		local function Execute()
 			if type(option.func) == "function" then option.func(info) end
-			CUI:RefreshOptionsWindow()
-		end, not isDisabled and option.buttonStyle)
+			if not refreshControls then CUI:RefreshOptionsWindow() end
+		end
+		local button = MakeButton(row, option.name or "Run", 180, 28, Execute, not isDisabled and option.buttonStyle)
 		if refreshControls then
-			refreshControls[#refreshControls + 1] = function() button:SetEnabled(not IsDisabled()) end
+			local function RefreshAction()
+				info.view = refreshControls.view
+				BindLiveAction(button, refreshControls, Execute)
+				button:SetEnabled(not IsDisabled())
+			end
+			RefreshAction()
+			refreshControls[#refreshControls + 1] = RefreshAction
 		end
 		if option.bindButton then option.bindButton(button) end
 		button:SetPoint("TOPLEFT", option.buttonInset or 12, -controlTop)
@@ -970,7 +998,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		SetScript(swatch, "OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" and label then
 		local function RefreshDescription()
-			label:SetText(option.getText and option.getText() or option.name or "")
+			if refreshControls then info.view = refreshControls.view end
+			label:SetText(option.getText and option.getText(info) or option.name or "")
 		end
 		RefreshDescription()
 		if refreshControls and option.getText then refreshControls[#refreshControls + 1] = RefreshDescription end
@@ -1040,17 +1069,30 @@ function CUI:KillListDataChanged()
 	self:RefreshKillOnSightGuildSyncControls()
 end
 
+-- All rows in the section must describe the same guild and Profile.
+local function NewLiveControls(group)
+	local controls = {}
+	function controls.refresh()
+		local view, changed = group.getView(controls.view)
+		if not changed then return end
+		controls.view = view
+		for _, refresh in ipairs(controls) do refresh() end
+	end
+	controls.refresh()
+	return controls
+end
+
 function CUI:RefreshKillOnSightGuildSyncControls()
 	local window = VisibleOptionsPage("killOnSight", "settings")
 	if window then
-		for _, refresh in ipairs(window.guildSyncControls) do refresh() end
+		window.guildSyncControls.refresh()
 	end
 end
 
 function CUI:RefreshBlacklistOptions(statusOnly)
 	local window = VisibleOptionsPage("blacklist", "settings")
 	if window then
-		for _, refresh in ipairs(window.guildSyncControls) do refresh() end
+		window.guildSyncControls.refresh()
 	elseif not statusOnly then
 		window = VisibleOptionsPage("blacklist", "entries")
 		if window and window.entries then window.entries.refresh() end
@@ -1109,7 +1151,7 @@ function CUI:RefreshOptionsWindow()
 	UI.CancelListRefresh(window)
 	InvalidateEntries(window)
 	window.framePlacementRows = {}
-	window.guildSyncControls = {}
+	window.guildSyncControls = nil
 	for _, button in ipairs(window.navigationButtons) do
 		if button.sectionKey then button:SetShown(button.sectionKey == window.activeTab) end
 		button:UpdateSelection(button:IsMouseOver())
@@ -1447,7 +1489,11 @@ function CUI:RefreshOptionsWindow()
 		else
 			for _, group in ipairs(page.groups) do
 				if group.section then
-					local controls = group == page.liveGuildSync and window.guildSyncControls or nil
+					local controls
+					if group == page.liveGuildSync then
+						controls = NewLiveControls(group)
+						window.guildSyncControls = controls
+					end
 					RenderSection(group, 1, false, context, controls)
 				else
 					RenderGroup(group, 0, false, context, true)

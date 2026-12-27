@@ -50,9 +50,12 @@ local function GuildIdentity()
 	local name, _, _, realm = GetGuildInfo("player")
 	if not Readable(name) or name == "" then return end
 	local club = C_Club and C_Club.GetGuildClubId and C_Club.GetGuildClubId()
+	if issecretvalue and issecretvalue(club) then return end
 	if Readable(club) and club ~= "" then return "club:" .. club, name end
-	if not Readable(realm) or realm == "" then realm = GetNormalizedRealmName() end
-	return "guild:" .. name:lower() .. ":" .. (Readable(realm) and realm:gsub("%s", ""):lower() or ""), name
+	if issecretvalue and issecretvalue(realm) then return end
+	if not realm or realm == "" then realm = GetNormalizedRealmName() end
+	if not Readable(realm) or realm == "" then return end
+	return "guild:" .. name:lower() .. ":" .. realm:gsub("%s", ""):lower(), name
 end
 
 local function Encode(value)
@@ -437,10 +440,14 @@ function CUI:GetKillOnSightGuildSyncSettings()
 	return guild, name, HasConsent(settings, guild) == true, status
 end
 
-function CUI:SetKillOnSightGuildSync(enabled)
+local function CanAct(view, guild, consent)
+	return guild and (not view or (view.guild == guild and view.profile == CUI.optionsProfileContext and view.enabled == consent))
+end
+
+function CUI:SetKillOnSightGuildSync(enabled, view)
 	local guild = GuildIdentity()
-	if not guild then return end
 	local settings = self.db.profile.killOnSight
+	if not settings.active or not CanAct(view, guild, HasConsent(settings, guild)) then return end
 	local withdrawals = self.db.char.kosWithdrawals
 	if not enabled and HasConsent(settings, guild) then
 		withdrawals[guild] = not session.Withdraw() or nil
@@ -462,6 +469,7 @@ end
 
 CUI.GuildSyncTransport = {
 	GuildIdentity = GuildIdentity,
+	CanAct = CanAct,
 	Encode = Encode,
 	Decode = Decode,
 	NewSession = NewSession,

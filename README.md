@@ -4,6 +4,8 @@ Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality
 
 Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
+Both Guild Sync switches and **Purge received entries** apply to the guild shown in Settings and the active profile. If the guild or profile changes while you click, ChanUI updates the controls and leaves your choices and reports alone. Check the guild name before clicking again.
+
 ## Social lists
 
 Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Each list keeps its sorting, position and anchors. Edits carry over even while the matching list is disabled. Turning off Match Appearance keeps the last copied style.
@@ -74,7 +76,7 @@ On **Settings**, guild sync is off by default. Opting in shares your personal en
 
 If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
 
-Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears those local copies and preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
+Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears only the displayed guild’s local reports, even with the Blacklist switch off. It preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
 
 ## Profiles
 

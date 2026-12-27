@@ -85,6 +85,7 @@ return function(client)
 				return frame
 			end
 		end
+		return nil
 	end
 
 	function window:Sibling(text, kind)
