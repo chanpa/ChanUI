@@ -327,4 +327,18 @@ local function FocusedDraft(section, path, text)
 end
 FocusedDraft("profiles", "profiles.new", "Uncommitted")
 FocusedDraft("killOnSight", kosSize, "47")
+
+local function PendingProfileInput()
+	client:SelectDialog("profiles")
+	local create = Control("profiles.new")
+	create.editbox:SetFocus()
+	create.editbox:SetText("Uncommitted")
+	client:SwitchProfile("Second")
+	-- AceConfig still has its previous widgets until the deferred refresh.
+	create:Fire("OnEnterPressed", "Uncommitted")
+	Equal(addon.db:GetCurrentProfile(), "Second", "A late Enter cannot select the discarded Profile name")
+	client:UpdateDialog()
+	Equal(Control("profiles.new").editbox:GetText(), "", "The new Profile starts with an empty editor")
+end
+PendingProfileInput()
 print("AceConfig settings checks passed")
