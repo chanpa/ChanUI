@@ -3,9 +3,9 @@
 local NewClient = require("tests.allied_blacklist").NewClient
 local OpenWindow = require("tests.settings_window")
 
-return function()
+return function(beforeLoad)
 	local clock = { time = 0 }
-	local client = NewClient("Reviewer", clock, nil, nil, { realAceDB = true })
+	local client = NewClient("Reviewer", clock, nil, nil, { realAceDB = true, beforeLoad = beforeLoad })
 	local env = client.env
 	env.UnitIsEnemy = function(_, unit) return unit ~= "player" and client.units[unit] ~= nil end
 	env.GetGuildInfo = function(unit)
@@ -20,19 +20,21 @@ return function()
 		return timer
 	end
 
-	function client:Advance(seconds)
+	function client:Advance(seconds, options)
 		local finish = clock.time + seconds
 		while true do
 			local nextTimer
 			for _, timer in ipairs(self.timers) do
-				if not timer.cancelled and timer.due <= finish and (not nextTimer or timer.due < nextTimer.due) then
+				local pending = not timer.cancelled or (options and options.deliverCancelled and not timer.fired)
+				if pending and timer.due <= finish and (not nextTimer or timer.due < nextTimer.due) then
 					nextTimer = timer
 				end
 			end
 			if not nextTimer then break end
-			clock.time = nextTimer.due
+			clock.time = math.max(clock.time, nextTimer.due)
+			nextTimer.fired = true
 			nextTimer:Cancel()
-			nextTimer.callback()
+			nextTimer.callback(nextTimer)
 		end
 		clock.time = finish
 	end
@@ -47,5 +49,9 @@ return function()
 		end
 	end
 
+	if client.window then
+		client.window:Open()
+		return client, client.window
+	end
 	return client, OpenWindow(client)
 end

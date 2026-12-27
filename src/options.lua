@@ -1291,7 +1291,10 @@ local function GetKillOnSightOptions()
 					name = "Show center-screen text alert",
 					order = 2,
 					get = function() return alertSettings.screen.enabled end,
-					set = function(_, value) alertSettings.screen.enabled = value end,
+					set = function(_, value)
+						alertSettings.screen.enabled = value
+						CUI:UpdateKillOnSightAlert()
+					end,
 				},
 				sound = GetAlertSoundOption(function() return alertSettings end, 3),
 				font = GetFontWidget(alertSettings.font, function()

@@ -2,6 +2,8 @@ local CUI = CUI
 local UI = CUI.OptionsUI
 
 local SOUND_COOLDOWN = 5
+local ALERT_DURATION = 5
+local PREVIEW_ALERT = { entry = { name = "Example Character", reason = "Example reason" }, label = "Character" }
 
 local monitor, RescanUnits
 local monitoring = false
@@ -9,12 +11,8 @@ local alertedUnits = {}
 local soundCooldowns = {}
 local alertFrame
 local alertText
-local alertGeneration = 0
-local alertTimer
-local activeAlertEntry
-local activeAlertLabel
-local activeAlertCharacterName
-local previewActive = false
+local liveAlert
+local previewRequested = false
 local IsReadable, GetUnitName, GetUnitGuild
 
 local deathPrompt
@@ -260,10 +258,15 @@ function CUI:UpdateKillOnSightAlertStyle()
 	alertText:SetShadowOffset(2, -2)
 end
 
+local function CurrentAlert()
+	if liveAlert then return liveAlert end
+	local settings = CUI.db.profile.killOnSight
+	if previewRequested and settings.active and settings.alert.screen.enabled then return PREVIEW_ALERT end
+end
+
 function CUI:UpdateKillOnSightAlertColors()
-	if alertText and activeAlertEntry and activeAlertLabel and alertFrame:IsShown() then
-		alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true, activeAlertCharacterName))
-	end
+	local alert = CurrentAlert()
+	if alert then alertText:SetText(BuildKillOnSightMessage(alert.entry, alert.label, true, alert.characterName)) end
 end
 
 function CUI:UpdateKillOnSightAlertPosition()
@@ -275,54 +278,47 @@ function CUI:UpdateKillOnSightAlertPosition()
 	alertFrame:SetPoint(position.frameAnchor, UIParent, position.anchor, position.relX, position.relY)
 end
 
-function CUI:SetKillOnSightPreview(enabled)
-	local settings = self.db.profile.killOnSight.alert
-	previewActive = enabled and self.db.profile.killOnSight.active and settings.screen.enabled or false
-	-- A real alert may have started its five-second timer while the options
-	-- preview was visible. Own the timer here so it cannot resurrect a preview
-	-- after the options window has closed.
-	alertGeneration = alertGeneration + 1
-	if alertTimer then alertTimer:Cancel(); alertTimer = nil end
-	if not previewActive then
+local function RenderAlert()
+	if not CurrentAlert() then
 		if alertFrame then alertFrame:Hide() end
-		activeAlertEntry, activeAlertLabel, activeAlertCharacterName = nil, nil, nil
-		return
-	end
-
-	EnsureAlertFrame()
-	activeAlertEntry = { name = "Example Character", reason = "Example reason" }
-	activeAlertLabel = "Character"
-	activeAlertCharacterName = nil
-	self:UpdateKillOnSightAlertStyle()
-	self:UpdateKillOnSightAlertPosition()
-	alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true))
-	alertFrame:Show()
-end
-
-local function ShowKillOnSightAlert(entry, label, characterName)
-	local settings = CUI.db.profile.killOnSight.alert
-	if not settings.screen.enabled then
 		return
 	end
 	EnsureAlertFrame()
 	CUI:UpdateKillOnSightAlertStyle()
 	CUI:UpdateKillOnSightAlertPosition()
-	activeAlertEntry, activeAlertLabel, activeAlertCharacterName = entry, label, characterName
-	alertText:SetText(BuildKillOnSightMessage(entry, label, true, characterName))
-	alertGeneration = alertGeneration + 1
-	local generation = alertGeneration
+	CUI:UpdateKillOnSightAlertColors()
 	alertFrame:Show()
-	if alertTimer then alertTimer:Cancel() end
-	alertTimer = C_Timer.NewTimer(5, function()
-		alertTimer = nil
-		if alertGeneration == generation and alertFrame then
-			if previewActive then
-				CUI:SetKillOnSightPreview(true)
-			else
-				alertFrame:Hide()
-			end
-		end
+end
+
+function CUI:SetKillOnSightPreview(visible)
+	-- Settings controls what follows a live warning. Only the match owns its timer.
+	if previewRequested == visible then return end
+	previewRequested = visible
+	if not liveAlert then RenderAlert() end
+end
+
+local function CancelLiveAlert()
+	if not liveAlert then return end
+	liveAlert.timer:Cancel()
+	liveAlert = nil
+end
+
+function CUI:UpdateKillOnSightAlert()
+	if not self.db.profile.killOnSight.alert.screen.enabled then CancelLiveAlert() end
+	if not liveAlert then RenderAlert() end
+end
+
+local function ShowKillOnSightAlert(entry, label, characterName)
+	if not CUI.db.profile.killOnSight.alert.screen.enabled then return end
+	CancelLiveAlert()
+	local alert = { entry = entry, label = label, characterName = characterName }
+	liveAlert = alert
+	alert.timer = C_Timer.NewTimer(ALERT_DURATION, function()
+		if liveAlert ~= alert then return end
+		liveAlert = nil
+		RenderAlert()
 	end)
+	RenderAlert()
 end
 
 local function Compatible(sighting, guid, name, realm)
@@ -824,12 +820,11 @@ function CUI:UpdateKillOnSight(applyingProfile)
 
 	if applyingProfile then killList = nil end
 	if applyingProfile or not deaths then WatchDeaths(false) end
-	if applyingProfile or not settings.active then
-		self:SetKillOnSightPreview(false)
-	elseif monitoring and not nearby then
-		self:SetKillOnSightPreview(previewActive)
+	if applyingProfile or not nearby then
+		StopMonitoring()
+		CancelLiveAlert()
 	end
-	if applyingProfile or not nearby then StopMonitoring() end
+	self:UpdateKillOnSightAlert()
 
 	UpdateKillOnSightMenu(settings.active)
 	-- An initial scan needs contributions for the current Profile and guild.

@@ -28,13 +28,19 @@ local function InstallFrames(client, env)
 			"SetHighlightFontObject", "SetNormalTexture", "SetPushedTexture", "SetHighlightTexture",
 			"SetDisabledTexture", "SetTexCoord", "SetResizeBounds", "SetResizable", "SetToplevel",
 			"GetChildren", "SetBlendMode", "SetDesaturated", "SetCursorPosition", "SetMaxLetters", "SetUserPlaced",
-			"LockHighlight", "UnlockHighlight", "HighlightText", "SetHitRectInsets", "SetThumbTexture", "SetFontObject", "RegisterForClicks",
+			"LockHighlight", "UnlockHighlight", "HighlightText", "SetHitRectInsets", "SetThumbTexture", "RegisterForClicks",
 		}) do frame[method] = Noop end
 		function frame:GetTexture() return self.texture end
 		function frame:SetTexture(texture) self.texture = texture end
 		function frame:GetTextWidth() return self:GetStringWidth() end
 		function frame:GetMinMaxValues() return self.low, self.high end
-		function frame:GetFont() return "font.ttf", 12, "" end
+		function frame:SetFontObject(font) self.fontObject = font end
+		function frame:SetFont(path, size, flags) self.font = { path, size, flags } end
+		function frame:GetFont()
+			if type(self.fontObject) == "table" then return self.fontObject:GetFont() end
+			if self.font then return unpack(self.font) end
+			return "font.ttf", 12, ""
+		end
 		function frame:GetName() return name end
 		function frame:GetNormalTexture() return self end
 		frame.GetPushedTexture, frame.GetHighlightTexture = frame.GetNormalTexture, frame.GetNormalTexture
