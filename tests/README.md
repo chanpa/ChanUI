@@ -13,6 +13,10 @@ lua5.1 tests/social_columns.lua
 
 Use the development libraries in `Libs/`, or copy `LibStub`, `CallbackHandler-1.0` and `AceDB-3.0` from the `Libs/` directory of a packaged ChanUI release. You can also export each directory from its [packager source](../.pkgmeta) to the corresponding `Libs/` path with `svn export`. The Profile copy regression used LibStub 2, CallbackHandler 8 and AceDB 33.
 
+```sh
+lua5.1 tests/guild_sync_consent.lua
+```
+
 Each simulated client loads its own libraries. Use `require("tests.allied_blacklist")` to access the fixtures without running that suite. Pass `{ realAceDB = true }` to `network:AddClient(name, options)` or as the fifth argument of `NewClient`. To test a reload, pass the table returned by `client:Logout()` as `options.savedVariables` when creating a fresh client.
 
 Run `lua5.1 tests/static_popups.lua` to check rendered dialog rows and simulated Accept clicks after edits, Profile operations, upgrades and two saved-variable reloads.

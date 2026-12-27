@@ -301,14 +301,46 @@ local function RequestRoster()
 	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 end
 
+function CUI:ClearGuildSyncConsent(profileName)
+	for _, profiles in pairs(self.db.global.guildSync) do
+		profiles[profileName] = nil
+	end
+end
+
 -- Keep one reusable event frame per feature. A transfer belongs to exactly
 -- one active Profile, player and guild, even if the Profile is copied in place.
 local function NewSession(config)
 	local session = {}
 	local state, watcher
 
+	-- AceDB copies the entire Profile, including any old grants bearing a
+	-- different Profile's name. Only explicit choices outside it are trusted.
+	local function ApprovedGuilds()
+		return CUI.db.global.guildSync[config.feature][CUI.db:GetCurrentProfile()]
+	end
+
+	function session.HasConsent(guild)
+		local guilds = guild and ApprovedGuilds()
+		return guilds ~= nil and guilds[guild] == true
+	end
+
+	function session.SetConsent(guild, enabled)
+		local profiles = CUI.db.global.guildSync[config.feature]
+		local profile = CUI.db:GetCurrentProfile()
+		local guilds = profiles[profile]
+		if enabled then
+			guilds = guilds or {}
+			guilds[guild] = true
+			profiles[profile] = guilds
+		elseif guilds then
+			guilds[guild] = nil
+			if not next(guilds) then profiles[profile] = nil end
+		end
+	end
+
 	local function Current()
 		return state and state.profile == CUI.db.profile and state.profileName == CUI.db:GetCurrentProfile()
+			and state.settings == CUI.db.profile[config.feature] and session.HasConsent(state.guild)
 			and state.guild == GuildIdentity() and state.player == PlayerKey(PlayerName())
 	end
 
@@ -345,11 +377,15 @@ local function NewSession(config)
 		end
 	end
 
-	function session.Update(settings, guild, consent, applyingProfile)
-		if not applyingProfile and settings.active and consent and Current() and state.settings == settings then return false end
+	function session.Update(applyingProfile)
+		local settings = CUI.db.profile[config.feature]
+		if applyingProfile then settings.guildSync = nil end -- Discard ambiguous legacy grants.
+		local guild = settings.active and GuildIdentity() or nil
+		local consent = session.HasConsent(guild)
+		if not applyingProfile and consent and Current() then return false end
 		local wasRunning = state ~= nil
 		Stop()
-		if not settings.active or not next(settings.guildSync) then return wasRunning end
+		if not settings.active or not ApprovedGuilds() then return wasRunning end
 
 		-- Listen for guild information even if it isn't available at login.
 		watcher = watcher or CreateFrame("Frame")
@@ -408,7 +444,7 @@ local function NewSession(config)
 end
 
 local session = NewSession({
-	prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
+	feature = "killOnSight", prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
 	serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
 	update = function() CUI:UpdateKillOnSightGuildSync() end,
 	statusChanged = function() CUI:RefreshKillOnSightGuildSyncControls() end,
@@ -427,17 +463,13 @@ function CUI:GetKillOnSightGuildContributions()
 	return session.Contributions()
 end
 
-local function HasConsent(settings, guild)
-	return guild and settings.guildSync[guild] == CUI.db:GetCurrentProfile()
-end
-
 function CUI:GetKillOnSightGuildSyncSettings()
 	local guild, name = GuildIdentity()
-	local settings = self.db.profile.killOnSight
+	local consent = session.HasConsent(guild)
 	local status = "Waiting for guild information."
 	if guild then status = "Guild sync is off." end
-	if HasConsent(settings, guild) then status = session.Status() end
-	return guild, name, HasConsent(settings, guild) == true, status
+	if consent then status = session.Status() end
+	return guild, name, consent, status
 end
 
 local function CanAct(view, guild, consent)
@@ -446,13 +478,12 @@ end
 
 function CUI:SetKillOnSightGuildSync(enabled, view)
 	local guild = GuildIdentity()
-	local settings = self.db.profile.killOnSight
-	if not settings.active or not CanAct(view, guild, HasConsent(settings, guild)) then return end
+	if not self.db.profile.killOnSight.active or not CanAct(view, guild, session.HasConsent(guild)) then return end
 	local withdrawals = self.db.char.kosWithdrawals
-	if not enabled and HasConsent(settings, guild) then
+	if not enabled and session.HasConsent(guild) then
 		withdrawals[guild] = not session.Withdraw() or nil
 	end
-	settings.guildSync[guild] = enabled and self.db:GetCurrentProfile() or nil
+	session.SetConsent(guild, enabled)
 	self:UpdateKillOnSightGuildSync()
 end
 
@@ -461,9 +492,7 @@ function CUI:KillOnSightGuildEntriesChanged()
 end
 
 function CUI:UpdateKillOnSightGuildSync(applyingProfile)
-	local settings = self.db.profile.killOnSight
-	local guild = GuildIdentity()
-	local changed = session.Update(settings, guild, HasConsent(settings, guild), applyingProfile)
+	local changed = session.Update(applyingProfile)
 	if changed and not applyingProfile then UpdateView() end
 end
 

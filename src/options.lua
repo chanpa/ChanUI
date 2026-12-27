@@ -1454,13 +1454,13 @@ local function InitializeProfileLists(profile)
 end
 
 local defaultOptions = {
+	global = { guildSync = { killOnSight = {}, blacklist = {} } },
 	char = { kosGuildCache = {}, kosWithdrawals = {} },
 	profile = {
 		killOnSight = {
 			active = false,
 			enabled = false,
 			entries = {},
-			guildSync = {},
 			deathPrompt = false,
 			alert = {
 				chat = true,
@@ -1472,7 +1472,7 @@ local defaultOptions = {
 				positioning = DefaultKillOnSightAlertPosition(),
 			},
 		},
-		blacklist = { active = false, sound = "", entries = {}, guildSync = {}, guildCache = {} },
+		blacklist = { active = false, sound = "", entries = {}, guildCache = {} },
 		moveFrames = { enabled = false, entries = {} },
 		staticPopup = { enabled = false },
 		gossip = {
@@ -1613,10 +1613,17 @@ function CUI:InitializeAce()
 	self.db.RegisterCallback(self, "OnProfileChanged", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileCopied", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileReset", "ProfileChanged")
+	self.db.RegisterCallback(self, "OnProfileDeleted", function(_, _, name)
+		self:ClearGuildSyncConsent(name)
+	end)
 end
 
 function CUI:ProfileChanged(event)
 	if event == "OnProfileReset" then InitializeProfileLists(self.db.profile) end
+	if event == "OnProfileCopied" or event == "OnProfileReset" then
+		-- OnProfileCopied supplies the source name. Revoke the active destination.
+		self:ClearGuildSyncConsent(self.db:GetCurrentProfile())
+	end
 	self:DiscardOptionsInputFocus()
 	CUI.optionsProfileContext = {}
 	self:ResetFramePlacementEditor()
