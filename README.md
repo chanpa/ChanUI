@@ -4,9 +4,11 @@ Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality
 
 Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
-Guild Sync shows your current guild and sharing status while Settings is open, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
+For social lists and Kill on Sight alerts, drag a slider and release to save, or type a number and press Enter or click away. The field shows the saved value after rounding and restores the previous number for invalid input. **Font Size** accepts 6 to 100. Position sliders span −1500 to 1500, and you can type offsets from −3000 to 3000. Beyond the slider’s reach, the thumb stays at the nearest end and the field shows the full offset.
 
-AceConfig users can also open **ChanUI** to change feature switches, appearance, alerts and profiles. You can manage the **Kill List**, **Allied-player Blacklist** and **Static Popups** in either window. Both use the active profile. Use `/cui` for Guild Sync and individual frame placements.
+Guild Sync shows your current guild and sharing status in both settings windows, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
+
+AceConfig users can also open **ChanUI** to change feature switches, appearance, alerts and profiles. You can manage the **Kill List**, **Allied-player Blacklist**, **Guild Sync** and **Static Popups** in either window. Both use the active profile. Use `/cui` for individual frame placements.
 
 ## Social lists
 

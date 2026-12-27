@@ -102,6 +102,7 @@ function UI.ResetPool(root)
 		if object:IsObjectType("EditBox") then
 			draftInputs[object] = nil
 			object:ClearFocus()
+			object.rangeBinding = nil
 			object.lastCursorY, object.cursorOffset, object.cursorHeight = nil, nil, nil
 		end
 		if object.optionsScripts then

@@ -30,9 +30,9 @@ local FRAME_PLACEMENT_ROW_COLORS = {
 
 local AddListRow = UI.AddListRow
 
-local function CreateNumberInput(parent, width, initialValue, onCommit, disabled)
+local function CreateNumberInput(parent, width, binding, onCommit, disabled)
 	local input = Frame(parent, "EditBox", "numberInput", "BackdropTemplate")
-	local committedValue = tonumber(initialValue) or 0
+	input.rangeBinding = binding
 	input:SetSize(width, 26)
 	input:SetAutoFocus(false)
 	input:SetFont(OPTIONS_FONT, 12, "")
@@ -42,25 +42,16 @@ local function CreateNumberInput(parent, width, initialValue, onCommit, disabled
 	input:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
 	input:SetBackdropColor(0.025, 0.035, 0.05, 1)
 	input:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
-	input:SetText(tostring(initialValue or 0))
-	input.SetValue = function(self, value)
-		committedValue = tonumber(value) or committedValue
-		self:SetText(tostring(value))
-	end
-	if disabled then input:Disable() else input:Enable() end
-	local function Commit(box)
+	input:SetEnabled(not disabled)
+	SetScript(input, "OnEnterPressed", function(box)
+		if box.rangeBinding == binding then box:ClearFocus() end
+	end)
+	SetScript(input, "OnEditFocusLost", function(box)
 		if disabled then return end
-		local value = tonumber(box:GetText())
-		if value then
-			if value ~= committedValue then onCommit(value) end
-			box:SetValue(value)
-		else
-			box:SetValue(committedValue)
-		end
-		box:ClearFocus()
-	end
-	SetScript(input, "OnEnterPressed", Commit)
-	SetScript(input, "OnEditFocusLost", Commit)
+		local text = box:GetText()
+		if issecretvalue and issecretvalue(text) then text = "" end
+		onCommit(tonumber(text))
+	end)
 	return input
 end
 
@@ -150,7 +141,8 @@ local function RefreshOptionsAfterInput(window, afterEdit)
 	if window.refreshing or not window:IsShown() then return end
 	if UI.DeferListRefresh(window, function() RefreshOptionsAfterInput(window) end, afterEdit) then return end
 	local focus = FocusedOptionsInput(window)
-	if not focus then
+	-- Range drafts survive a redraw unless the other view disabled or replaced the setting.
+	if not focus or focus.rangeBinding then
 		CUI:RefreshOptionsWindow()
 	elseif not window.refreshPending then
 		-- Let the editor commit normally and the click finish before recycling controls.
@@ -907,36 +899,56 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			slider:GetThumbTexture():SetColorTexture(0.9, 0.94, 1, 1)
 		end
 		local function Normalize(value)
-			value = math.max(minValue, math.min(maxValue, value))
+			if value <= minValue then return minValue end
+			if value >= maxValue then return maxValue end
 			local step = option.step or 1
 			value = minValue + math.floor(((value - minValue) / step) + 0.5) * step
 			return math.max(minValue, math.min(maxValue, value))
 		end
 		local numberInput
+		local context = CUI.optionsProfileContext
+		local function CanEdit()
+			return not isDisabled and numberInput.rangeBinding == info and context == CUI.optionsProfileContext
+		end
+		local function UpdateFill()
+			local fraction = high > low and (slider:GetValue() - low) / (high - low) or 0
+			bar:SetWidth(math.max(1, slider:GetWidth() * fraction))
+		end
+		local function RefreshRange()
+			-- Only the thumb and fill are constrained by the slider's soft limits.
+			local accepted = Get() or low
+			slider:SetValue(math.max(low, math.min(high, accepted)))
+			numberInput:SetText(tostring(accepted))
+			UpdateFill()
+		end
 		local function ApplyRange(value)
-			value = Normalize(value)
-			SetOption(info, value)
-			slider:SetValue(value)
-			if numberInput then numberInput:SetValue(value) end
+			if not CanEdit() then return end
+			if value and value > -math.huge and value < math.huge then
+				value = Normalize(value)
+				if value ~= Get() then SetOption(info, value) end
+			end
+			RefreshRange()
 		end
-		numberInput = CreateNumberInput(row, 64, Get() or low, function(value)
-			ApplyRange(value)
-		end, isDisabled)
+		numberInput = CreateNumberInput(row, 64, info, ApplyRange, isDisabled)
 		numberInput:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
-		local function UpdateValue(_, value)
-			bar:SetWidth(math.max(1, slider:GetWidth() * (value - low) / math.max(1, high - low)))
-			numberInput:SetValue(math.floor(value + 0.5))
-		end
-		SetScript(slider, "OnValueChanged", function(_, value)
-			UpdateValue(nil, value)
+		local preview
+		SetScript(slider, "OnValueChanged", function(_, value, isMouse)
+			UpdateFill()
+			if isMouse and CanEdit() then
+				preview = Normalize(value)
+				numberInput:SetText(tostring(preview))
+			end
 		end)
-		SetScript(slider, "OnSizeChanged", function()
-			UpdateValue(nil, slider:GetValue())
+		SetScript(slider, "OnSizeChanged", UpdateFill)
+		SetScript(slider, "OnMouseUp", function()
+			if preview then
+				ApplyRange(preview)
+				preview = nil
+			end
 		end)
-		SetScript(slider, "OnMouseUp", function() if not isDisabled then ApplyRange(slider:GetValue()) end end)
+		slider:SetEnabled(not isDisabled)
 		slider:EnableMouse(not isDisabled)
-		slider:SetValue(Get() or low)
-		UpdateValue(nil, slider:GetValue())
+		RefreshRange()
 	elseif option.type == "color" then
 		local swatch = MakeButton(row, "", 32, 24, function()
 			local r, g, b, a = Get()
@@ -1065,12 +1077,12 @@ function CUI:RefreshKillOnSightGuildSyncControls()
 	end
 end
 
-function CUI:RefreshBlacklistOptions(statusOnly)
-	if not statusOnly then UI.RefreshListRows(self.configOptions.args.blacklist.args.entries.args.rows.getListRows) end
+function CUI:RefreshBlacklistOptions()
+	UI.RefreshListRows(self.configOptions.args.blacklist.args.entries.args.rows.getListRows)
 	local window = VisibleOptionsPage("blacklist", "settings")
 	if window then
 		window.guildSyncControls.refresh()
-	elseif not statusOnly then
+	else
 		window = VisibleOptionsPage("blacklist", "entries")
 		if window and window.entries then window.entries.refresh() end
 	end
@@ -1137,14 +1149,24 @@ function CUI:RefreshOptionsWindow()
 	HideOptionsDropdown()
 	if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 	local scrollOffset = window.scroll:GetVerticalScroll()
+	local pageKey = window.activeTab .. "/" .. window.activeSubTab
+	local content = window.pages[pageKey]
+	-- A same-page rebuild clears focus while recycling controls. Only restore
+	-- a draft if the same field still edits the same enabled option.
+	local focus = content and content == window.content and FocusedOptionsInput(window)
+	local range = focus and focus.rangeBinding
+	local draft
+	if range then
+		draft = focus:GetText()
+		if issecretvalue and issecretvalue(draft) then draft = nil end
+		focus:SetScript("OnEditFocusLost", nil)
+	end
 	if window.content then
 		if window.content.blacklistEntries then UI.ResetPool(window.content.blacklistEntries) end
 		if self.killOnSightTableWidget then self.killOnSightTableWidget.frame:Hide() end
 		UI.ResetPool(window.content)
 		window.content:Hide()
 	end
-	local pageKey = window.activeTab .. "/" .. window.activeSubTab
-	local content = window.pages[pageKey]
 	if not content then
 		content = CreateFrame("Frame", nil, window.scrollChild)
 		content:SetPoint("TOPLEFT")
@@ -1456,6 +1478,10 @@ function CUI:RefreshOptionsWindow()
 	end
 	SetGuildSyncControls(window, guildSyncControls)
 	content:Show()
+	if draft and focus.rangeBinding and focus.rangeBinding.option == range.option and focus:IsEnabled() then
+		focus:SetText(draft)
+		focus:SetFocus()
+	end
 	UpdateOptionsScroll(window, content, scrollOffset)
 	local showingKillOnSightSettings = page.preview == true
 	if self.SetKillOnSightPreview and (showingKillOnSightSettings or window.showingKillOnSightSettings) then
