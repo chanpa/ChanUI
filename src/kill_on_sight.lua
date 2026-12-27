@@ -404,8 +404,7 @@ end
 
 -- Rank evidence the same way for active views and recent sounds. A GUID
 -- outweighs a first name. Only an existing view can break a tie.
-local function FindSighting(identity, unit)
-	local previous = unit and alertedUnits[unit]
+local function BestSighting(identity, active)
 	local match, best, ambiguous = nil, 0, false
 	local function Consider(sighting)
 		local strength = MatchStrength(sighting, identity)
@@ -415,14 +414,32 @@ local function FindSighting(identity, unit)
 			ambiguous = true
 		end
 	end
-	if unit then
+	if active then
 		for _, sighting in pairs(alertedUnits) do Consider(sighting) end
 	else
-		-- A conclusive read can also arrive after both views disappeared.
-		if identity.guid and identity.name and identity.realm then MergeSightings(identity) end
 		local now = GetTime()
 		for sighting, expires in pairs(soundCooldowns) do
 			if expires <= now then soundCooldowns[sighting] = nil else Consider(sighting) end
+		end
+	end
+	return match, best, ambiguous
+end
+
+local function CurrentSighting(identity, unit)
+	local previous = alertedUnits[unit]
+	local match, best, ambiguous = BestSighting(identity, true)
+	-- Before breaking a tie between live first names, check whether a
+	-- recent sound already identifies this opponent by GUID or full name.
+	if (match or previous) and best < QUALIFIED_NAME and (identity.guid or identity.realm) then
+		local recent, strength, tied = BestSighting(identity, false)
+		if strength >= QUALIFIED_NAME then
+			if tied then return nil, true end
+			identity = {
+				guid = identity.guid or recent.guid,
+				name = identity.name or recent.name,
+				realm = identity.realm or recent.realm,
+			}
+			match, best, ambiguous = BestSighting(identity, true)
 		end
 	end
 	if ambiguous then
@@ -430,15 +447,6 @@ local function FindSighting(identity, unit)
 		match = previous
 	end
 	if not match and previous and Compatible(previous, identity) then match = previous end
-	-- A name or slot alone cannot claim a returning opponent's GUID. Its
-	-- recent sound may still identify a different, no-longer-visible player.
-	if unit and match and best < QUALIFIED_NAME and (identity.guid or identity.realm) then
-		local now = GetTime()
-		for recent, expires in pairs(soundCooldowns) do
-			if expires > now and (MatchStrength(recent, identity) or 0) >= QUALIFIED_NAME
-				and not Compatible(recent, match) then return end
-		end
-	end
 	return match
 end
 
@@ -476,7 +484,7 @@ local function CheckNameplate(unit)
 		if not Compatible(alertedUnits[unit], identity) then alertedUnits[unit] = nil end
 		return
 	end
-	local sighting, ambiguous = FindSighting(identity, unit)
+	local sighting, ambiguous = CurrentSighting(identity, unit)
 	if sighting then
 		Observe(unit, sighting, identity)
 		return
@@ -493,9 +501,11 @@ local function CheckNameplate(unit)
 		or FindMatch(GetUnitGuild(unit), "guild")
 	if not entry then return end
 
-	sighting, ambiguous = FindSighting(identity)
-	if ambiguous then return end
-	sighting = sighting or identity
+	-- A conclusive read can also arrive after both views disappeared.
+	if identity.guid and identity.name and identity.realm then MergeSightings(identity) end
+	local recent, _, tied = BestSighting(identity, false)
+	if tied then return end
+	sighting = recent or identity
 	Observe(unit, sighting, identity)
 	local label = entry.type == "guild" and "Guild" or "Character"
 	if settings.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
