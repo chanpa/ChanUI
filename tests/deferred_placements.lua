@@ -256,6 +256,47 @@ local function LinkedReplacement()
 	CheckAnchor(env.Child, 2, "LEFT", env.Original, "RIGHT", 12, 8)
 end
 
+local function ReplacementChain(block)
+	local client, env, window = NewEditor()
+	env.Base, env.Current = Frame(env.UIParent), Frame(env.UIParent)
+	env.Middle = Frame(env.Base)
+	local first = Frame(env.Middle)
+	env.Child = first
+	Save(client, "Child", "Current")
+	Save(client, "Middle", "Child")
+	Save(client, "Base", "Middle")
+
+	env.Child = Frame(env.Middle)
+	env.Child:SetPoint("RIGHT", env.UIParent, "LEFT", -9, 8)
+	if block == "combat" then client.combat, env.UIParent.protected = true, true end
+	if block == "restricted" then env.UIParent.restricted = true end
+	client:Fire("ADDON_LOADED", "Replacement")
+	if block then
+		CheckAnchor(first, 1, "CENTER", env.Current, "CENTER", 0, 0)
+		CheckAnchor(env.Middle, 1, "CENTER", first, "CENTER", 0, 0)
+		CheckAnchor(env.Base, 1, "CENTER", env.Middle, "CENTER", 0, 0)
+		CheckRow(window, "Base", "Middle", block == "combat" and "Waiting for combat to end"
+			or "Restore blocked by restricted frame")
+		client.combat, env.UIParent.restricted = false, false
+		client:Fire(block == "combat" and "PLAYER_REGEN_ENABLED" or "PLAYER_ENTERING_WORLD")
+	end
+	CheckAnchor(first, 1, "TOP", env.Middle, "BOTTOM", 1, 2)
+	CheckAnchor(env.Child, 1, "CENTER", env.Current, "CENTER", 0, 0)
+	CheckAnchor(env.Middle, 1, "CENTER", env.Child, "CENTER", 0, 0)
+	CheckAnchor(env.Base, 1, "CENTER", env.Middle, "CENTER", 0, 0)
+	CheckRow(window, "Child", "Current", "Applied")
+	CheckRow(window, "Middle", "Child", "Applied")
+	CheckRow(window, "Base", "Middle", "Applied")
+	SetMaster(client, false)
+	CheckAnchor(env.Child, 1, "TOP", env.Middle, "BOTTOM", 1, 2)
+	CheckAnchor(env.Child, 2, "RIGHT", env.UIParent, "LEFT", -9, 8)
+	CheckAnchor(env.Middle, 1, "TOP", env.Base, "BOTTOM", 1, 2)
+	CheckAnchor(env.Base, 1, "TOP", env.UIParent, "BOTTOM", 1, 2)
+end
+
+ReplacementChain()
+ReplacementChain("combat")
+ReplacementChain("restricted")
 for _, action in ipairs({ "edit", "remove", "disable", "switch", "copy", "reset" }) do SupersededInCombat(action) end
 for _, protected in ipairs({ "Child", "Current", "Original", "Target" }) do ProtectedAnchor(protected) end
 LinkedReplacement()
