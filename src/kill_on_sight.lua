@@ -426,11 +426,20 @@ local function FindSighting(identity, unit)
 		end
 	end
 	if ambiguous then
-		if previous and MatchStrength(previous, identity) == best then return previous end
-		return nil, true
+		if not previous or MatchStrength(previous, identity) ~= best then return nil, true end
+		match = previous
 	end
-	if match then return match end
-	if previous and Compatible(previous, identity) then return previous end
+	if not match and previous and Compatible(previous, identity) then match = previous end
+	-- A name or slot alone cannot claim a returning opponent's GUID. Its
+	-- recent sound may still identify a different, no-longer-visible player.
+	if unit and match and best < QUALIFIED_NAME and (identity.guid or identity.realm) then
+		local now = GetTime()
+		for recent, expires in pairs(soundCooldowns) do
+			if expires > now and (MatchStrength(recent, identity) or 0) >= QUALIFIED_NAME
+				and not Compatible(recent, match) then return end
+		end
+	end
+	return match
 end
 
 local function Observe(unit, sighting, identity)
