@@ -175,17 +175,23 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 	local hasGuild = IsReadable(guild) and Trim(guild) ~= "" and not (guildEntry and guildEntry.personal)
 	if not hasCharacter and not hasGuild then return end
 
+	local context = CUI.optionsProfileContext
+	local function Add(name, kind)
+		if context == CUI.optionsProfileContext and CUI.db.profile.killOnSight.active then
+			CUI:AddKillOnSightEntry(name, kind)
+		end
+	end
 	rootDescription:CreateDivider()
 	if hasCharacter then
 		local classColorHex = GetClassColorHex(UnitClass, unit) or "ffffff"
 		local characterLabel = CUI:FormatContextMenuLabel(string.format("Add |cff%s%s|r to Kill on Sight", classColorHex, name))
 		rootDescription:CreateButton(characterLabel, function()
-			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(characterName, "character") end
+			Add(characterName, "character")
 		end)
 	end
 	if hasGuild then
 		rootDescription:CreateButton(CUI:FormatContextMenuLabel("Add Guild to Kill on Sight"), function()
-			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(guild, "guild") end
+			Add(guild, "guild")
 		end)
 	end
 end
