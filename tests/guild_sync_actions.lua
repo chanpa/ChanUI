@@ -132,6 +132,25 @@ local function ReboundSwitch(feature)
 	local window = OpenWindow(player)
 	player.addon:SelectOptionsTab(feature.key, "settings")
 
+	-- Identical captions must not turn a late guild event into consent.
+	player.guild = second
+	window:Click(window:Sibling(feature.label, "Button"))
+	network:Advance(20)
+	Equal(feature.reason(peer), nil, "The guild ID matters even before a rebind")
+	assert(not window:Sibling(feature.label, "Button").mark:IsShown())
+	ChangeGuild(player, first)
+	player.addon:RefreshOptionsWindow()
+
+	-- A queued handler must also expire on rebind even if membership changes back.
+	local original = window:Sibling(feature.label, "Button")
+	local delayed = original:GetScript("OnClick")
+	ChangeGuild(player, second)
+	player.addon:RefreshOptionsWindow()
+	player.guild = first
+	delayed(original, "LeftButton", false)
+	assert(not Settings(player, feature).guildSync.args.enabled.get(), "A retired handler cannot revive an earlier decision")
+	player.addon:RefreshOptionsWindow()
+
 	local function PressThen(change, why)
 		local release = window:Press(window:Sibling(feature.label, "Button"))
 		change()

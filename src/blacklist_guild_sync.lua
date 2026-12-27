@@ -70,18 +70,16 @@ function CUI:GetBlacklistGuildSyncSettings()
 end
 
 function CUI:SetBlacklistGuildSync(enabled, view)
-	local guild = Transport.GuildIdentity()
-	if not self.db.profile.blacklist.active or not Transport.CanAct(view, guild, session.HasConsent(guild)) then return end
+	local guild = session.GuildForAction(view)
+	if not guild or not self.db.profile.blacklist.active then return end
 	session.SetConsent(guild, enabled)
 	self:UpdateBlacklist()
 end
 
 function CUI:PurgeBlacklistGuildContributions(view)
-	local guild = Transport.GuildIdentity()
-	local settings = self.db.profile.blacklist
-	local consent = session.HasConsent(guild)
-	if consent or not Transport.CanAct(view, guild, consent) then return end
-	settings.guildCache[guild] = nil
+	local guild, consent = session.GuildForAction(view)
+	if not guild or consent then return end
+	self.db.profile.blacklist.guildCache[guild] = nil
 	self:BlacklistEntriesChanged(true)
 	self:RefreshBlacklistOptions()
 end

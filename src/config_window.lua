@@ -581,15 +581,19 @@ end
 
 -- A pooled button can be rebound between mouse-down and OnClick. Keep the
 -- press on the button so replacing its scripts cannot redirect a held click.
-local function BindLiveAction(button, controls, action)
-	local view = controls.view
+local function BindLiveAction(button, view, action)
 	SetScript(button, "OnMouseDown", function(_, key)
 		if key == "LeftButton" then button.pressedView = view end
 	end)
 	SetScript(button, "OnClick", function()
-		local pressed = button.pressedView
-		button.pressedView = nil
-		if view == controls.view and (not pressed or pressed == view) then action() end
+		local window = CUI.optionsWindow
+		local controls = window.guildSyncControls
+		if not controls or not window:IsShown() then return end
+		if view == controls.view then
+			local pressed = button.pressedView
+			button.pressedView = nil
+			if not pressed or pressed == view then action() end
+		end
 		controls.refresh()
 	end)
 end
@@ -669,7 +673,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		local function RefreshToggle()
 			if refreshControls then
 				info.view = refreshControls.view
-				BindLiveAction(toggle, refreshControls, Toggle)
+				BindLiveAction(toggle, info.view, Toggle)
 			end
 			local checked = not not Get()
 			isDisabled = IsDisabled()
@@ -802,7 +806,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		if refreshControls then
 			local function RefreshAction()
 				info.view = refreshControls.view
-				BindLiveAction(button, refreshControls, Execute)
+				BindLiveAction(button, info.view, Execute)
 				button:SetEnabled(not IsDisabled())
 			end
 			RefreshAction()

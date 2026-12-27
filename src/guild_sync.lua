@@ -324,6 +324,16 @@ local function NewSession(config)
 		return guilds ~= nil and guilds[guild] == true
 	end
 
+	-- A click can precede the guild event. Check the identity again before
+	-- changing consent, sending a withdrawal or clearing received reports.
+	function session.GuildForAction(view)
+		local guild = GuildIdentity()
+		if not guild then return end
+		local consent = session.HasConsent(guild)
+		if view and (view.guild ~= guild or view.profile ~= CUI.optionsProfileContext or view.enabled ~= consent) then return end
+		return guild, consent
+	end
+
 	function session.SetConsent(guild, enabled)
 		local profiles = CUI.db.global.guildSync[config.feature]
 		local profile = CUI.db:GetCurrentProfile()
@@ -472,15 +482,11 @@ function CUI:GetKillOnSightGuildSyncSettings()
 	return guild, name, consent, status
 end
 
-local function CanAct(view, guild, consent)
-	return guild and (not view or (view.guild == guild and view.profile == CUI.optionsProfileContext and view.enabled == consent))
-end
-
 function CUI:SetKillOnSightGuildSync(enabled, view)
-	local guild = GuildIdentity()
-	if not self.db.profile.killOnSight.active or not CanAct(view, guild, session.HasConsent(guild)) then return end
+	local guild, consent = session.GuildForAction(view)
+	if not guild or not self.db.profile.killOnSight.active then return end
 	local withdrawals = self.db.char.kosWithdrawals
-	if not enabled and session.HasConsent(guild) then
+	if not enabled and consent then
 		withdrawals[guild] = not session.Withdraw() or nil
 	end
 	session.SetConsent(guild, enabled)
@@ -498,7 +504,6 @@ end
 
 CUI.GuildSyncTransport = {
 	GuildIdentity = GuildIdentity,
-	CanAct = CanAct,
 	Encode = Encode,
 	Decode = Decode,
 	NewSession = NewSession,

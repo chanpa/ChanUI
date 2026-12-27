@@ -4,7 +4,7 @@ Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality
 
 Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
-Both Guild Sync switches and **Purge received entries** apply to the guild shown in Settings and the active profile. If the guild or profile changes while you click, ChanUI updates the controls and leaves your choices and reports alone. Check the guild name before clicking again.
+Both Guild Sync switches and **Purge received entries** apply to the guild shown in Settings and the active profile. If the guild or profile changes while you click, ChanUI ignores that click and refreshes the controls. Check the guild name before clicking again.
 
 ## Social lists
 
