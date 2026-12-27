@@ -341,4 +341,19 @@ local function PendingProfileInput()
 	Equal(Control("profiles.new").editbox:GetText(), "", "The new Profile starts with an empty editor")
 end
 PendingProfileInput()
+
+local function CommittedNumber(path, text, accepted)
+	client:SelectDialog("killOnSight")
+	addon:SelectOptionsTab("killOnSight", "settings")
+	local box = Control(path).editbox
+	box:SetFocus()
+	box:SetText(text)
+	box:GetScript("OnEnterPressed")(box)
+	client:UpdateDialog()
+	Equal(tonumber(Control(path).editbox:GetText()), accepted, "AceConfig shows the accepted value after Enter")
+	Equal(Control(path):GetValue(), accepted, "The committed number cannot become a draft on refresh")
+end
+CommittedNumber("killOnSight.alerts.positioning.relX", "2300", 2300)
+CommittedNumber(kosSize, "100", 100)
+CommittedNumber(kosSize, "999", 100)
 print("AceConfig settings checks passed")
