@@ -44,7 +44,6 @@ local session = Transport.NewSession({
 	update = function()
 		if CUI:UpdateBlacklistGuildSync() then CUI:RefreshBlacklistOptions() end
 	end,
-	statusChanged = function() CUI:RefreshBlacklistOptions(true) end,
 })
 
 function CUI:GetBlacklistGuildContributions()

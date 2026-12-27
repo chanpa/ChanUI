@@ -1150,7 +1150,10 @@ local function GetGuildSyncOptions(config)
 		enabled = {
 			type = "toggle", name = config.label, desc = config.desc, order = 1,
 			get = function(info) return View(info).enabled end,
-			set = function(info, enabled) config.set(CUI, enabled, View(info)) end,
+			set = function(info, enabled)
+				config.set(CUI, enabled, View(info))
+				CUI:RefreshGuildSyncDisplays()
+			end,
 			disabledReason = function(info) return View(info).guild and config.master or "guild information" end,
 			disabled = function(info)
 				local view = View(info)
@@ -1169,13 +1172,125 @@ local function GetGuildSyncOptions(config)
 				local view = View(info)
 				return not view.guild or view.enabled
 			end,
-			func = function(info) config.purge(CUI, View(info)) end,
+			func = function(info)
+				config.purge(CUI, View(info))
+				CUI:RefreshGuildSyncDisplays()
+			end,
 		}
 	end
 	return {
 		type = "group", name = "Guild Sync", section = true, order = config.order,
-		standaloneOnly = true, getView = ReadView, args = args,
+		getView = ReadView, guildChanged = config.guildChanged, args = args,
 	}
+end
+
+-- Keep these controls in a separate AceGUI pool. A guild event can refresh
+-- them in place without releasing the other controls or their focused drafts.
+local function RegisterGuildSyncWidget(kind)
+	local widgetType = "ChanUIGuildSync" .. kind
+	if not AceGUI:GetWidgetVersion(widgetType) then
+		AceGUI:RegisterWidgetType(widgetType, function()
+			local widget = AceGUI:Create(kind)
+			widget.type = widgetType
+			-- AceGUI toggles on mouse-up and activates a button on click. Only
+			-- forward the gesture if the original decision is still on screen.
+			if kind ~= "Label" then
+				local frame = widget.frame
+				local action = kind == "CheckBox" and "OnMouseUp" or "OnClick"
+				local down, activate = frame:GetScript("OnMouseDown"), frame:GetScript(action)
+				frame:SetScript("OnMouseDown", function(...)
+					widget.pressedView = widget.info and widget.info.view
+					if down then down(...) end
+				end)
+				frame:SetScript(action, function(...)
+					local pressed = widget.pressedView
+					widget.pressedView = nil
+					if widget.info and widget.info.view == pressed then activate(...) end
+				end)
+			end
+			function widget:SetCustomData(info)
+				local first = not next(info.widgets)
+				self.info = info
+				info.widgets[self] = true
+				if first then
+					-- Tab selection can reuse an earlier options table.
+					info.refresh(true)
+					CUI:SetGuildSyncObserver(info, info.refresh)
+				end
+			end
+			function widget:OnRelease()
+				local info = self.info
+				if not info then return end
+				self.info, self.pressedView = nil, nil
+				info.widgets[self] = nil
+				if not next(info.widgets) then CUI:SetGuildSyncObserver(info, nil) end
+			end
+			return widget
+		end, 1)
+	end
+	return widgetType
+end
+
+local SYNC_TOGGLE = RegisterGuildSyncWidget("CheckBox")
+local SYNC_STATUS = RegisterGuildSyncWidget("Label")
+local SYNC_PURGE = RegisterGuildSyncWidget("Button")
+
+local function AceGuildSyncOptions(group)
+	local info = { view = group.getView(), widgets = {} }
+	function info.refresh(binding)
+		local view, changed = group.getView(info.view)
+		if not changed then return end
+		local previous = info.view
+		info.view = view
+		-- AceConfig also shows retained reports while the list's master is off.
+		if not binding and previous.guild ~= view.guild and group.guildChanged then group.guildChanged() end
+		local resize
+		for widget in pairs(info.widgets) do
+			local height = widget.frame:GetHeight()
+			local option = widget:GetUserData("option")
+			if option.type == "description" then
+				widget:SetText(option.name())
+			else
+				if option.type == "toggle" then
+					widget:SetValue(option.get())
+					widget:SetDescription(option.desc())
+				end
+				widget:SetDisabled(option.disabled())
+			end
+			if widget.frame:GetHeight() ~= height and widget.parent then
+				-- Lay out the inline group and the following sections in its scroll frame.
+				resize = widget.parent.parent or widget.parent
+			end
+		end
+		if resize and not binding then resize:DoLayout() end
+	end
+	local enabled, status, purge = group.args.enabled, group.args.status, group.args.purge
+	local args = {
+		enabled = {
+			type = enabled.type, name = enabled.name, order = enabled.order, width = "full", descStyle = "inline",
+			dialogControl = SYNC_TOGGLE, arg = info,
+			desc = function()
+				if enabled.disabled(info) then return enabled.desc .. "\nRequires " .. enabled.disabledReason(info) end
+				return enabled.desc
+			end,
+			get = function() return enabled.get(info) end,
+			set = function(_, value) enabled.set(info, value) end,
+			disabled = function() return enabled.disabled(info) end,
+		},
+		status = {
+			type = status.type, order = status.order, dialogControl = SYNC_STATUS, arg = info,
+			name = function() return status.getText(info) end,
+		},
+	}
+	if purge then
+		args.purge = {
+			type = purge.type, name = purge.name, order = purge.order, width = "double",
+			dialogControl = SYNC_PURGE, arg = info,
+			disabled = function() return purge.disabled(info) end,
+			func = function() purge.func(info) end,
+		}
+	end
+	return { type = group.type, name = group.name, order = group.order, inline = true, args = args }
 end
 
 local function GetKillOnSightOptions()
@@ -1497,6 +1612,7 @@ local function GetBlacklistOptions()
 			desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
 			read = CUI.GetBlacklistGuildSyncSettings, set = CUI.SetBlacklistGuildSync,
 			purge = CUI.PurgeBlacklistGuildContributions,
+			guildChanged = function() CUI:RefreshBlacklistOptions() end,
 		}),
 	}
 end
@@ -1680,6 +1796,7 @@ local WINDOW_FIELDS = {
 }
 
 local function AceOption(option, parentDisabled)
+	if option.getView then return AceGuildSyncOptions(option) end
 	if option.standaloneOnly then return end
 	if option.getListRows then
 		return {

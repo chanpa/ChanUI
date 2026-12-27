@@ -6,9 +6,9 @@ Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a f
 
 For social lists and Kill on Sight alerts, drag a slider and release to save, or type a number and press Enter or click away. The field shows the saved value after rounding and restores the previous number for invalid input. **Font Size** accepts 6 to 100. Position sliders span −1500 to 1500, and you can type offsets from −3000 to 3000. Beyond the slider’s reach, the thumb stays at the nearest end and the field shows the full offset.
 
-Guild Sync shows your current guild and sharing status while Settings is open, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
+Guild Sync shows your current guild and sharing status in both settings windows, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
 
-AceConfig users can also open **ChanUI** to change feature switches, appearance, alerts and profiles. You can manage the **Kill List**, **Allied-player Blacklist** and **Static Popups** in either window. Both use the active profile. Use `/cui` for Guild Sync and individual frame placements.
+AceConfig users can also open **ChanUI** to change feature switches, appearance, alerts and profiles. You can manage the **Kill List**, **Allied-player Blacklist**, **Guild Sync** and **Static Popups** in either window. Both use the active profile. Use `/cui` for individual frame placements.
 
 ## Social lists
 
@@ -96,7 +96,9 @@ You get one reminder while a listed character stays in the group, even when you 
 
 On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a non-hostile player's unit context menu to prefill the form. This includes friendly cross-faction players. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
-On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. [Copying a profile](#profiles) pauses sharing in the destination. The entries page groups reports for each character and shows who contributed each one.
+On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. [Copying a profile](#profiles) pauses sharing in the destination.
+
+**Entries** groups reports by character. Both the reminder and the list show your personal reason first, if you have one, followed by guild reports ordered by contributor name.
 
 If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
 

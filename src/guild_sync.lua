@@ -313,9 +313,12 @@ end
 
 -- Settings may be visible before the first opt-in, with no transfer session.
 local observers, displayWatcher = {}
-local function RefreshGuildSyncDisplays(_, event, unit)
-	if IgnoreGuildUpdate(event, unit) then return end
+function CUI:RefreshGuildSyncDisplays()
 	for _, refresh in pairs(observers) do refresh() end
+end
+
+local function OnGuildDisplayEvent(_, event, unit)
+	if not IgnoreGuildUpdate(event, unit) then CUI:RefreshGuildSyncDisplays() end
 end
 
 function CUI:SetGuildSyncObserver(owner, refresh)
@@ -323,7 +326,7 @@ function CUI:SetGuildSyncObserver(owner, refresh)
 	observers[owner] = refresh
 	if not watching and refresh then
 		displayWatcher = displayWatcher or CreateFrame("Frame")
-		displayWatcher:SetScript("OnEvent", RefreshGuildSyncDisplays)
+		displayWatcher:SetScript("OnEvent", OnGuildDisplayEvent)
 		displayWatcher:RegisterEvent("PLAYER_GUILD_UPDATE")
 		displayWatcher:RegisterEvent("GUILD_ROSTER_UPDATE")
 	elseif watching and not next(observers) then
@@ -397,7 +400,7 @@ local function NewSession(config)
 		elseif event == "GUILD_ROSTER_UPDATE" then
 			RefreshRoster(state)
 		end
-		if state and hadRoster ~= (state.roster ~= nil) then config.statusChanged() end
+		if state and (state ~= previous or hadRoster ~= (state.roster ~= nil)) then CUI:RefreshGuildSyncDisplays() end
 	end
 
 	local function Stop()
@@ -448,7 +451,9 @@ local function NewSession(config)
 		state.ticker = C_Timer.NewTicker(1, function()
 			if running ~= state then return end
 			if not Current() then config.update() return end
+			local status = state.status
 			Tick(state)
+			if state == running and status ~= state.status then CUI:RefreshGuildSyncDisplays() end
 		end)
 		RequestRoster()
 		return true
@@ -479,7 +484,6 @@ local session = NewSession({
 	feature = "killOnSight", prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
 	serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
 	update = function() CUI:UpdateKillOnSightGuildSync() end,
-	statusChanged = function() CUI:RefreshKillOnSightGuildSyncControls() end,
 	cache = function(_, guild)
 		local caches = CUI.db.char.kosGuildCache
 		caches[guild] = caches[guild] or {}

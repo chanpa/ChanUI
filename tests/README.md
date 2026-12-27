@@ -23,7 +23,9 @@ lua5.1 tests/guild_sync_actions.lua
 lua5.1 tests/nearby_alerts.lua
 ```
 
-The Blacklist reminder checks follow chat and the selected sound through roster changes, restricted names and GUIDs, reason edits and Profile operations. On packaged Forever and Mainline builds, repeat the cross-faction party-to-raid transition and slot moves during an encounter with restricted identities. Check that you never receive a reminder about yourself and that a returning member triggers a fresh reminder.
+The Blacklist reminder checks follow chat and the selected sound through roster changes, restricted names and GUIDs, reason edits and Profile operations. They compare visible Entries with reminders after renames, replacement and empty guild lists, a pause with an offline author, purge, resume and guild changes.
+
+On packaged Forever and Mainline builds, repeat the cross-faction party-to-raid transition and slot moves during an encounter with restricted identities. Check that you never receive a reminder about yourself and that a returning member triggers a fresh reminder. Measure frame times separately with Entries closed, 500 personal reports and one listed party member. After the first reminder, compare 20 unchanged group updates on each revision, then open Entries and check all 500 rows in order. Record the client build, embedded library revisions and group size.
 
 The Nearby Alerts checks use `require("tests.nearby_client")()` to drive the standalone window, real AceDB and a controlled clock. They compare chat, sound and visible character and guild matches across overlapping views, restricted identity reads, replacements, returns just before and at five seconds, and Profile changes. On packaged Forever and Mainline builds, record `/dump GetBuildInfo()` and library revisions, enable Lua errors and reload. Check missing and changing targets, overlapping nameplates and an encounter with restricted data.
 
@@ -46,6 +48,8 @@ Run `lua5.1 tests/settings_dialog.lua` with the AceDB libraries above plus `AceD
 Run `lua5.1 tests/range_controls.lua` with the same libraries. It drives the standalone number fields and bounded sliders, checks AceConfig change notifications, and compares saved values with the alert preview and social list anchors. On both packaged clients at the intended UI scale, check Font Size with 999, type offsets of 2300 and −2300, resize and reopen, then drag back into range. Check field clipping, focus, first-click actions, Match Appearance and Profile changes during an edit.
 
 Run `lua5.1 tests/alert_preview.lua` with the same libraries. The simulated clock drives two matches two seconds apart. The checks compare visible text, font, colors, position, chat and sound at five and seven seconds, after navigation, when disabling alerts and when replacing a Profile. In packaged Forever and Mainline builds, repeat with real target changes while editing and resizing **Kill on Sight → Settings**. Check first-click edits, navigation, closing and reopening, and that only live matches produce chat or sound.
+
+Run `lua5.1 tests/guild_sync_dialog.lua` with the same libraries to check live guild status and sharing in both windows. The tests use pooled AceGUI controls, real Profile operations and simulated guildmates. On packaged clients, repeat with synthetic entries and consenting testers. Check delayed roster information, held clicks during guild or Profile changes, withdrawal, pause, purge with the master off and closing each window independently.
 
 Pass `{ realAceDB = true, beforeLoad = require("tests.ace_config") }` to a simulated client. Call `client:ReadDialog()` to validate all five registered groups, then `client.dialog:Open("ChanUI")` and `client:SelectDialog("socials")`. Use `client:DialogWidget("socials.enableFriendlist")` to get an actual AceGUI control and `client:UpdateDialog()` to process deferred registry notifications. Call `client.window:Open()` for the standalone window.
 
