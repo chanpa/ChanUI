@@ -1632,7 +1632,7 @@ local function AceOption(option, parentDisabled)
 		result.set = function(info, ...)
 			if context ~= CUI.optionsProfileContext then return end
 			option.set(info, ...)
-			if CUI.optionsWindow then CUI:RefreshOptionsSection(info and info[1]) end
+			if CUI.optionsWindow then CUI:RefreshOptionsSection(info and info[1], option.sidebarOnly) end
 		end
 	end
 	-- Keep the complete tab in AceConfigDialog's scroll frame. Mixing inline
@@ -1680,9 +1680,7 @@ function CUI:InitializeAce()
 	self.db.RegisterCallback(self, "OnProfileDeleted", function(_, _, name)
 		self:ClearGuildSyncConsent(name)
 		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
-		if self.optionsWindow and self.optionsWindow.activeTab == "profiles" then
-			self:RefreshOptionsSection("profiles")
-		end
+		if self.optionsWindow then self:RefreshOptionsSection("profiles") end
 	end)
 end
 

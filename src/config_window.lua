@@ -216,12 +216,12 @@ local function RefreshOptionsAfterInput(window, afterEdit)
 	end
 end
 
-function CUI:RefreshOptionsSection(section)
+function CUI:RefreshOptionsSection(section, sidebar)
 	local window = self.optionsWindow
 	if not window or not window:IsShown() then return end
 	if (not section or window.activeTab == section) and not window.entries then
 		RefreshOptionsAfterInput(window)
-	else
+	elseif sidebar then
 		-- An edit on another tab can still change a sidebar switch.
 		for _, switch in ipairs(window.switches) do switch:UpdateValue() end
 	end
@@ -837,7 +837,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		button.text = Font(button, 12, TEXT)
 		button:SetEnabled(not isDisabled)
 		if isDisabled then button.text:SetTextColor(unpack(MUTED)) end
-		local values = type(option.values) == "function" and option.values(info) or option.values or {}
+		local values = option.values or {}
+		if type(values) == "function" then values = values(info) or {} end
 		local optionsWindow = CUI.optionsWindow
 		local current = Get()
 		button.text:ClearAllPoints()
@@ -1451,8 +1452,8 @@ function CUI:RefreshOptionsWindow()
 				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
 				whileDead = true, hideOnEscape = true, timeout = 0,
 				OnAccept = function(_, data)
-					if CUI:IsCurrentProfileTarget(data) then db:DeleteProfile(data.name) end
-					RefreshProfileRows(data)
+					if not CUI:IsCurrentProfileTarget(data) then return RefreshProfileRows(data) end
+					db:DeleteProfile(data.name) -- OnProfileDeleted refreshes both views.
 				end,
 			}
 			self.profileDialogsCreated = true
