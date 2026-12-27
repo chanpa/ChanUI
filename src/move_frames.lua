@@ -241,11 +241,6 @@ function CUI:UpdateMoveFrames()
 		statuses[name] = "Anchor cycle"
 		local entry, state = active[name], moved[name]
 		if active[entry.destination] and not Apply(entry.destination) then
-			-- A blocked restore can itself depend on another moved frame.
-			-- Release each stale link back to the first safe original anchor.
-			if state and blockedRestores[state.relative] then
-				if not Restore(name, state) then return false end
-			end
 			retry[name] = retry[entry.destination]
 			statuses[name] = "Destination placement unavailable"
 			return false
@@ -276,6 +271,25 @@ function CUI:UpdateMoveFrames()
 		return true
 	end
 
+	-- A combat edit can change the desired chain before the old one is
+	-- detached. Follow the actual links, independent of application order.
+	local function ReleaseBlockedLinks()
+		local more
+		repeat
+			more = false
+			for name, state in pairs(moved) do
+				if retry[name] and blockedRestores[state.relative] and not blockedRestores[state.frame] then
+					retry[name] = nil
+					if Restore(name, state) then
+						retry[name] = true
+					elseif blockedRestores[state.frame] then
+						more = true
+					end
+				end
+			end
+		until not more
+	end
+
 	-- A successful move or restore can break another frame's anchor cycle.
 	-- Only reconsider blocked frames, and only after completing a change.
 	while true do
@@ -286,6 +300,7 @@ function CUI:UpdateMoveFrames()
 			end
 		end
 		for name in pairs(active) do Apply(name) end
+		if next(blockedRestores) then ReleaseBlockedLinks() end
 		if not progress or not next(retry) then break end
 		for name in pairs(retry) do statuses[name] = nil end
 	end
