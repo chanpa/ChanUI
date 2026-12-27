@@ -4,6 +4,8 @@ Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality
 
 Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
+Both Guild Sync switches and **Purge received entries** apply to the guild shown in Settings and the active profile. If the guild or profile changes while you click, ChanUI ignores that click and refreshes the controls. Check the guild name before clicking again.
+
 ## Social lists
 
 Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Each list keeps its sorting, position and anchors. Edits carry over even while the matching list is disabled. Turning off Match Appearance keeps the last copied style.
@@ -64,7 +66,7 @@ Choose whether a match prints in chat, shows a center-screen alert, or plays a S
 https://github.com/user-attachments/assets/5f4176f5-7f3e-45e1-985f-d2471b944d83
 
 
-**Guild Sync** is optional for each profile and guild. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
+**Guild Sync** is optional for each profile and guild. [Copying a profile](#profiles) turns sharing off for the destination. When you enable it, ChanUI shares all of that profile’s personal KOS entries, author names, and reasons with your current guild through addon messages. Guildmates using sync see who added each target directly on its row. Expand it to see each contributor’s reason. Older entries show **Original author unknown** because they were saved before ChanUI recorded authors.
 
 If ChanUI cannot read the complete guild roster, Settings shows **Waiting for the guild roster.** You can still see the last verified contributions. Updates resume once ChanUI can confirm guild membership.
 
@@ -76,14 +78,18 @@ Use the **Blacklist** switch in the `/cui` sidebar to get chat reminders about c
 
 On **Entries**, enter the full character name in one field. Use `Firstname Lastname` on WoW: Forever or `Charname-Realm` on Retail. You can also choose **CUI: Add to Allied-player Blacklist** from a non-hostile player's unit context menu to prefill the form. This includes friendly cross-faction players. Review the identity, add a reason if you like, and save. Use **Edit** or **Remove** to maintain your personal entries.
 
-On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. The entries page groups reports for each character and shows who contributed each one.
+On **Settings**, guild sync is off by default. Opting in shares your personal entries, character name, and reasons with your current guild. Consent is specific to the profile and guild, and separate from Kill on Sight. [Copying a profile](#profiles) pauses sharing in the destination. The entries page groups reports for each character and shows who contributed each one.
 
 If the guild roster is incomplete, sync waits for a complete roster before exchanging updates. Earlier reports remain available for reminders.
 
-Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears those local copies and preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
+Pausing guild sync keeps the last received entries available for reminders, including reports from offline guildmates. While paused, **Purge received entries** clears only the displayed guild’s local reports, even with the Blacklist switch off. It preserves your personal entries. Contributions are visible only while you belong to the guild that shared them. Resuming shares your current list, including deletions, and can fetch available lists again.
 
 ## Profiles
 
 Enter a name to create and switch to a profile. From each profile row, switch to it, copy it into the current profile, reset it to defaults, or delete it. Social list settings, tweaks, Kill on Sight entries, and Allied-player Blacklist entries are stored with the profile.
+
+**Copy into current** keeps personal entries, authors and reasons in the copy. Both Guild Sync switches turn off for every guild in the destination, even if it was already sharing. The source keeps its own choices. New, reset and recreated profiles also start private. Switching back to an untouched profile can resume sharing. Guildmates may still have earlier copies of your lists.
+
+**Upgrading from an older version?** Older sharing choices could travel with a copied profile. ChanUI keeps your entries and leaves those switches off until you opt in again. Review each list, then turn on Guild Sync under **Kill on Sight → Settings** or **Blacklist → Settings** for each profile and guild you want to share with.
 
 Switching, copying, or resetting a profile discards unsaved settings drafts and dismisses pending profile and frame placement confirmations. Save any edits you want to keep first.
