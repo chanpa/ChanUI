@@ -4,9 +4,9 @@ Chan UI adds customizable Friendlist and Guildlist panels, plus optional quality
 
 Open the settings window with `/cui` or `/chanui`. Use the sidebar to select a feature or profile. Feature switches are off by default; turn on the features you want. If a Guild Sync switch is unavailable, the label beside it tells you which sidebar switch to enable or whether ChanUI is waiting for guild information.
 
-Guild Sync shows your current guild and sharing status while Settings is open, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
+Guild Sync shows your current guild and sharing status in both settings windows, even before your first opt-in or while sharing is paused. Both switches and **Purge received entries** apply to the displayed guild and active profile. If either changes while you click, ChanUI ignores that click. Check the updated guild name before clicking again. Sharing continues when you close Settings.
 
-AceConfig users can also open **ChanUI** to change feature switches, appearance, alerts and profiles. Both windows use the active profile and show the same changes. Use `/cui` for list editors, Guild Sync and individual frame placements.
+AceConfig users can also open **ChanUI** to change feature switches, appearance, alerts and profiles. In either window, open **Guild Sync** under **Kill on Sight** or **Allied-player Blacklist** to manage sharing for the active profile. Use `/cui` for list editors and individual frame placements.
 
 ## Social lists
 

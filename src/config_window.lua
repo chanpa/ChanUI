@@ -1112,11 +1112,11 @@ function CUI:RefreshKillOnSightGuildSyncControls()
 	end
 end
 
-function CUI:RefreshBlacklistOptions(statusOnly)
+function CUI:RefreshBlacklistOptions()
 	local window = VisibleOptionsPage("blacklist", "settings")
 	if window then
 		window.guildSyncControls.refresh()
-	elseif not statusOnly then
+	else
 		window = VisibleOptionsPage("blacklist", "entries")
 		if window and window.entries then window.entries.refresh() end
 	end
