@@ -1144,7 +1144,9 @@ local function GetGuildSyncOptions(config)
 		return view, changed
 	end
 	local function View(info)
-		return info and info.view or ReadView()
+		if not info then return ReadView() end
+		if not info.view then info.view = ReadView() end
+		return info.view
 	end
 	local args = {
 		enabled = {
@@ -1184,6 +1186,100 @@ local function GetGuildSyncOptions(config)
 	}
 end
 
+local function BindDialogButton(widget, event, getBinding)
+	local frame = widget.frame
+	UI.BindGesture(frame, event, getBinding, frame:GetScript(event), frame:GetScript("OnMouseDown"))
+end
+
+-- AceConfig asks for the new options before releasing the old controls.
+-- Carry only the focused field through that refresh, keyed by its schema
+-- entry and Profile. Neither text nor focus belongs to the pooled widget.
+local dialogInputs = {}
+local function DialogInputBinding(option)
+	local binding = { source = option, context = CUI.optionsProfileContext }
+	local focus = GetCurrentKeyBoardFocus()
+	local previous = dialogInputs[focus]
+	if previous and previous.source == option and previous.context == binding.context then
+		local text = focus:GetText()
+		if not issecretvalue or not issecretvalue(text) then binding.text = text end
+	end
+	return binding
+end
+
+local function BindDialogInput(widget)
+	local box, release = widget.editbox, widget.OnRelease
+	function widget:SetCustomData(binding)
+		dialogInputs[box] = binding
+		if not self.disabled and binding.text and binding.context == CUI.optionsProfileContext then
+			box:SetText(binding.text)
+			UI.FocusWhenShown(self.frame, box)
+			binding.text = nil
+		end
+	end
+	function widget:OnRelease()
+		dialogInputs[box] = nil
+		self.frame:SetScript("OnShow", nil)
+		box:ClearFocus()
+		if release then release(self) end
+	end
+end
+
+-- Use ChanUI's own pools so no other addon's controls inherit our scripts.
+local function RegisterDialogControl(kind)
+	local widgetType = "ChanUI" .. kind
+	if not AceGUI:GetWidgetVersion(widgetType) then
+		AceGUI:RegisterWidgetType(widgetType, function()
+			local widget = AceGUI:Create(kind)
+			widget.type = widgetType
+			local function Binding()
+				return widget:GetUserData("option")
+			end
+			if kind == "Slider" then
+				BindDialogInput(widget)
+				-- AceGUI updates the bounded thumb, then submits the typed value.
+				-- End the draft before its synchronous dialog rebuild.
+				local enter = widget.editbox:GetScript("OnEnterPressed")
+				widget.editbox:SetScript("OnEnterPressed", function(box, ...)
+					box:ClearFocus()
+					enter(box, ...)
+				end)
+				local slider = widget.slider
+				UI.BindSlider(slider, Binding, slider:GetScript("OnValueChanged"), slider:GetScript("OnMouseUp"),
+					function() widget:SetValue(widget:GetValue()) end)
+			elseif kind == "EditBox" then
+				BindDialogInput(widget)
+				local button = widget.button
+				UI.BindGesture(button, "OnClick", Binding, button:GetScript("OnClick"))
+			elseif kind == "ColorPicker" then
+				UI.BindGesture(widget.frame, "OnClick", Binding, function(button)
+					if widget.disabled then return end
+					ColorPickerFrame:Hide()
+					ColorPickerFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+					ColorPickerFrame:SetFrameLevel(button:GetFrameLevel() + 10)
+					ColorPickerFrame:SetClampedToScreen(true)
+					UI.OpenColorPicker(button, widget.HasAlpha, function(...)
+						widget:SetColor(...)
+						widget:Fire(ColorPickerFrame:IsVisible() and "OnValueChanged" or "OnValueConfirmed", ...)
+					end, widget.r, widget.g, widget.b, widget.a)
+					AceGUI:ClearFocus()
+				end)
+				function widget:OnRelease() self.frame.colorBinding = nil end
+			else
+				BindDialogButton(widget, kind == "CheckBox" and "OnMouseUp" or "OnClick", Binding)
+			end
+			return widget
+		end, 1)
+	end
+	return widgetType
+end
+local DIALOG_CONTROLS = {
+	toggle = RegisterDialogControl("CheckBox"),
+	execute = RegisterDialogControl("Button"),
+	range = RegisterDialogControl("Slider"),
+	input = RegisterDialogControl("EditBox"),
+	color = RegisterDialogControl("ColorPicker"),
+}
+
 -- Keep these controls in a separate AceGUI pool. A guild event can refresh
 -- them in place without releasing the other controls or their focused drafts.
 local function RegisterGuildSyncWidget(kind)
@@ -1195,17 +1291,9 @@ local function RegisterGuildSyncWidget(kind)
 			-- AceGUI toggles on mouse-up and activates a button on click. Only
 			-- forward the gesture if the original decision is still on screen.
 			if kind ~= "Label" then
-				local frame = widget.frame
 				local action = kind == "CheckBox" and "OnMouseUp" or "OnClick"
-				local down, activate = frame:GetScript("OnMouseDown"), frame:GetScript(action)
-				frame:SetScript("OnMouseDown", function(...)
-					widget.pressedView = widget.info and widget.info.view
-					if down then down(...) end
-				end)
-				frame:SetScript(action, function(...)
-					local pressed = widget.pressedView
-					widget.pressedView = nil
-					if widget.info and widget.info.view == pressed then activate(...) end
+				BindDialogButton(widget, action, function()
+					return widget.info and widget.info.view
 				end)
 			end
 			function widget:SetCustomData(info)
@@ -1221,7 +1309,7 @@ local function RegisterGuildSyncWidget(kind)
 			function widget:OnRelease()
 				local info = self.info
 				if not info then return end
-				self.info, self.pressedView = nil, nil
+				self.info = nil
 				info.widgets[self] = nil
 				if not next(info.widgets) then CUI:SetGuildSyncObserver(info, nil) end
 			end
@@ -1236,14 +1324,16 @@ local SYNC_STATUS = RegisterGuildSyncWidget("Label")
 local SYNC_PURGE = RegisterGuildSyncWidget("Button")
 
 local function AceGuildSyncOptions(group)
-	local info = { view = group.getView(), widgets = {} }
+	-- AceConfig projects every tab, including hidden ones. Read the guild
+	-- only on first display and never invent a view for an unread action.
+	local info = { widgets = {} }
 	function info.refresh(binding)
 		local view, changed = group.getView(info.view)
 		if not changed then return end
 		local previous = info.view
 		info.view = view
 		-- AceConfig also shows retained reports while the list's master is off.
-		if not binding and previous.guild ~= view.guild and group.guildChanged then group.guildChanged() end
+		if not binding and previous and previous.guild ~= view.guild and group.guildChanged then group.guildChanged() end
 		local resize
 		for widget in pairs(info.widgets) do
 			local height = widget.frame:GetHeight()
@@ -1274,7 +1364,7 @@ local function AceGuildSyncOptions(group)
 				return enabled.desc
 			end,
 			get = function() return enabled.get(info) end,
-			set = function(_, value) enabled.set(info, value) end,
+			set = function(_, value) if info.view then enabled.set(info, value) end end,
 			disabled = function() return enabled.disabled(info) end,
 		},
 		status = {
@@ -1287,7 +1377,7 @@ local function AceGuildSyncOptions(group)
 			type = purge.type, name = purge.name, order = purge.order, width = "double",
 			dialogControl = SYNC_PURGE, arg = info,
 			disabled = function() return purge.disabled(info) end,
-			func = function() purge.func(info) end,
+			func = function() if info.view then purge.func(info) end end,
 		}
 	end
 	return { type = group.type, name = group.name, order = group.order, inline = true, args = args }
@@ -1612,7 +1702,7 @@ local function GetBlacklistOptions()
 			desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
 			read = CUI.GetBlacklistGuildSyncSettings, set = CUI.SetBlacklistGuildSync,
 			purge = CUI.PurgeBlacklistGuildContributions,
-			guildChanged = function() CUI:RefreshBlacklistOptions() end,
+			guildChanged = function() UI.RefreshListRows(GetBlacklistListRows) end,
 		}),
 	}
 end
@@ -1824,6 +1914,12 @@ local function AceOption(option, parentDisabled)
 		end
 	end
 	result.disabled = disabled
+	if not option.dialogControl and not option.multiline then
+		result.dialogControl = DIALOG_CONTROLS[option.type]
+		if (option.type == "input" or option.type == "range") and not option.arg then
+			result.arg = DialogInputBinding(option)
+		end
+	end
 	if type(option.set) == "function" then
 		local context = CUI.optionsProfileContext
 		result.set = function(info, ...)
@@ -1836,6 +1932,23 @@ local function AceOption(option, parentDisabled)
 	end
 	if option.dialogControl == "ChanUIDraftInput" then result.arg = UI.DraftBinding(option.set, result.set) end
 	if option.dialogControl == "ChanUIKillOnSightTable" then result.arg = FocusedReason() end
+	if option == CUI.configOptions.args.profiles and result.args then
+		-- AceDBOptions shares its original args across addons. Override only
+		-- this projection, before AceConfig can confirm a deletion by name.
+		local context, delete = CUI.optionsProfileContext, result.args.delete
+		delete.confirm, delete.confirmText = nil, nil
+		delete.set = function(_, name) CUI:ConfirmProfileAction("CHANUI_DELETE_PROFILE", name, context) end
+		result.args.reset.func = function()
+			CUI:ConfirmProfileAction("CHANUI_RESET_PROFILE", CUI.db:GetCurrentProfile(), context)
+		end
+		for _, name in ipairs({ "new", "choose", "copyfrom" }) do
+			local control = result.args[name]
+			local method = result.handler[control.set]
+			control.set = function(info, value)
+				if context == CUI.optionsProfileContext then method(result.handler, info, value) end
+			end
+		end
+	end
 	-- Keep the complete tab in AceConfigDialog's scroll frame. Mixing inline
 	-- controls and tree nodes leaves the inline controls above that frame.
 	if option.section then result.inline = true end
@@ -1887,14 +2000,19 @@ end
 
 -- A switch, copy or active reset replaces the context. Resetting an inactive
 -- Profile replaces just its saved table, even though its name stays the same.
-function CUI:IsCurrentProfileTarget(target)
-	return target.context == self.optionsProfileContext and type(target.profile) == "table"
-		and self.db.profiles[target.name] == target.profile
+local function IsCurrentProfileTarget(target)
+	return target.context == CUI.optionsProfileContext and type(target.profile) == "table"
+		and CUI.db.profiles[target.name] == target.profile
 end
 
-function CUI:ResetProfile(target)
-	if not self:IsCurrentProfileTarget(target) then return end
-	local db, name = self.db, target.name
+function CUI:ConfirmProfileAction(dialog, name, context)
+	local target = { name = name, profile = self.db.profiles[name], context = context }
+	if IsCurrentProfileTarget(target) then StaticPopup_Show(dialog, name, nil, target) end
+end
+
+local function ResetProfile(_, target)
+	if not IsCurrentProfileTarget(target) then return end
+	local db, name = CUI.db, target.name
 	if name == db:GetCurrentProfile() then
 		db:ResetProfile()
 	else
@@ -1902,10 +2020,26 @@ function CUI:ResetProfile(target)
 		-- intact and let AceDB supply its defaults on the next activation.
 		local profile = {}
 		InitializeProfileLists(profile)
-		self:ClearGuildSyncConsent(name)
+		CUI:ClearGuildSyncConsent(name)
 		db.profiles[name] = profile
+		if CUI.optionsWindow then CUI:RefreshOptionsSection("profiles") end
 	end
 end
+
+StaticPopupDialogs.CHANUI_RESET_PROFILE = {
+	text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
+	whileDead = true, hideOnEscape = true, timeout = 0,
+	OnAccept = ResetProfile,
+}
+
+StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
+	text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
+	whileDead = true, hideOnEscape = true, timeout = 0,
+	OnAccept = function(_, target)
+		if not IsCurrentProfileTarget(target) or target.name == CUI.db:GetCurrentProfile() then return end
+		CUI.db:DeleteProfile(target.name) -- OnProfileDeleted refreshes both views.
+	end,
+}
 
 function CUI:ProfileChanged(event)
 	if event == "OnProfileCopied" or event == "OnProfileReset" then

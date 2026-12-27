@@ -15,14 +15,7 @@ function CUI:NormalizeStaticPopupDialogs()
 	if type(saved) == "table" then
 		-- Old AceDB defaults could erase individual positions. Never infer a
 		-- permission from a gap, even if the Profile already has automation on.
-		local indices = {}
-		for index, name in pairs(saved) do
-			if type(index) == "number" and index > 0 and index % 1 == 0 and type(name) == "string" then
-				indices[#indices + 1] = index
-			end
-		end
-		table.sort(indices)
-		for _, index in ipairs(indices) do
+		for _, index in ipairs(self:SavedListIndices(saved, "string")) do
 			Recover(saved[index])
 		end
 	elseif type(saved) == "string" then

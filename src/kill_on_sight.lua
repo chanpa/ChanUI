@@ -175,17 +175,23 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 	local hasGuild = IsReadable(guild) and Trim(guild) ~= "" and not (guildEntry and guildEntry.personal)
 	if not hasCharacter and not hasGuild then return end
 
+	local context = CUI.optionsProfileContext
+	local function Add(name, kind)
+		if context == CUI.optionsProfileContext and CUI.db.profile.killOnSight.active then
+			CUI:AddKillOnSightEntry(name, kind)
+		end
+	end
 	rootDescription:CreateDivider()
 	if hasCharacter then
 		local classColorHex = GetClassColorHex(UnitClass, unit) or "ffffff"
 		local characterLabel = CUI:FormatContextMenuLabel(string.format("Add |cff%s%s|r to Kill on Sight", classColorHex, name))
 		rootDescription:CreateButton(characterLabel, function()
-			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(characterName, "character") end
+			Add(characterName, "character")
 		end)
 	end
 	if hasGuild then
 		rootDescription:CreateButton(CUI:FormatContextMenuLabel("Add Guild to Kill on Sight"), function()
-			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(guild, "guild") end
+			Add(guild, "guild")
 		end)
 	end
 end
@@ -321,29 +327,37 @@ local function ShowKillOnSightAlert(entry, label, characterName)
 	RenderAlert()
 end
 
-local function Compatible(sighting, guid, name, realm)
-	return (not guid or not sighting.guid or guid == sighting.guid)
-		and (not name or not sighting.name or name == sighting.name)
-		and (not realm or not sighting.realm or realm == sighting.realm)
+local function Compatible(sighting, identity)
+	return (not identity.guid or not sighting.guid or identity.guid == sighting.guid)
+		and (not identity.name or not sighting.name or identity.name == sighting.name)
+		and (not identity.realm or not sighting.realm or identity.realm == sighting.realm)
 end
 
-local function SameOpponent(sighting, guid, name, realm)
-	return Compatible(sighting, guid, name, realm)
-		and ((guid and guid == sighting.guid) or (name and name == sighting.name))
+local FIRST_NAME, QUALIFIED_NAME, GUID = 1, 2, 3
+local function MatchStrength(sighting, identity)
+	if not Compatible(sighting, identity) then return end
+	if identity.guid and identity.guid == sighting.guid then return GUID end
+	if identity.name and identity.name == sighting.name then
+		return identity.realm and identity.realm == sighting.realm and QUALIFIED_NAME or FIRST_NAME
+	end
 end
 
-local function FindCooldown(guid, name, realm)
-	local now = GetTime()
-	local match
-	for opponent, expires in pairs(soundCooldowns) do
-		if expires <= now then
-			soundCooldowns[opponent] = nil
-		elseif SameOpponent(opponent, guid, name, realm) then
-			if match then return nil, true end
-			match = opponent
+-- Disjoint name-only and GUID-only views can later prove to be one
+-- opponent. Coalesce only confirmed histories, preserving the later sound.
+local function MergeSightings(sighting)
+	for unit, other in pairs(alertedUnits) do
+		if other ~= sighting and (MatchStrength(other, sighting) or 0) >= QUALIFIED_NAME then
+			alertedUnits[unit] = sighting
 		end
 	end
-	return match
+	local latest = soundCooldowns[sighting]
+	for other, expires in pairs(soundCooldowns) do
+		if other ~= sighting and (MatchStrength(other, sighting) or 0) >= QUALIFIED_NAME then
+			latest = math.max(latest or 0, expires)
+			soundCooldowns[other] = nil
+		end
+	end
+	soundCooldowns[sighting] = latest
 end
 
 local function PlayKillOnSightSound(sighting)
@@ -388,27 +402,61 @@ GetUnitGuild = function(unit)
 	if ok then return ReadIdentity(guild) end
 end
 
-local function FindSighting(unit, guid, name, realm)
-	-- Prefer positive evidence across views to a slot with missing fields.
-	-- Never choose arbitrarily between two compatible namesakes.
-	local previous = alertedUnits[unit]
-	if previous and SameOpponent(previous, guid, name, realm) then return previous end
-	local match
-	for _, sighting in pairs(alertedUnits) do
-		if SameOpponent(sighting, guid, name, realm) then
-			if match and match ~= sighting then return nil, true end
-			match = sighting
+-- Rank evidence the same way for active views and recent sounds. A GUID
+-- outweighs a first name. Only an existing view can break a tie.
+local function BestSighting(identity, active)
+	local match, best, ambiguous = nil, 0, false
+	local function Consider(sighting)
+		local strength = MatchStrength(sighting, identity)
+		if strength and strength > best then
+			match, best, ambiguous = sighting, strength, false
+		elseif strength == best and sighting ~= match then
+			ambiguous = true
 		end
 	end
-	if match then return match end
-	if previous and Compatible(previous, guid, name, realm) then return previous end
+	if active then
+		for _, sighting in pairs(alertedUnits) do Consider(sighting) end
+	else
+		local now = GetTime()
+		for sighting, expires in pairs(soundCooldowns) do
+			if expires <= now then soundCooldowns[sighting] = nil else Consider(sighting) end
+		end
+	end
+	return match, best, ambiguous
 end
 
-local function Observe(unit, sighting, guid, name, realm)
-	sighting.guid = guid or sighting.guid
-	sighting.name = name or sighting.name
-	sighting.realm = realm or sighting.realm
+local function CurrentSighting(identity, unit)
+	local previous = alertedUnits[unit]
+	local match, best, ambiguous = BestSighting(identity, true)
+	-- Before breaking a tie between live first names, check whether a
+	-- recent sound already identifies this opponent by GUID or full name.
+	if (match or previous) and best < QUALIFIED_NAME and (identity.guid or identity.realm) then
+		local recent, strength, tied = BestSighting(identity, false)
+		if strength >= QUALIFIED_NAME then
+			if tied then return nil, true end
+			identity = {
+				guid = identity.guid or recent.guid,
+				name = identity.name or recent.name,
+				realm = identity.realm or recent.realm,
+			}
+			match, best, ambiguous = BestSighting(identity, true)
+		end
+	end
+	if ambiguous then
+		if not previous or MatchStrength(previous, identity) ~= best then return nil, true end
+		match = previous
+	end
+	if not match and previous and Compatible(previous, identity) then match = previous end
+	return match
+end
+
+local function Observe(unit, sighting, identity)
+	local complete = sighting.guid and sighting.name and sighting.realm
+	sighting.guid = identity.guid or sighting.guid
+	sighting.name = identity.name or sighting.name
+	sighting.realm = identity.realm or sighting.realm
 	alertedUnits[unit] = sighting
+	if not complete and sighting.guid and sighting.name and sighting.realm then MergeSightings(sighting) end
 end
 
 local function CheckNameplate(unit)
@@ -431,14 +479,14 @@ local function CheckNameplate(unit)
 		local ok, value = pcall(UnitGUID, unit)
 		if ok then guid = ReadIdentity(value) end
 	end
-	local firstName = name and name:lower()
+	local identity = { guid = guid, name = name and name:lower(), realm = realm }
 	if not opposing then
-		if not Compatible(alertedUnits[unit], guid, firstName, realm) then alertedUnits[unit] = nil end
+		if not Compatible(alertedUnits[unit], identity) then alertedUnits[unit] = nil end
 		return
 	end
-	local sighting, ambiguous = FindSighting(unit, guid, firstName, realm)
+	local sighting, ambiguous = CurrentSighting(identity, unit)
 	if sighting then
-		Observe(unit, sighting, guid, firstName, realm)
+		Observe(unit, sighting, identity)
 		return
 	end
 	alertedUnits[unit] = nil
@@ -453,10 +501,12 @@ local function CheckNameplate(unit)
 		or FindMatch(GetUnitGuild(unit), "guild")
 	if not entry then return end
 
-	sighting, ambiguous = FindCooldown(guid, firstName, realm)
-	if ambiguous then return end
-	sighting = sighting or {}
-	Observe(unit, sighting, guid, firstName, realm)
+	-- A conclusive read can also arrive after both views disappeared.
+	if identity.guid and identity.name and identity.realm then MergeSightings(identity) end
+	local recent, _, tied = BestSighting(identity, false)
+	if tied then return end
+	sighting = recent or identity
+	Observe(unit, sighting, identity)
 	local label = entry.type == "guild" and "Guild" or "Character"
 	if settings.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
 		DEFAULT_CHAT_FRAME:AddMessage(BuildKillOnSightMessage(entry, label, false, characterName))

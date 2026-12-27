@@ -241,6 +241,44 @@ local function LegacyApprovalsRequireConfirmation()
 	end
 end
 
+-- Simulate delivery of an old responder without assuming the client keeps
+-- an enemy menu open during a Profile change.
+local function EnemyMenuActions(tag)
+	local network, reporter, peer = Guildmates()
+	reporter.units.target = { "Scout", "HomeRealm" }
+	reporter.targetGuild = "Watch"
+	local function Capture()
+		local actions = {}
+		reporter.menus[tag](nil, {
+			CreateDivider = H.Noop,
+			CreateButton = function(_, _, callback) actions[#actions + 1] = callback end,
+		}, { unit = "target" })
+		Equal(#actions, 2, "Both enemy menu actions are available")
+		return function() for _, add in ipairs(actions) do add() end end
+	end
+	reporter:SwitchProfile("Second")
+	OptIn(reporter)
+	for _, replace in ipairs({
+		function() reporter:SwitchProfile("Default") end,
+		function() reporter:CopyProfile("Second") end,
+		function() reporter:ResetProfile() end,
+		function() reporter:SwitchProfile("Second") reporter:SwitchProfile("Default") end,
+	}) do
+		local stale = Capture()
+		replace()
+		OptIn(reporter)
+		stale()
+		network:Advance(30)
+		CheckPrivate(peer)
+		Equal(#reporter.addon:GetKillOnSightEntries(), 0, "A stale enemy action must not add either entry")
+	end
+	Capture()()
+	network:Advance(30)
+	Equal(#peer.addon:GetKillOnSightEntries(), 2, "Fresh character and guild actions reach the authorized peer")
+end
+
+EnemyMenuActions("MENU_UNIT_ENEMY_PLAYER")
+EnemyMenuActions("MENU_UNIT_TARGET")
 RevokedConsentCannotReturnByCopy(true, true)
 RevokedConsentCannotReturnByCopy(true, false)
 RevokedConsentCannotReturnByCopy(false, true)

@@ -125,7 +125,11 @@ end
 
 local function SetGuildSyncControls(window, controls)
 	window.guildSyncControls = controls
-	CUI:SetGuildSyncObserver(window, controls and controls.refresh)
+	if window.activeTab == "blacklist" and window.entries then
+		CUI:WatchBlacklistContributions(window, window.entries.refresh)
+	else
+		CUI:SetGuildSyncObserver(window, controls and controls.refresh)
+	end
 end
 
 local function FocusedOptionsInput(window)
@@ -531,23 +535,14 @@ local function AddPanelLegend(panel, text, accent)
 	return legend
 end
 
--- A pooled button can be rebound between mouse-down and OnClick. Keep the
--- press on the button so replacing its scripts cannot redirect a held click.
 local function BindLiveAction(button, view, action)
-	SetScript(button, "OnMouseDown", function(_, key)
-		if key == "LeftButton" then button.pressedView = view end
-	end)
-	SetScript(button, "OnClick", function()
+	UI.BindAction(button, function()
 		local window = CUI.optionsWindow
 		local controls = window.guildSyncControls
 		if not controls or not window:IsShown() then return end
-		if view == controls.view then
-			local pressed = button.pressedView
-			button.pressedView = nil
-			if not pressed or pressed == view then action() end
-		end
+		if view == controls.view then action() end
 		controls.refresh()
-	end)
+	end, true, view)
 end
 
 local function AddControlRow(parent, option, key, y, width, inheritedDisabled, refreshControls)
@@ -612,7 +607,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			edgeSize = 1,
 		})
 		local function Toggle() Set(not Get()) end
-		if not refreshControls then SetScript(toggle, "OnClick", Toggle) end
+		if not refreshControls then UI.BindAction(toggle, Toggle) end
 		local state = Font(row, 11, MUTED)
 		state:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
 		state:SetPoint("RIGHT", row, "RIGHT", -12, 0)
@@ -800,7 +795,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		local arrow = Font(button, 13, MUTED)
 		arrow:SetPoint("RIGHT", button, "RIGHT", -12, 0)
 		arrow:SetText("v")
-		SetScript(button, "OnClick", function()
+		UI.BindAction(button, function()
 			if row.menu then
 				row.menu:Hide()
 				return
@@ -875,7 +870,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			menu:Show()
 			choiceScroll:UpdateScrollChildRect()
 			choiceScroll:SetVerticalScroll(0)
-		end)
+		end, not isDisabled)
 	elseif option.type == "range" then
 		local slider = Frame(row, "Slider", "range", "BackdropTemplate")
 		slider:SetPoint("TOPLEFT", 12, -controlTop)
@@ -932,41 +927,25 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		numberInput = CreateNumberInput(row, 64, info, ApplyRange, isDisabled)
 		numberInput:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 		local preview
-		SetScript(slider, "OnValueChanged", function(_, value, isMouse)
+		UI.BindSlider(slider, function() return info end, function(_, value, isMouse)
 			UpdateFill()
 			if isMouse and CanEdit() then
 				preview = Normalize(value)
 				numberInput:SetText(tostring(preview))
 			end
-		end)
-		SetScript(slider, "OnSizeChanged", UpdateFill)
-		SetScript(slider, "OnMouseUp", function()
+		end, function()
 			if preview then
 				ApplyRange(preview)
 				preview = nil
 			end
-		end)
+		end, RefreshRange)
+		SetScript(slider, "OnSizeChanged", UpdateFill)
 		slider:SetEnabled(not isDisabled)
 		slider:EnableMouse(not isDisabled)
 		RefreshRange()
 	elseif option.type == "color" then
-		local swatch = MakeButton(row, "", 32, 24, function()
-			local r, g, b, a = Get()
-			local context = CUI.optionsProfileContext
-			local infoColor = {
-				r = r or 1, g = g or 1, b = b or 1, opacity = a or 1,
-				hasOpacity = option.hasAlpha,
-				swatchFunc = function()
-					if context ~= CUI.optionsProfileContext then return end
-					local nr, ng, nb = ColorPickerFrame:GetColorRGB()
-					SetOption(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha())
-				end,
-				cancelFunc = function(previous)
-					if context ~= CUI.optionsProfileContext then return end
-					if previous then SetOption(info, previous.r, previous.g, previous.b, previous.opacity) end
-				end,
-			}
-			ColorPickerFrame:SetupColorPickerAndShow(infoColor)
+		local swatch = MakeButton(row, "", 32, 24, function(button)
+			UI.OpenColorPicker(button, option.hasAlpha, function(...) SetOption(info, ...) end, Get())
 		end)
 		swatch:SetPoint("TOPLEFT", 12, -controlTop)
 		swatch:SetEnabled(not isDisabled)
@@ -1035,13 +1014,6 @@ local function VisibleOptionsPage(tab, subTab)
 	end
 end
 
-local function RefreshProfileRows(target)
-	-- A genuine Profile change has already rebuilt the page.
-	if target.context ~= CUI.optionsProfileContext then return end
-	local window = VisibleOptionsPage("profiles", "profiles")
-	if window then RefreshOptionsAfterInput(window) end
-end
-
 function CUI:FramePlacementStatusesChanged(changed)
 	local window = VisibleOptionsPage("tweaks", "moveFrames")
 	if not window then return end
@@ -1084,7 +1056,11 @@ function CUI:RefreshBlacklistOptions()
 		window.guildSyncControls.refresh()
 	else
 		window = VisibleOptionsPage("blacklist", "entries")
-		if window and window.entries then window.entries.refresh() end
+		if window and window.entries then
+			-- A first snapshot or purge changes whether membership needs watching.
+			self:WatchBlacklistContributions(window, window.entries.refresh)
+			window.entries.refresh()
+		end
 	end
 end
 
@@ -1297,9 +1273,6 @@ function CUI:RefreshOptionsWindow()
 		local db = self.db
 		local current = db:GetCurrentProfile()
 		local context = CUI.optionsProfileContext
-		local function Confirm(dialog, name)
-			StaticPopup_Show(dialog, name, nil, { name = name, profile = db.profiles[name], context = context })
-		end
 		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
 		controlsBody:ClearAllPoints()
 		controlsBody:SetPoint("TOPLEFT", controlsPanel, "TOPLEFT", 12, -18)
@@ -1367,12 +1340,12 @@ function CUI:RefreshOptionsWindow()
 						label = "Delete", width = 92,
 						baseColor = { 0.30, 0.10, 0.12, 1 }, hoverColor = { 0.48, 0.14, 0.16, 1 },
 						disabled = isCurrent,
-						onClick = function() Confirm("CHANUI_DELETE_PROFILE", profileName) end,
+						onClick = function() CUI:ConfirmProfileAction("CHANUI_DELETE_PROFILE", profileName, context) end,
 					},
 					{
 						label = "Reset", width = 82,
 						baseColor = { 0.22, 0.16, 0.12, 1 }, hoverColor = { 0.34, 0.23, 0.14, 1 },
-						onClick = function() Confirm("CHANUI_RESET_PROFILE", profileName) end,
+						onClick = function() CUI:ConfirmProfileAction("CHANUI_RESET_PROFILE", profileName, context) end,
 					},
 					{
 						label = "Copy into current", width = 154,
@@ -1395,25 +1368,6 @@ function CUI:RefreshOptionsWindow()
 		local profilesPanelHeight = 18 + profilesBody:GetHeight() + SECTION_BOTTOM_PADDING
 		profilesPanel:SetHeight(profilesPanelHeight)
 		content:SetHeight(profilesTop + profilesPanelHeight + 10)
-		if not self.profileDialogsCreated then
-			StaticPopupDialogs.CHANUI_RESET_PROFILE = {
-				text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
-				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(_, data)
-					CUI:ResetProfile(data)
-					RefreshProfileRows(data)
-				end,
-			}
-			StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
-				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
-				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(_, data)
-					if not CUI:IsCurrentProfileTarget(data) then return RefreshProfileRows(data) end
-					db:DeleteProfile(data.name) -- OnProfileDeleted refreshes both views.
-				end,
-			}
-			self.profileDialogsCreated = true
-		end
 	else
 		local context = NewContext(content, width, 0)
 		if page.forms then

@@ -114,6 +114,7 @@ function UI.ResetPool(root)
 		object:Hide()
 		object:ClearAllPoints()
 		object.actionBinding = nil
+		object.colorBinding = nil
 		object.optionsSlots.count = 0
 		used[index] = nil
 	end
@@ -142,19 +143,68 @@ function UI.Fill(frame, color)
 	return texture
 end
 
--- The same button can serve a different row or Profile by mouse-up. Keep
--- the pressed binding across recycling, without retaining its callback.
-function UI.BindAction(button, onClick, enabled)
-	local binding = onClick and {}
-	button.actionBinding = binding
-	UI.SetScript(button, "OnMouseDown", binding and function() button.pressedBinding = binding end)
-	UI.SetScript(button, "OnClick", binding and function(...)
-		if button.actionBinding ~= binding then return end
-		local pressed = button.pressedBinding
-		button.pressedBinding = nil
-		if not pressed or pressed == binding then return onClick(...) end
+-- A button can change rows or Profiles during a press. Keep the original
+-- binding on the frame through recycling, even when the scripts change.
+function UI.BindGesture(button, event, getBinding, activate, onPress)
+	UI.SetScript(button, "OnMouseDown", activate and function(...)
+		button.pressedBinding, button.pressedProfile = getBinding(), CUI.optionsProfileContext
+		if onPress then onPress(...) end
 	end)
+	UI.SetScript(button, event, activate and function(...)
+		local current = getBinding()
+		if not current then return end
+		local binding, profile = button.pressedBinding, button.pressedProfile
+		button.pressedBinding, button.pressedProfile = nil, nil
+		-- A keyboard click can arrive without a press. A mouse-up cannot.
+		if (event == "OnClick" and not profile) or (binding == current and profile == CUI.optionsProfileContext) then
+			return activate(...)
+		end
+	end)
+end
+
+function UI.BindSlider(slider, getBinding, changed, release, restore)
+	UI.BindGesture(slider, "OnMouseUp", getBinding, release, slider:GetScript("OnMouseDown"))
+	UI.SetScript(slider, "OnValueChanged", function(frame, value, isMouse)
+		if isMouse and (not slider.pressedBinding or slider.pressedBinding ~= getBinding()
+			or slider.pressedProfile ~= CUI.optionsProfileContext) then
+			return restore()
+		end
+		changed(frame, value, isMouse)
+	end)
+end
+
+function UI.BindAction(button, onClick, enabled, view)
+	local binding = onClick and (view or {})
+	button.actionBinding = binding
+	UI.BindGesture(button, "OnClick", function()
+		if button.actionBinding == binding then return binding end
+	end, onClick)
 	button:SetEnabled(enabled ~= false)
+end
+
+-- ColorPickerFrame can outlive the button that opened it. A new pick or a
+-- released control retires every callback, including opacity and Cancel.
+local activeColorBinding
+function UI.OpenColorPicker(button, hasAlpha, apply, r, g, b, a)
+	local context, binding = CUI.optionsProfileContext, {}
+	button.colorBinding, activeColorBinding = binding, binding
+	local function Current()
+		return context == CUI.optionsProfileContext and activeColorBinding == binding and button.colorBinding == binding
+	end
+	local function Update()
+		if not Current() then return end
+		local red, green, blue = ColorPickerFrame:GetColorRGB()
+		apply(red, green, blue, hasAlpha and ColorPickerFrame:GetColorAlpha() or 1)
+	end
+	ColorPickerFrame:SetupColorPickerAndShow({
+		r = r, g = g, b = b, opacity = a or 1, hasOpacity = hasAlpha,
+		swatchFunc = Update, opacityFunc = Update,
+		cancelFunc = function()
+			if not Current() then return end
+			button.colorBinding = nil
+			apply(r, g, b, a or 1)
+		end,
+	})
 end
 
 local BUTTON_STYLES = {

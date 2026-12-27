@@ -308,6 +308,106 @@ local function RestrictedTokens()
 	Equal(#client.messages, 2, "A later scan can confirm the nameplate left")
 end
 
+local function ConvergingViews(guidFirst, revealEarly)
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Update(unit, player)
+		client.units[unit] = player
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+	local byName = { "Scout", "North", client.secret, guild = "Sentinels" }
+	local byGuid = { client.secret, client.secret, "Player-1", guild = "Sentinels" }
+	local full = { "Scout", "North", "Player-1", guild = "Sentinels" }
+	Update("target", guidFirst and byGuid or byName)
+	client:Advance(1)
+	Update("focus", guidFirst and byName or byGuid)
+	if revealEarly then
+		Update("target", full)
+		Update("focus", full)
+	end
+	Equal(#client.messages, 2, "Revealing the same identity does not replay either view")
+	Update("target")
+	Update("focus")
+	client:Advance(1)
+	Update("target", full)
+	Equal(#client.messages, 3, "The confirmed opponent can return before the sound deadline")
+	Contains(client:AlertText(), "Scout North", "A fresh sighting restores the visual warning")
+	Equal(#client.sounds, 2, "Converging identities retain the original sounds")
+	Update("target")
+	client:Advance(3)
+	Update("target", full)
+	Equal(#client.sounds, 2, "The later of the two deadlines is retained")
+	Update("target")
+	client:Advance(1)
+	Update("target", full)
+	Equal(#client.sounds, 3, "The player can sound again when the later deadline expires")
+end
+
+local function NamesakeAcrossViews()
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Update(unit, realm, guid)
+		client.units[unit] = realm and { "Scout", realm, guid, guild = "Sentinels" }
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+	Update("target", "North", client.secret)
+	Update("focus", "South", "Player-2")
+	client:Advance(5)
+	Update("target", client.secret, "Player-2")
+	Update("focus")
+	Update("target", "South", "Player-2")
+	Equal(#client.messages, 2, "A GUID on focus identifies South despite the target's matching first name")
+	Equal(#client.sounds, 2, "A continuously visible namesake does not replay the sound")
+	Equal(client:AlertText(), nil, "Revealing South's qualifier does not restart the visual alert")
+	Update("target", "North", "Player-1")
+	Equal(#client.messages, 3, "The original North can return independently")
+end
+
+local function ReturningNamesakeBesideLiveTarget(northFirst, eastVisible)
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Update(unit, realm, guid)
+		client.units[unit] = realm and { "Scout", realm, guid, guild = "Sentinels" }
+		client:Fire("UNIT_NAME_UPDATE", unit)
+	end
+	if northFirst then Update("target", "North", client.secret) end
+	Update("focus", "South", "Player-2")
+	if not northFirst then Update("target", "North", client.secret) end
+	if eastVisible then Update("mouseover", "East", client.secret) end
+	Update("focus")
+	client:Advance(1)
+	Update("focus", client.secret, "Player-2")
+	local opponents = eastVisible and 3 or 2
+	Equal(#client.messages, opponents + 1, "The returning South GUID outweighs all live first names")
+	client:Advance(5)
+	Update("focus", "South", "Player-2")
+	Update("target", "North", "Player-1")
+	if eastVisible then Update("mouseover", "East", "Player-3") end
+	Equal(#client.messages, opponents + 1, "Revealing the full identities does not restart the warning")
+	Equal(#client.sounds, opponents, "All namesakes keep independent sound histories")
+end
+
+local function ReturningNamesake()
+	local client = NewClient()
+	assert(client.addon:AddKillOnSightEntry("Sentinels", "guild"))
+	Monitor(client)
+	local function Target(realm, guid)
+		client.units.target = realm and { "Scout", realm, guid, guild = "Sentinels" }
+		client:Fire("PLAYER_TARGET_CHANGED")
+	end
+	Target("North", client.secret)
+	Target("South", "Player-2")
+	Target()
+	Target(client.secret, "Player-2")
+	Equal(#client.messages, 3, "A confirmed returning GUID outweighs a compatible first-name cooldown")
+	Equal(#client.sounds, 2, "The returning namesake keeps the correct deadline")
+	Target("North", "Player-1")
+	Equal(#client.sounds, 2, "The other namesake keeps its own deadline")
+end
+
 local function Activation()
 	local client = NewClient()
 	client.units.target = { "Scout", "North", "Player-1", guild = "Sentinels" }
@@ -359,6 +459,14 @@ ReturnWithNewEvidence()
 PartialReplacement()
 AmbiguousNamesake()
 ConflictingViews()
+NamesakeAcrossViews()
+ReturningNamesake()
+ReturningNamesakeBesideLiveTarget(true)
+ReturningNamesakeBesideLiveTarget(false)
+ReturningNamesakeBesideLiveTarget(true, true)
+ConvergingViews(true, true)
+ConvergingViews(false, true)
+ConvergingViews(true, false)
 RestrictedTokens()
 Activation()
 print("Nearby Alerts regression checks passed")

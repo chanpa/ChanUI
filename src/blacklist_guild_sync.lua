@@ -51,6 +51,19 @@ function CUI:GetBlacklistGuildContributions()
 	if guild then return self.db.profile.blacklist.guildCache[guild] end
 end
 
+-- A paused list can still display cached reports while monitoring is off.
+-- Reuse the settings observer and leave the list alone on ordinary roster events.
+function CUI:WatchBlacklistContributions(owner, refresh)
+	if not next(self.db.profile.blacklist.guildCache) then return self:SetGuildSyncObserver(owner, nil) end
+	local previous = self:GetBlacklistGuildContributions()
+	self:SetGuildSyncObserver(owner, function()
+		local current = self:GetBlacklistGuildContributions()
+		if previous == current then return end
+		previous = current
+		refresh()
+	end)
+end
+
 function CUI:GetBlacklistGuildSyncSettings()
 	local guild, name = Transport.GuildIdentity()
 	local settings = self.db.profile.blacklist

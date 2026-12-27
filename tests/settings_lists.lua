@@ -266,8 +266,40 @@ local function ProfileChanges()
 	assert(not client.dialog.OpenFrames.ChanUI, "The dialog closes with no active editors")
 end
 
+local function HeldPopupSwitch(standalone)
+	local player = network:AddClient("Tester", {
+		realAceDB = true, beforeLoad = require("tests.ace_config"), beforeInitialize = require("tests.static_popups"),
+	})
+	player.dialog:Open("ChanUI")
+	player:SelectDialog("tweaks")
+	player.window:Open()
+	player.addon:SelectOptionsTab("tweaks", "staticPopup")
+	local function Master()
+		if standalone then return player.addon.optionsWindow.switches[6] end
+		return player:DialogWidget("tweaks.staticPopup.enabled").frame
+	end
+	player.window:Click(player.window:RowButton("CONFIRM_RESET_INSTANCES", "Remove"))
+	player:UpdateDialog()
+	for _, replace in ipairs({
+		function() player:SwitchProfile("Second") end,
+		function() player:CopyProfile("Default") end,
+		function() player:ResetProfile() end,
+	}) do
+		local release = player.window:Press(Master())
+		replace()
+		player:UpdateDialog()
+		release()
+		Equal(player:ShowPopup("CONFIRM_RESET_INSTANCES"), 0, "A stale press must never enable automatic acceptance")
+		assert(not player:DialogWidget("tweaks.staticPopup.enabled"):GetValue(), "Both masters stay off")
+	end
+	player.window:Click(Master())
+	Equal(player:ShowPopup("CONFIRM_RESET_INSTANCES"), 1, "A fresh click enables the reset Profile's dialogs")
+end
+
 KillList()
 Blacklist()
 StaticPopups()
 ProfileChanges()
+HeldPopupSwitch(true)
+HeldPopupSwitch(false)
 print("AceConfig list checks passed")

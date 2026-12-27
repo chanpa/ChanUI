@@ -154,6 +154,24 @@ local function CrossFactionRaid(regionalNames, hideScoutGUID)
 	CheckReminders(client, before + 1, "An unrelated unreadable member cannot hide Scout's departure")
 end
 
+local function PartialPartyMove(regionalNames, hideName)
+	local client = NewClient(regionalNames)
+	local realm = regionalNames and "Watcher" or "OtherRealm"
+	SaveEntry(client, regionalNames and "Scout Watcher" or "Scout-OtherRealm", "First report")
+	client.units.party1 = { "Scout", realm, client.secret }
+	EnableBlacklist(client, true)
+	client.raid, client.units.party1 = true, nil
+	client.units.raid1 = client.units.player
+	client.units.raid2 = { hideName and client.secret or "Scout", hideName and realm or client.secret, "Player-2" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	client.units.raid2 = { "Scout", realm, "Player-2" }
+	client:Fire("UNIT_NAME_UPDATE", "raid2")
+	CheckReminders(client, 1, "Converting to a raid can reveal a GUID while another field is hidden")
+	client.units.raid2 = { "Scout", realm, "Player-3" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 2, "A later conflicting GUID still identifies a replacement")
+end
+
 local function PlayerTakesRaidSlot()
 	local client = NewClient()
 	SaveEntry(client, "Scout-OtherRealm", "First report")
@@ -314,6 +332,29 @@ local function ReportDuringMove()
 	CheckReminders(client, 1, "Replacing a report during a slot move preserves continuous presence")
 end
 
+local function DuplicateMovingName(originalFirst, partial)
+	local client = NewClient()
+	client.raid = true
+	client.units.raid1 = client.units.player
+	client.units.raid2 = { "Scout", "HomeRealm", "Player-1" }
+	SaveEntry(client, "Scout-HomeRealm", "Personal")
+	EnableBlacklist(client, true)
+	local original = originalFirst and "raid2" or "raid3"
+	local stale = originalFirst and "raid3" or "raid2"
+	client.raidSize = 3
+	client.units[original] = { "Scout", partial and client.secret or "HomeRealm", "Player-1" }
+	client.units[stale] = { "Scout", "HomeRealm", "Player-2" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 1, "A stale qualified name must not hide the original GUID elsewhere in the raid")
+	client.units[original][2] = "HomeRealm"
+	client.units[stale][1] = "Medic"
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 1, "Resolving the duplicate name keeps Scout's original reminder")
+	client.units[original] = { "Scout", "HomeRealm", "Player-3" }
+	client:Fire("GROUP_ROSTER_UPDATE")
+	CheckReminders(client, 2, "A true replacement with a new GUID still warns")
+end
+
 local function RetainedReports()
 	local network = fixture.NewGuildNetwork()
 	local client = Guildmate(network, "Reviewer")
@@ -363,6 +404,10 @@ end
 
 CombinedReports()
 ReportDuringMove()
+DuplicateMovingName(false, false)
+DuplicateMovingName(true, false)
+DuplicateMovingName(false, true)
+DuplicateMovingName(true, true)
 RetainedReports()
 RaidPlayerNameGap()
 DeferredRaidArrival()
@@ -372,6 +417,10 @@ PartialReplacement()
 CrossFactionRaid(false)
 CrossFactionRaid(true)
 CrossFactionRaid(false, true)
+PartialPartyMove(false, false)
+PartialPartyMove(false, true)
+PartialPartyMove(true, false)
+PartialPartyMove(true, true)
 PlayerTakesRaidSlot()
 ConflictingMove()
 MonitoringContext()
