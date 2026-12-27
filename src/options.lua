@@ -1236,6 +1236,13 @@ local function RegisterDialogControl(kind)
 			end
 			if kind == "Slider" then
 				BindDialogInput(widget)
+				-- AceGUI updates the bounded thumb, then submits the typed value.
+				-- End the draft before its synchronous dialog rebuild.
+				local enter = widget.editbox:GetScript("OnEnterPressed")
+				widget.editbox:SetScript("OnEnterPressed", function(box, ...)
+					box:ClearFocus()
+					enter(box, ...)
+				end)
 				local slider = widget.slider
 				UI.BindSlider(slider, Binding, slider:GetScript("OnValueChanged"), slider:GetScript("OnMouseUp"),
 					function() widget:SetValue(widget:GetValue()) end)
