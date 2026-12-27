@@ -1,10 +1,27 @@
 local CUI = CUI
 local moved = {}
 local statuses = {}
+local watched = {}
 local listener
 
 local function IsSecret(value)
 	return issecretvalue and issecretvalue(value)
+end
+
+-- Keep missing and restricted names distinct without retaining secret values.
+local MISSING, RESTRICTED = {}, {}
+local function FrameIdentity(name)
+	local frame = _G[name]
+	if IsSecret(frame) then return RESTRICTED end
+	if frame == nil then return MISSING end
+	return frame
+end
+
+local function NamedFrameChanged()
+	for name, previous in pairs(watched) do
+		if FrameIdentity(name) ~= previous then return true end
+	end
+	return false
 end
 
 local function IsRestricted(frame)
@@ -17,10 +34,10 @@ local function IsRestricted(frame)
 end
 
 local function Resolve(name)
-	local frame = _G[name]
+	local frame = FrameIdentity(name)
 	local restriction = name .. " is restricted"
-	if IsSecret(frame) then return "invalid", nil, restriction end
-	if frame == nil then return "waiting", nil, "Waiting for " .. name end
+	if frame == RESTRICTED then return "invalid", nil, restriction end
+	if frame == MISSING then return "waiting", nil, "Waiting for " .. name end
 	if (type(frame) ~= "table" and type(frame) ~= "userdata") or type(frame.IsObjectType) ~= "function" then
 		return "invalid", nil, name .. " is not a frame"
 	end
@@ -170,12 +187,23 @@ function CUI:GetFramePlacementStatus(name)
 	return "Waiting"
 end
 
+local function OnPlacementEvent(_, event)
+	if event == "ADDON_LOADED" and not NamedFrameChanged() then return end
+	local changed = CUI:UpdateMoveFrames()
+	if next(changed) then CUI:FramePlacementStatusesChanged(changed) end
+end
+
 function CUI:UpdateMoveFrames()
 	local settings = self.db.profile.moveFrames
 	local desired = settings.enabled and settings.entries or {}
-	local active, pending, waiting = {}, false, false
+	local active, pending = {}, false
+	watched = {}
 	for name, entry in pairs(desired) do
-		if entry.enabled then active[name] = entry end
+		if entry.enabled then
+			active[name] = entry
+			watched[name] = FrameIdentity(name)
+			if entry.destination then watched[entry.destination] = FrameIdentity(entry.destination) end
+		end
 	end
 
 	local previousStatuses = statuses
@@ -202,34 +230,38 @@ function CUI:UpdateMoveFrames()
 	end
 
 	local function Restore(name, state)
-		local current = _G[name]
-		if active[name] and state.profile == settings and not IsSecret(current) and current == state.frame then return end
-		if Change(name, state.frame, state.original, true) then moved[name] = nil end
+		if not Change(name, state.frame, state.original, true) then return false end
+		moved[name] = nil
+		return true
 	end
 
 	local function Apply(name)
 		if statuses[name] then return statuses[name] == "Applied" end
 		statuses[name] = "Anchor cycle"
-		local entry = active[name]
+		local entry, state = active[name], moved[name]
 		if active[entry.destination] and not Apply(entry.destination) then
+			-- If Base still points at the old Child, that Child cannot return to
+			-- Base. Release the stale link before applying the replacement.
+			local old = moved[entry.destination]
+			if retry[entry.destination] and old and state and state.relative == old.frame and
+				watched[entry.destination] ~= old.frame then
+				if not Restore(name, state) then return false end
+			end
 			retry[name] = retry[entry.destination]
 			statuses[name] = "Destination placement unavailable"
 			return false
 		end
 		local outcome, frame, problem = Resolve(name)
 		if outcome ~= "ready" then
-			waiting = waiting or outcome == "waiting"
 			statuses[name] = problem
 			return false
 		end
 		local destinationOutcome, relative, relativeProblem = Resolve(entry.destination or "UIParent")
 		if destinationOutcome ~= "ready" then
-			waiting = waiting or destinationOutcome == "waiting"
 			statuses[name] = relativeProblem
 			return false
 		end
 
-		local state = moved[name]
 		if state and state.entry == entry and state.relative == relative then
 			statuses[name] = "Applied"
 			return true
@@ -250,7 +282,9 @@ function CUI:UpdateMoveFrames()
 	while true do
 		progress, retry = false, {}
 		for name, state in pairs(moved) do
-			if not statuses[name] then Restore(name, state) end
+			if not statuses[name] and (not active[name] or state.profile ~= settings or watched[name] ~= state.frame) then
+				Restore(name, state)
+			end
 		end
 		for name in pairs(active) do Apply(name) end
 		if not progress or not next(retry) then break end
@@ -259,17 +293,17 @@ function CUI:UpdateMoveFrames()
 
 	if listener then listener:UnregisterAllEvents() end
 	local hasActive = next(active) ~= nil
-	if hasActive or pending then
-		if not listener then
-			listener = CreateFrame("Frame")
-			listener:SetScript("OnEvent", function()
-				local changed = CUI:UpdateMoveFrames()
-				if next(changed) then CUI:FramePlacementStatusesChanged(changed) end
-			end)
-		end
-		if hasActive then listener:RegisterEvent("PLAYER_ENTERING_WORLD") end
-		if waiting then listener:RegisterEvent("ADDON_LOADED") end
+	-- A failed restoration can outlive the last enabled placement.
+	local retryOnWorldEntry = hasActive or (settings.enabled and next(moved) ~= nil)
+	if retryOnWorldEntry or pending then
+		listener = listener or CreateFrame("Frame")
+		listener:SetScript("OnEvent", OnPlacementEvent)
+		if retryOnWorldEntry then listener:RegisterEvent("PLAYER_ENTERING_WORLD") end
+		-- Loading an addon can replace an already applied frame or its destination.
+		if hasActive then listener:RegisterEvent("ADDON_LOADED") end
 		if pending then listener:RegisterEvent("PLAYER_REGEN_ENABLED") end
+	elseif listener then
+		listener:SetScript("OnEvent", nil)
 	end
 
 	local changed = {}
