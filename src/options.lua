@@ -1619,11 +1619,11 @@ function CUI:InitializeAce()
 end
 
 function CUI:ProfileChanged(event)
-	if event == "OnProfileReset" then InitializeProfileLists(self.db.profile) end
 	if event == "OnProfileCopied" or event == "OnProfileReset" then
 		-- OnProfileCopied supplies the source name. Revoke the active destination.
 		self:ClearGuildSyncConsent(self.db:GetCurrentProfile())
 	end
+	if event == "OnProfileReset" then InitializeProfileLists(self.db.profile) end
 	self:DiscardOptionsInputFocus()
 	CUI.optionsProfileContext = {}
 	self:ResetFramePlacementEditor()
