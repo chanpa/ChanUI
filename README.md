@@ -10,7 +10,13 @@ Guild Sync shows your current guild and sharing status while Settings is open, e
 
 Enable Friendlist and Guildlist separately in the sidebar under **Socials**. Their appearance, sorting, and positioning can be configured independently. Use **Match Guildlist appearance** or **Match Friendlist appearance** to copy the other list’s appearance and follow future edits. Each list keeps its sorting, position and anchors. Edits carry over even while the matching list is disabled. Turning off Match Appearance keeps the last copied style.
 
-The Friendlist shows online Battle.net friends grouped by game, and the Guildlist shows online guild members. Click a sortable heading to cycle through ascending, descending and off. Numbers show priority when sorting by multiple columns. Friendlist remembers sorting per game. On WoW: Forever, Guildlist skips Realm without removing it from your saved sort order. The Friendlist supports whispering with a left click, inviting with Ctrl+left click, and setting a note with a right click. The Guildlist supports whispering with a left click and inviting with Ctrl+left click. Both lists can be styled with fonts, textures, borders, colors, and positions; SharedMedia provides additional media choices.
+The Friendlist shows online Battle.net friends grouped by game. The Guildlist shows online guild members. Left-click a name to whisper, Ctrl+left-click to invite or right-click a friend to set a note. Both lists support custom fonts, textures, borders, colors and positions. SharedMedia provides additional media choices.
+
+Click a sortable heading to cycle through ascending, descending and off. Numbers show priority when sorting by multiple columns. Turn every column off to keep the original roster order. Each profile remembers the Guildlist order and a separate Friendlist order for each game, including when sorting is off. Copies keep those choices and can be edited independently. On WoW: Forever, Guildlist skips Realm without removing it from the saved order.
+
+New and reset profiles sort Guildlist and WoW friends by Realm, then highest level, then Name. The Forever friend group starts with Level and Name. Other games start in roster order.
+
+Older saves sometimes lost whole columns or the entire order. ChanUI keeps recoverable priorities and directions, using the first occurrence of a repeated column. If an older save has no order recorded for a list or game, ChanUI uses its initial order. Check the headings after upgrading and click them to restore any missing choices.
 
 ![Friendlist](https://github.com/chanpa/ChanUI/blob/main/images/friendlist_clean.png?raw=true)
 ![Guildlist](https://github.com/chanpa/ChanUI/blob/main/images/guildlist_clean.png?raw=true)
