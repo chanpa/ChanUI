@@ -9,7 +9,22 @@ local function Contains(actual, expected, context)
 	assert(type(actual) == "string" and actual:find(expected, 1, true), context .. ": expected " .. expected)
 end
 
-local function NewClient(name, network, regionalNames, loadSocials)
+local function InstallAceDB(env, libraries)
+	env.GetCurrentRegion = function() return 1 end
+	env.UnitRace = function() return "Human", "Human" end
+	env.UnitClass = function() return "Mage", "MAGE" end
+	env.GetLocale = function() return "enUS" end
+	env.securecallfunction = function(callback, ...) return callback(...) end
+	env.LibStub = nil
+	setfenv(assert(loadfile("Libs/LibStub/LibStub.lua")), env)()
+	env.LibStub.libs = libraries
+	libraries["AceDB-3.0"] = nil
+	setfenv(assert(loadfile("Libs/CallbackHandler-1.0/CallbackHandler-1.0.lua")), env)()
+	setfenv(assert(loadfile("Libs/AceDB-3.0/AceDB-3.0.lua")), env)()
+end
+
+local function NewClient(name, network, regionalNames, loadSocials, options)
+	options = options or {}
 	local client = {
 		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
 		online = true, profile = "Default", menus = {}, menuCallbacks = {}, sounds = {}, timers = {},
@@ -57,17 +72,18 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		["AceDB-3.0"] = { New = function(_, _, defaults)
 			local db = {
 				profile = CopyDefaults(defaults.profile), char = CopyDefaults(defaults.char),
+				global = CopyDefaults(defaults.global or {}),
 				GetCurrentProfile = function() return client.profile end,
 			}
 			local profiles = { Default = db.profile }
 			local callbacks = {}
 			function db.RegisterCallback(owner, event, method)
-				callbacks[event] = function() owner[method](owner) end
+				callbacks[event] = function(...) owner[method](owner, event, db, ...) end
 			end
 			function client:SwitchProfile(nextProfile)
 				profiles[nextProfile] = profiles[nextProfile] or CopyDefaults(defaults.profile)
 				self.profile, db.profile = nextProfile, profiles[nextProfile]
-				callbacks.OnProfileChanged()
+				callbacks.OnProfileChanged(nextProfile)
 			end
 			local function ReplaceProfile(source, event)
 				local values = CopyDefaults(source)
@@ -98,6 +114,7 @@ local function NewClient(name, network, regionalNames, loadSocials)
 	}
 	local env = setmetatable({
 		LibStub = function(key) return assert(libraries[key], key) end,
+		ChanUIDB = options.savedVariables,
 		StaticPopupDialogs = {},
 		CopyTable = CopyDefaults,
 		StaticPopup_Show = function(id, _, _, data)
@@ -279,10 +296,22 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		addon.UpdateSocialRootStyle = function(_, root, header) root.texture = header.backdrop.texture end
 		addon.UpdateSocialRootPosition = Noop
 	end
+	client.addon, client.env = addon, env
+	if options.realAceDB then
+		InstallAceDB(env, libraries)
+		function client:SwitchProfile(name) addon.db:SetProfile(name) end
+		function client:CopyProfile(name) addon.db:CopyProfile(name) end
+		function client:ResetProfile() addon.db:ResetProfile() end
+		function client:Logout()
+			self:Fire("PLAYER_LOGOUT")
+			self.online = false
+			return CopyDefaults(env.ChanUIDB)
+		end
+	end
+	if options.beforeInitialize then options.beforeInitialize(client, env, libraries) end
 	addon:OnInitialize()
+	client.options = addon.configOptions
 	addon:OnEnable()
-	client.addon = addon
-	client.env = env
 	return client
 end
 
@@ -798,8 +827,8 @@ end
 local function NewGuildNetwork()
 	local network = { time = 0, tickers = {}, packets = {}, clients = {}, sent = 0 }
 	local guild = { name = "Adventurers", roster = {} }
-	function network:AddClient(name)
-		local client = NewClient(name, self)
+	function network:AddClient(name, options)
+		local client = NewClient(name, self, nil, nil, options)
 		guild.roster[#guild.roster + 1] = name .. "-HomeRealm"
 		self.clients[#self.clients + 1] = client
 		client.guild = guild
@@ -1435,6 +1464,14 @@ local function IndependentGuildSessions()
 		publisher.guild = { name = "Another Guild", roster = { "Reporter-HomeRealm" } }
 		publisher:Fire("PLAYER_GUILD_UPDATE", "player")
 	end)
+end
+
+if ... == "tests.allied_blacklist" then
+	return {
+		NewClient = NewClient, NewGuildNetwork = NewGuildNetwork, Noop = Noop,
+		Equal = Equal, Contains = Contains, EnableBlacklist = EnableBlacklist,
+		SaveEntry = SaveEntry, Share = Share, FindEntry = FindEntry,
+	}
 end
 
 SettingsPages()
