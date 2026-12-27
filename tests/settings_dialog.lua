@@ -266,4 +266,40 @@ local function HeldSlider()
 	Equal(addon.db.profile.killOnSight.alert.font.size, 47, "A new drag still works")
 end
 HeldSlider()
+
+local function RecycledPicker()
+	local path = "killOnSight.alerts.labelColor"
+	local picker = client.env.CreateFrame("Frame")
+	client.env.ColorPickerFrame = picker
+	function picker:SetupColorPickerAndShow(info) self.info = info self:Show() end
+	function picker:GetColorRGB() return 0.4, 0.3, 0.2 end
+	function picker:GetColorAlpha() return 0.8 end
+	local function OpenPicker()
+		window:Click(Control(path).frame)
+		assert(picker:IsVisible())
+		return picker.info
+	end
+	local stale = OpenPicker()
+	client:SwitchProfile("Default")
+	client:UpdateDialog()
+	stale.swatchFunc()
+	stale.opacityFunc()
+	Equal(Control(path).r, 1, "A rebound label swatch ignores the old picker")
+	Equal(Control("killOnSight.alerts.nameColor").r, 1, "A different recycled swatch is also protected")
+	local current = OpenPicker()
+	current.swatchFunc()
+	Equal(addon.db.profile.killOnSight.alert.labelColor[1], 0.4, "A fresh picker updates the displayed Profile")
+	stale.cancelFunc()
+	Equal(addon.db.profile.killOnSight.alert.labelColor[1], 0.4, "An old cancellation cannot undo the new edit")
+	client:SelectDialog("profiles")
+	client:SelectDialog("killOnSight")
+	current.cancelFunc()
+	Equal(addon.db.profile.killOnSight.alert.labelColor[1], 0.4, "Closing a tab releases its picker")
+	local fresh = OpenPicker()
+	function picker:GetColorRGB() return 0.7, 0.6, 0.5 end
+	fresh.swatchFunc()
+	fresh.cancelFunc()
+	Equal(addon.db.profile.killOnSight.alert.labelColor[1], 0.4, "Cancel reverts the current picker")
+end
+RecycledPicker()
 print("AceConfig settings checks passed")
