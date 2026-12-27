@@ -327,24 +327,27 @@ local function ShowKillOnSightAlert(entry, label, characterName)
 	RenderAlert()
 end
 
-local function Compatible(sighting, guid, name, realm)
-	return (not guid or not sighting.guid or guid == sighting.guid)
-		and (not name or not sighting.name or name == sighting.name)
-		and (not realm or not sighting.realm or realm == sighting.realm)
+local function Compatible(sighting, identity)
+	return (not identity.guid or not sighting.guid or identity.guid == sighting.guid)
+		and (not identity.name or not sighting.name or identity.name == sighting.name)
+		and (not identity.realm or not sighting.realm or identity.realm == sighting.realm)
 end
 
-local function SameOpponent(sighting, guid, name, realm)
-	return Compatible(sighting, guid, name, realm)
-		and ((guid and guid == sighting.guid) or (name and name == sighting.name))
+local function MatchStrength(sighting, identity)
+	if not Compatible(sighting, identity) then return end
+	if identity.guid and identity.guid == sighting.guid then return 3 end
+	if identity.name and identity.name == sighting.name then
+		return identity.realm and identity.realm == sighting.realm and 2 or 1
+	end
 end
 
-local function FindCooldown(guid, name, realm)
+local function FindCooldown(identity)
 	local now = GetTime()
 	local match
 	for opponent, expires in pairs(soundCooldowns) do
 		if expires <= now then
 			soundCooldowns[opponent] = nil
-		elseif SameOpponent(opponent, guid, name, realm) then
+		elseif MatchStrength(opponent, identity) then
 			if match then return nil, true end
 			match = opponent
 		end
@@ -394,26 +397,31 @@ GetUnitGuild = function(unit)
 	if ok then return ReadIdentity(guild) end
 end
 
-local function FindSighting(unit, guid, name, realm)
-	-- Prefer positive evidence across views to a slot with missing fields.
-	-- Never choose arbitrarily between two compatible namesakes.
+local function FindSighting(unit, identity)
+	-- A GUID on another view outweighs a first name in the current slot.
+	-- Keep the previous occupant on ties, otherwise defer ambiguous matches.
 	local previous = alertedUnits[unit]
-	if previous and SameOpponent(previous, guid, name, realm) then return previous end
-	local match
+	local match, best, ambiguous = nil, 0, false
 	for _, sighting in pairs(alertedUnits) do
-		if SameOpponent(sighting, guid, name, realm) then
-			if match and match ~= sighting then return nil, true end
-			match = sighting
+		local strength = MatchStrength(sighting, identity)
+		if strength and strength > best then
+			match, best, ambiguous = sighting, strength, false
+		elseif strength == best and sighting ~= match then
+			ambiguous = true
 		end
 	end
+	if ambiguous then
+		if previous and MatchStrength(previous, identity) == best then return previous end
+		return nil, true
+	end
 	if match then return match end
-	if previous and Compatible(previous, guid, name, realm) then return previous end
+	if previous and Compatible(previous, identity) then return previous end
 end
 
-local function Observe(unit, sighting, guid, name, realm)
-	sighting.guid = guid or sighting.guid
-	sighting.name = name or sighting.name
-	sighting.realm = realm or sighting.realm
+local function Observe(unit, sighting, identity)
+	sighting.guid = identity.guid or sighting.guid
+	sighting.name = identity.name or sighting.name
+	sighting.realm = identity.realm or sighting.realm
 	alertedUnits[unit] = sighting
 end
 
@@ -437,14 +445,14 @@ local function CheckNameplate(unit)
 		local ok, value = pcall(UnitGUID, unit)
 		if ok then guid = ReadIdentity(value) end
 	end
-	local firstName = name and name:lower()
+	local identity = { guid = guid, name = name and name:lower(), realm = realm }
 	if not opposing then
-		if not Compatible(alertedUnits[unit], guid, firstName, realm) then alertedUnits[unit] = nil end
+		if not Compatible(alertedUnits[unit], identity) then alertedUnits[unit] = nil end
 		return
 	end
-	local sighting, ambiguous = FindSighting(unit, guid, firstName, realm)
+	local sighting, ambiguous = FindSighting(unit, identity)
 	if sighting then
-		Observe(unit, sighting, guid, firstName, realm)
+		Observe(unit, sighting, identity)
 		return
 	end
 	alertedUnits[unit] = nil
@@ -459,10 +467,10 @@ local function CheckNameplate(unit)
 		or FindMatch(GetUnitGuild(unit), "guild")
 	if not entry then return end
 
-	sighting, ambiguous = FindCooldown(guid, firstName, realm)
+	sighting, ambiguous = FindCooldown(identity)
 	if ambiguous then return end
 	sighting = sighting or {}
-	Observe(unit, sighting, guid, firstName, realm)
+	Observe(unit, sighting, identity)
 	local label = entry.type == "guild" and "Guild" or "Character"
 	if settings.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
 		DEFAULT_CHAT_FRAME:AddMessage(BuildKillOnSightMessage(entry, label, false, characterName))
