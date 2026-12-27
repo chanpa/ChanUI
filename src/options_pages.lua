@@ -5,7 +5,7 @@ CUI.OptionsPages = Pages
 function Pages.Children(args)
 	local result = {}
 	for key, option in pairs(args or {}) do
-		if not option.hidden and not option.sidebarOnly then
+		if not option.hidden and not option.sidebarOnly and not option.dialogOnly then
 			result[#result + 1] = { key = key, option = option }
 		end
 	end
