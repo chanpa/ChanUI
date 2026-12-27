@@ -333,16 +333,37 @@ local function Compatible(sighting, identity)
 		and (not identity.realm or not sighting.realm or identity.realm == sighting.realm)
 end
 
+local FIRST_NAME, QUALIFIED_NAME, GUID = 1, 2, 3
 local function MatchStrength(sighting, identity)
 	if not Compatible(sighting, identity) then return end
-	if identity.guid and identity.guid == sighting.guid then return 3 end
+	if identity.guid and identity.guid == sighting.guid then return GUID end
 	if identity.name and identity.name == sighting.name then
-		return identity.realm and identity.realm == sighting.realm and 2 or 1
+		return identity.realm and identity.realm == sighting.realm and QUALIFIED_NAME or FIRST_NAME
 	end
+end
+
+-- Disjoint name-only and GUID-only views can later prove to be one
+-- opponent. Coalesce only confirmed histories, preserving the later sound.
+local function MergeSightings(sighting)
+	for unit, other in pairs(alertedUnits) do
+		if other ~= sighting and (MatchStrength(other, sighting) or 0) >= QUALIFIED_NAME then
+			alertedUnits[unit] = sighting
+		end
+	end
+	local latest = soundCooldowns[sighting]
+	for other, expires in pairs(soundCooldowns) do
+		if other ~= sighting and (MatchStrength(other, sighting) or 0) >= QUALIFIED_NAME then
+			latest = math.max(latest or 0, expires)
+			soundCooldowns[other] = nil
+		end
+	end
+	soundCooldowns[sighting] = latest
 end
 
 local function FindCooldown(identity)
 	local now = GetTime()
+	-- The conclusive read can also arrive after both views disappeared.
+	if identity.guid and identity.name and identity.realm then MergeSightings(identity) end
 	local match
 	for opponent, expires in pairs(soundCooldowns) do
 		if expires <= now then
@@ -419,10 +440,12 @@ local function FindSighting(unit, identity)
 end
 
 local function Observe(unit, sighting, identity)
+	local complete = sighting.guid and sighting.name and sighting.realm
 	sighting.guid = identity.guid or sighting.guid
 	sighting.name = identity.name or sighting.name
 	sighting.realm = identity.realm or sighting.realm
 	alertedUnits[unit] = sighting
+	if not complete and sighting.guid and sighting.name and sighting.realm then MergeSightings(sighting) end
 end
 
 local function CheckNameplate(unit)
@@ -469,7 +492,7 @@ local function CheckNameplate(unit)
 
 	sighting, ambiguous = FindCooldown(identity)
 	if ambiguous then return end
-	sighting = sighting or {}
+	sighting = sighting or identity
 	Observe(unit, sighting, identity)
 	local label = entry.type == "guild" and "Guild" or "Character"
 	if settings.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
