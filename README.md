@@ -112,6 +112,6 @@ Enter a name to create and switch to a profile. From each profile row, switch to
 
 **Upgrading from an older version?** Older sharing choices could travel with a copied profile. ChanUI keeps your entries and leaves those switches off until you opt in again. Review each list, then turn on Guild Sync under **Kill on Sight → Settings** or **Blacklist → Settings** for each profile and guild you want to share with.
 
-**Reset** restores only the profile named in the confirmation. Resetting another profile leaves your current alerts, sharing, panels, frame placements and drafts alone. Characters using the reset profile keep it selected and get its defaults at their next login.
+Both settings windows ask you to confirm the profile name before a reset or deletion. **Reset** restores only that profile. Resetting another profile leaves your current alerts, sharing, panels, frame placements and drafts alone. Characters using the reset profile keep it selected and get its defaults at their next login.
 
 Switching profiles, choosing **Copy into current** or resetting the current profile applies the new settings immediately. These actions discard unsaved drafts and dismiss pending profile and frame placement confirmations. Save any edits you want to keep first.

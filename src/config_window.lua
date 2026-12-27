@@ -1035,13 +1035,6 @@ local function VisibleOptionsPage(tab, subTab)
 	end
 end
 
-local function RefreshProfileRows(target)
-	-- A genuine Profile change has already rebuilt the page.
-	if target.context ~= CUI.optionsProfileContext then return end
-	local window = VisibleOptionsPage("profiles", "profiles")
-	if window then RefreshOptionsAfterInput(window) end
-end
-
 function CUI:FramePlacementStatusesChanged(changed)
 	local window = VisibleOptionsPage("tweaks", "moveFrames")
 	if not window then return end
@@ -1392,17 +1385,6 @@ function CUI:RefreshOptionsWindow()
 		local profilesPanelHeight = 18 + profilesBody:GetHeight() + SECTION_BOTTOM_PADDING
 		profilesPanel:SetHeight(profilesPanelHeight)
 		content:SetHeight(profilesTop + profilesPanelHeight + 10)
-		if not self.profileDialogsCreated then
-			StaticPopupDialogs.CHANUI_RESET_PROFILE = {
-				text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
-				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(_, data)
-					CUI:ResetProfile(data)
-					RefreshProfileRows(data)
-				end,
-			}
-			self.profileDialogsCreated = true
-		end
 	else
 		local context = NewContext(content, width, 0)
 		if page.forms then

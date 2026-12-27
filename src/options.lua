@@ -1842,6 +1842,9 @@ local function AceOption(option, parentDisabled)
 		local context, delete = CUI.optionsProfileContext, result.args.delete
 		delete.confirm, delete.confirmText = nil, nil
 		delete.set = function(_, name) CUI:ConfirmProfileAction("CHANUI_DELETE_PROFILE", name, context) end
+		result.args.reset.func = function()
+			CUI:ConfirmProfileAction("CHANUI_RESET_PROFILE", CUI.db:GetCurrentProfile(), context)
+		end
 	end
 	-- Keep the complete tab in AceConfigDialog's scroll frame. Mixing inline
 	-- controls and tree nodes leaves the inline controls above that frame.
@@ -1904,9 +1907,9 @@ function CUI:ConfirmProfileAction(dialog, name, context)
 	if IsCurrentProfileTarget(target) then StaticPopup_Show(dialog, name, nil, target) end
 end
 
-function CUI:ResetProfile(target)
+local function ResetProfile(_, target)
 	if not IsCurrentProfileTarget(target) then return end
-	local db, name = self.db, target.name
+	local db, name = CUI.db, target.name
 	if name == db:GetCurrentProfile() then
 		db:ResetProfile()
 	else
@@ -1914,10 +1917,17 @@ function CUI:ResetProfile(target)
 		-- intact and let AceDB supply its defaults on the next activation.
 		local profile = {}
 		InitializeProfileLists(profile)
-		self:ClearGuildSyncConsent(name)
+		CUI:ClearGuildSyncConsent(name)
 		db.profiles[name] = profile
+		if CUI.optionsWindow then CUI:RefreshOptionsSection("profiles") end
 	end
 end
+
+StaticPopupDialogs.CHANUI_RESET_PROFILE = {
+	text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
+	whileDead = true, hideOnEscape = true, timeout = 0,
+	OnAccept = ResetProfile,
+}
 
 StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
 	text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
