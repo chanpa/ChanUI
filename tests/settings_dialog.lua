@@ -302,4 +302,29 @@ local function RecycledPicker()
 	Equal(addon.db.profile.killOnSight.alert.labelColor[1], 0.4, "Cancel reverts the current picker")
 end
 RecycledPicker()
+
+local function FocusedDraft(section, path, text)
+	client:SelectDialog(section)
+	local box = Control(path).editbox
+	box:SetFocus()
+	box:SetText(text)
+	for _ = 1, 2 do
+		client.env.LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+		client:UpdateDialog()
+		box = Control(path).editbox
+		Equal(box:GetText(), text, "An ordinary notification keeps the draft for " .. path)
+		Equal(client.env.GetCurrentKeyBoardFocus(), box, "An ordinary notification restores focus for " .. path)
+	end
+	window:Click(switches[3])
+	client:UpdateDialog()
+	box = Control(path).editbox
+	Equal(box:GetText(), text, "Changing an unrelated setting keeps the draft for " .. path)
+	Equal(client.env.GetCurrentKeyBoardFocus(), box, "The same option keeps focus after a standalone edit")
+	client:ResetProfile()
+	client:UpdateDialog()
+	Equal(client.env.GetCurrentKeyBoardFocus(), nil, "A replacement Profile drops focus for " .. path)
+	assert(Control(path).editbox:GetText() ~= text, "A replacement Profile must discard the draft")
+end
+FocusedDraft("profiles", "profiles.new", "Uncommitted")
+FocusedDraft("killOnSight", kosSize, "47")
 print("AceConfig settings checks passed")
