@@ -50,9 +50,12 @@ local function GuildIdentity()
 	local name, _, _, realm = GetGuildInfo("player")
 	if not Readable(name) or name == "" then return end
 	local club = C_Club and C_Club.GetGuildClubId and C_Club.GetGuildClubId()
+	if issecretvalue and issecretvalue(club) then return end
 	if Readable(club) and club ~= "" then return "club:" .. club, name end
-	if not Readable(realm) or realm == "" then realm = GetNormalizedRealmName() end
-	return "guild:" .. name:lower() .. ":" .. (Readable(realm) and realm:gsub("%s", ""):lower() or ""), name
+	if issecretvalue and issecretvalue(realm) then return end
+	if not realm or realm == "" then realm = GetNormalizedRealmName() end
+	if not Readable(realm) or realm == "" then return end
+	return "guild:" .. name:lower() .. ":" .. realm:gsub("%s", ""):lower(), name
 end
 
 local function Encode(value)
@@ -298,14 +301,84 @@ local function RequestRoster()
 	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 end
 
+function CUI:ClearGuildSyncConsent(profileName)
+	for _, profiles in pairs(self.db.global.guildSync) do
+		profiles[profileName] = nil
+	end
+end
+
+local function IgnoreGuildUpdate(event, unit)
+	return event == "PLAYER_GUILD_UPDATE" and ((issecretvalue and issecretvalue(unit)) or (unit and unit ~= "player"))
+end
+
+-- Settings may be visible before the first opt-in, with no transfer session.
+local observers, displayWatcher = {}
+function CUI:RefreshGuildSyncDisplays()
+	for _, refresh in pairs(observers) do refresh() end
+end
+
+local function OnGuildDisplayEvent(_, event, unit)
+	if not IgnoreGuildUpdate(event, unit) then CUI:RefreshGuildSyncDisplays() end
+end
+
+function CUI:SetGuildSyncObserver(owner, refresh)
+	local watching = next(observers) ~= nil
+	observers[owner] = refresh
+	if not watching and refresh then
+		displayWatcher = displayWatcher or CreateFrame("Frame")
+		displayWatcher:SetScript("OnEvent", OnGuildDisplayEvent)
+		displayWatcher:RegisterEvent("PLAYER_GUILD_UPDATE")
+		displayWatcher:RegisterEvent("GUILD_ROSTER_UPDATE")
+	elseif watching and not next(observers) then
+		displayWatcher:UnregisterAllEvents()
+		displayWatcher:SetScript("OnEvent", nil)
+	end
+end
+
 -- Keep one reusable event frame per feature. A transfer belongs to exactly
 -- one active Profile, player and guild, even if the Profile is copied in place.
 local function NewSession(config)
 	local session = {}
 	local state, watcher
 
+	-- AceDB copies the entire Profile, including any old grants bearing a
+	-- different Profile's name. Only explicit choices outside it are trusted.
+	local function ApprovedGuilds()
+		return CUI.db.global.guildSync[config.feature][CUI.db:GetCurrentProfile()]
+	end
+
+	function session.HasConsent(guild)
+		local guilds = guild and ApprovedGuilds()
+		return guilds ~= nil and guilds[guild] == true
+	end
+
+	-- A click can precede the guild event. Check the identity again before
+	-- changing consent, sending a withdrawal or clearing received reports.
+	function session.GuildForAction(view)
+		local guild = GuildIdentity()
+		if not guild then return end
+		local consent = session.HasConsent(guild)
+		if view and (view.guild ~= guild or view.profile ~= CUI.optionsProfileContext or view.enabled ~= consent) then return end
+		return guild, consent
+	end
+
+	function session.SetConsent(guild, enabled)
+		local profiles = CUI.db.global.guildSync[config.feature]
+		local profile = CUI.db:GetCurrentProfile()
+		local guilds = profiles[profile]
+		if enabled then
+			guilds = guilds or {}
+			guilds[guild] = true
+			profiles[profile] = guilds
+		elseif guilds then
+			guilds[guild] = nil
+			if not next(guilds) then profiles[profile] = nil end
+		end
+	end
+
 	local function Current()
 		return state and state.profile == CUI.db.profile and state.profileName == CUI.db:GetCurrentProfile()
+			and state.settings == CUI.db.profile[config.feature] and session.HasConsent(state.guild)
 			and state.guild == GuildIdentity() and state.player == PlayerKey(PlayerName())
 	end
 
@@ -316,10 +389,7 @@ local function NewSession(config)
 			end
 			return
 		end
-		if event == "PLAYER_GUILD_UPDATE" then
-			local unit = prefix
-			if (issecretvalue and issecretvalue(unit)) or (unit and unit ~= "player") then return end
-		end
+		if IgnoreGuildUpdate(event, prefix) then return end
 		local previous = state
 		if not Current() then config.update() end
 		if not state then return end
@@ -330,7 +400,7 @@ local function NewSession(config)
 		elseif event == "GUILD_ROSTER_UPDATE" then
 			RefreshRoster(state)
 		end
-		if state and hadRoster ~= (state.roster ~= nil) then config.statusChanged() end
+		if state and (state ~= previous or hadRoster ~= (state.roster ~= nil)) then CUI:RefreshGuildSyncDisplays() end
 	end
 
 	local function Stop()
@@ -342,11 +412,15 @@ local function NewSession(config)
 		end
 	end
 
-	function session.Update(settings, guild, consent, applyingProfile)
-		if not applyingProfile and settings.active and consent and Current() and state.settings == settings then return false end
+	function session.Update(applyingProfile)
+		local settings = CUI.db.profile[config.feature]
+		if applyingProfile then settings.guildSync = nil end -- Discard ambiguous legacy grants.
+		local guild = settings.active and GuildIdentity() or nil
+		local consent = session.HasConsent(guild)
+		if not applyingProfile and consent and Current() then return false end
 		local wasRunning = state ~= nil
 		Stop()
-		if not settings.active or not next(settings.guildSync) then return wasRunning end
+		if not settings.active or not ApprovedGuilds() then return wasRunning end
 
 		-- Listen for guild information even if it isn't available at login.
 		watcher = watcher or CreateFrame("Frame")
@@ -377,7 +451,9 @@ local function NewSession(config)
 		state.ticker = C_Timer.NewTicker(1, function()
 			if running ~= state then return end
 			if not Current() then config.update() return end
+			local status = state.status
 			Tick(state)
+			if state == running and status ~= state.status then CUI:RefreshGuildSyncDisplays() end
 		end)
 		RequestRoster()
 		return true
@@ -405,10 +481,9 @@ local function NewSession(config)
 end
 
 local session = NewSession({
-	prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
+	feature = "killOnSight", prefix = PREFIX, evictDepartedPublishers = true, acceptWithdrawals = true,
 	serialize = Serialize, deserialize = Deserialize, changed = UpdateView,
 	update = function() CUI:UpdateKillOnSightGuildSync() end,
-	statusChanged = function() CUI:RefreshKillOnSightGuildSyncControls() end,
 	cache = function(_, guild)
 		local caches = CUI.db.char.kosGuildCache
 		caches[guild] = caches[guild] or {}
@@ -424,28 +499,23 @@ function CUI:GetKillOnSightGuildContributions()
 	return session.Contributions()
 end
 
-local function HasConsent(settings, guild)
-	return guild and settings.guildSync[guild] == CUI.db:GetCurrentProfile()
-end
-
 function CUI:GetKillOnSightGuildSyncSettings()
 	local guild, name = GuildIdentity()
-	local settings = self.db.profile.killOnSight
+	local consent = session.HasConsent(guild)
 	local status = "Waiting for guild information."
 	if guild then status = "Guild sync is off." end
-	if HasConsent(settings, guild) then status = session.Status() end
-	return guild, name, HasConsent(settings, guild) == true, status
+	if consent then status = session.Status() end
+	return guild, name, consent, status
 end
 
-function CUI:SetKillOnSightGuildSync(enabled)
-	local guild = GuildIdentity()
-	if not guild then return end
-	local settings = self.db.profile.killOnSight
+function CUI:SetKillOnSightGuildSync(enabled, view)
+	local guild, consent = session.GuildForAction(view)
+	if not guild or not self.db.profile.killOnSight.active then return end
 	local withdrawals = self.db.char.kosWithdrawals
-	if not enabled and HasConsent(settings, guild) then
+	if not enabled and consent then
 		withdrawals[guild] = not session.Withdraw() or nil
 	end
-	settings.guildSync[guild] = enabled and self.db:GetCurrentProfile() or nil
+	session.SetConsent(guild, enabled)
 	self:UpdateKillOnSightGuildSync()
 end
 
@@ -454,9 +524,7 @@ function CUI:KillOnSightGuildEntriesChanged()
 end
 
 function CUI:UpdateKillOnSightGuildSync(applyingProfile)
-	local settings = self.db.profile.killOnSight
-	local guild = GuildIdentity()
-	local changed = session.Update(settings, guild, HasConsent(settings, guild), applyingProfile)
+	local changed = session.Update(applyingProfile)
 	if changed and not applyingProfile then UpdateView() end
 end
 

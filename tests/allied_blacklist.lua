@@ -9,7 +9,23 @@ local function Contains(actual, expected, context)
 	assert(type(actual) == "string" and actual:find(expected, 1, true), context .. ": expected " .. expected)
 end
 
-local function NewClient(name, network, regionalNames, loadSocials)
+local function InstallAceDB(env, libraries)
+	env.strmatch = string.match -- WoW global used by older packaged LibStub revisions.
+	env.GetCurrentRegion = function() return 1 end
+	env.UnitRace = function() return "Human", "Human" end
+	env.UnitClass = function() return "Mage", "MAGE" end
+	env.GetLocale = function() return "enUS" end
+	env.securecallfunction = function(callback, ...) return callback(...) end
+	env.LibStub = nil
+	setfenv(assert(loadfile("Libs/LibStub/LibStub.lua")), env)()
+	env.LibStub.libs = libraries
+	libraries["AceDB-3.0"] = nil
+	setfenv(assert(loadfile("Libs/CallbackHandler-1.0/CallbackHandler-1.0.lua")), env)()
+	setfenv(assert(loadfile("Libs/AceDB-3.0/AceDB-3.0.lua")), env)()
+end
+
+local function NewClient(name, network, regionalNames, loadSocials, options)
+	options = options or {}
 	local client = {
 		messages = {}, units = { player = { name, "HomeRealm" } }, frames = {}, events = {},
 		online = true, profile = "Default", menus = {}, menuCallbacks = {}, sounds = {}, timers = {},
@@ -40,8 +56,8 @@ local function NewClient(name, network, regionalNames, loadSocials)
 	-- The settings schema and Profile lifecycle reference unrelated modules.
 	for _, method in ipairs({
 		"DiscardOptionsInputFocus",
-		"NormalizeStaticPopupDialogs", "EnableFriendlist", "EnableGuildlist", "DisableFriendlist", "DisableGuildlist",
-		"EnableGossipAutoclick", "UpdateGossipAutoclick", "EnableStaticPopupAutoAccept", "UpdateMoveFrames",
+		"EnableFriendlist", "EnableGuildlist", "DisableFriendlist", "DisableGuildlist",
+		"EnableGossipAutoclick", "UpdateGossipAutoclick", "UpdateMoveFrames",
 	}) do
 		addon[method] = Noop
 	end
@@ -57,17 +73,18 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		["AceDB-3.0"] = { New = function(_, _, defaults)
 			local db = {
 				profile = CopyDefaults(defaults.profile), char = CopyDefaults(defaults.char),
+				global = CopyDefaults(defaults.global or {}),
 				GetCurrentProfile = function() return client.profile end,
 			}
-			local profiles = { Default = db.profile }
+			db.profiles = { Default = db.profile }
 			local callbacks = {}
 			function db.RegisterCallback(owner, event, method)
-				callbacks[event] = function() owner[method](owner) end
+				callbacks[event] = function(...) owner[method](owner, event, db, ...) end
 			end
 			function client:SwitchProfile(nextProfile)
-				profiles[nextProfile] = profiles[nextProfile] or CopyDefaults(defaults.profile)
-				self.profile, db.profile = nextProfile, profiles[nextProfile]
-				callbacks.OnProfileChanged()
+				db.profiles[nextProfile] = db.profiles[nextProfile] or CopyDefaults(defaults.profile)
+				self.profile, db.profile = nextProfile, db.profiles[nextProfile]
+				callbacks.OnProfileChanged(nextProfile)
 			end
 			local function ReplaceProfile(source, event)
 				local values = CopyDefaults(source)
@@ -75,7 +92,7 @@ local function NewClient(name, network, regionalNames, loadSocials)
 				for key, value in pairs(values) do db.profile[key] = value end
 				callbacks[event]()
 			end
-			function client:CopyProfile(source) ReplaceProfile(profiles[source], "OnProfileCopied") end
+			function client:CopyProfile(source) ReplaceProfile(db.profiles[source], "OnProfileCopied") end
 			function client:ResetProfile() ReplaceProfile(defaults.profile, "OnProfileReset") end
 			return db
 		end },
@@ -98,10 +115,11 @@ local function NewClient(name, network, regionalNames, loadSocials)
 	}
 	local env = setmetatable({
 		LibStub = function(key) return assert(libraries[key], key) end,
+		ChanUIDB = options.savedVariables,
 		StaticPopupDialogs = {},
 		CopyTable = CopyDefaults,
-		StaticPopup_Show = function(id, _, _, data)
-			client.popup = id
+		StaticPopup_Show = function(id, text, _, data)
+			client.popup, client.popupText = id, text
 			client.accept = function() client.dialogs[id].OnAccept(nil, data) end
 		end,
 		StaticPopup_Hide = function(id)
@@ -258,31 +276,48 @@ local function NewClient(name, network, regionalNames, loadSocials)
 		return buttons["|cff479bffCUI:|r Add to Allied-player Blacklist"]
 	end
 
-	for _, file in ipairs({ "core", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
+	client.addon, client.env = addon, env
+	if options.realAceDB then InstallAceDB(env, libraries) end
+	if options.beforeLoad then options.beforeLoad(client, env, libraries) end
+	for _, file in ipairs({ "core", "static_popup", "social_list_logic", "move_frames", "options_ui", "guild_sync", "kill_on_sight", "blacklist", "blacklist_guild_sync", "options", "options_pages" }) do
 		setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 	end
 	if loadSocials then
 		libraries["LibQTip-2.0"] = {}
 		env.BNGetNumFriends = function() return 0 end
 		env.C_GuildInfo = { GuildRoster = Noop }
-		for _, file in ipairs({ "social_list", "friendlist_view", "guildlist_view", "friendlist", "guildlist" }) do
+		for _, file in ipairs({ "list_utils", "social_list", "friendlist_view", "guildlist_view", "friendlist", "guildlist" }) do
 			setfenv(assert(loadfile("src/" .. file .. ".lua")), env)()
 		end
 		addon.CreatePopupDialog = Noop
-		addon.CreateSocialRoot = function()
-			local text = { Show = Noop, Hide = Noop, GetText = function() return "Online" end }
-			return { ChanUIHeaderText = text, Show = Noop, Hide = Noop, SetScript = Noop }
+		addon.CreateSocialRoot = function(_, frameName, _, onEnter)
+			local root = env.CreateFrame("Frame", frameName)
+			root.ChanUIHeaderText = {
+				Show = Noop, Hide = Noop, SetPoint = Noop,
+				GetText = function() return "Online" end, GetParent = function() return root end,
+			}
+			root:SetScript("OnEnter", onEnter)
+			return root
 		end
 		addon.SetFont = function(_, text, _, size) text.size = size end
 		addon.CreateSocialListFonts = function(_, _, font) return font.size end
 		addon.UpdateSocialRootText = function(_, text, _, header) text.inset = header.border.inset end
 		addon.UpdateSocialRootStyle = function(_, root, header) root.texture = header.backdrop.texture end
-		addon.UpdateSocialRootPosition = Noop
 	end
+	if options.realAceDB then
+		function client:SwitchProfile(name) addon.db:SetProfile(name) end
+		function client:CopyProfile(name) addon.db:CopyProfile(name) end
+		function client:ResetProfile() addon.db:ResetProfile() end
+		function client:Logout()
+			self:Fire("PLAYER_LOGOUT")
+			self.online = false
+			return CopyDefaults(env.ChanUIDB)
+		end
+	end
+	if options.beforeInitialize then options.beforeInitialize(client, env, libraries) end
 	addon:OnInitialize()
+	client.options = addon.configOptions
 	addon:OnEnable()
-	client.addon = addon
-	client.env = env
 	return client
 end
 
@@ -622,47 +657,10 @@ end
 
 local function ProfileWindow()
 	local client = NewClient("Reviewer")
-	local env, addon = client.env, client.addon
-	local focus, input
-	env.GetCurrentKeyBoardFocus = function() return focus end
-	env.IsMouseButtonDown = function() return false end
-	env.UISpecialFrames = {}
-	local create = env.CreateFrame
-	function env.CreateFrame(kind, name, parent)
-		local frame = create(kind, name)
-		for _, method in ipairs({
-			"HookScript", "SetMovable", "EnableMouse", "RegisterForDrag", "SetAllPoints", "SetTexture", "SetVertexColor",
-			"SetColorTexture", "SetJustifyH", "SetWordWrap", "SetShadowColor", "SetShadowOffset", "SetDrawLayer",
-			"SetFrameLevel", "UpdateScrollChildRect", "SetClipsChildren", "Enable", "Disable",
-		}) do frame[method] = Noop end
-		function frame:CreateTexture() return env.CreateFrame("Texture", nil, self) end
-		frame.CreateFontString = frame.CreateTexture
-		function frame:GetParent() return parent end
-		function frame:IsObjectType(value) return kind == value end
-		function frame:GetScript(script) return self.scripts[script] end
-		function frame:IsShown() return self.shown end
-		function frame:IsMouseOver() return false end
-		function frame:GetFrameLevel() return 1 end
-		function frame:GetWidth() return self.width or 800 end
-		function frame:SetWidth(width) self.width = width end
-		function frame:GetHeight() return 30 end
-		function frame:GetStringHeight() return 14 end
-		function frame:GetStringWidth() return 100 end
-		function frame:GetVerticalScroll() return 0 end
-		frame.GetVerticalScrollRange = frame.GetVerticalScroll
-		function frame:GetText() return self.value end
-		function frame:SetText(text) self.value = text end
-		function frame:ClearFocus()
-			if focus ~= self then return end
-			focus = nil
-			if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
-		end
-		if kind == "EditBox" then input = frame end
-		return frame
-	end
-	setfenv(assert(loadfile("src/config_window.lua")), env)()
-	addon:OpenOptions()
+	local addon = client.addon
+	local window = require("tests.settings_window")(client)
 	addon:SelectOptionsTab("tweaks", "staticPopup")
+	local input = window:Sibling("Dialog name", "EditBox")
 	local scroll = addon.optionsWindow.scroll
 	local function Resize()
 		scroll:SetWidth(scroll:GetWidth() - 40)
@@ -674,18 +672,18 @@ local function ProfileWindow()
 		function() client:ResetProfile() end,
 	}) do
 		local draft = client.options.args.tweaks.args.staticPopup.args.dialogInput
-		focus = input
-		focus:SetText("UNCOMMITTED")
+		input:SetFocus()
+		input:SetText("UNCOMMITTED")
 		Resize()
-		Equal(focus, input, "Resize preserves focus")
+		Equal(client.env.GetCurrentKeyBoardFocus(), input, "Resize preserves focus")
 		Equal(input:GetText(), "UNCOMMITTED", "Resize preserves typing")
 		change()
-		Equal(focus, nil, "Profile change drops focus")
+		Equal(client.env.GetCurrentKeyBoardFocus(), nil, "Profile change drops focus")
 		Equal(draft.get(), "", "Discard skips blur commit")
 		Equal(input:GetText(), "", "Profile change clears editor")
 	end
 	local width = addon.optionsWindow.content:GetWidth()
-	focus = input
+	input:SetFocus()
 	input:SetText("CONFIRM_RESET_INSTANCES")
 	Resize()
 	Resize()
@@ -698,13 +696,8 @@ local function ProfileWindow()
 	function addon.db:ResetProfile() client:ResetProfile() end
 	addon:SelectOptionsTab("profiles")
 	local function RequestReset()
-		for _, frame in ipairs(client.frames) do
-			if frame.text and frame.text.value == "Reset" then
-				frame:GetScript("OnClick")(frame)
-				return client.accept
-			end
-		end
-		error("Missing reset button")
+		window:Click(window:Button("Reset"))
+		return client.accept
 	end
 	local staleReset = RequestReset()
 	client:CopyProfile("Default")
@@ -798,8 +791,8 @@ end
 local function NewGuildNetwork()
 	local network = { time = 0, tickers = {}, packets = {}, clients = {}, sent = 0 }
 	local guild = { name = "Adventurers", roster = {} }
-	function network:AddClient(name)
-		local client = NewClient(name, self)
+	function network:AddClient(name, options)
+		local client = NewClient(name, self, nil, nil, options)
 		guild.roster[#guild.roster + 1] = name .. "-HomeRealm"
 		self.clients[#self.clients + 1] = client
 		client.guild = guild
@@ -1024,7 +1017,8 @@ local function KillOnSightActivation()
 		client:Fire("PLAYER_DEAD")
 		Set("active", false)
 		assert(not client.menus.MENU_UNIT_TARGET and not client.ChanUIKillOnSightAlert.shown)
-		assert(settings.enabled and settings.deathPrompt and next(settings.guildSync))
+		assert(settings.enabled and settings.deathPrompt)
+		Equal(addon.configOptions.args.killOnSight.args.guildSync.args.enabled.get(), true, "Master keeps consent")
 		client:Fire("PLAYER_TARGET_CHANGED")
 		Die(0)
 		Equal(client:RunTimers(5), 0, "Screen alert cancelled")
@@ -1435,6 +1429,14 @@ local function IndependentGuildSessions()
 		publisher.guild = { name = "Another Guild", roster = { "Reporter-HomeRealm" } }
 		publisher:Fire("PLAYER_GUILD_UPDATE", "player")
 	end)
+end
+
+if ... == "tests.allied_blacklist" then
+	return {
+		NewClient = NewClient, NewGuildNetwork = NewGuildNetwork, Noop = Noop,
+		Equal = Equal, Contains = Contains, EnableBlacklist = EnableBlacklist,
+		SaveEntry = SaveEntry, Share = Share, FindEntry = FindEntry,
+	}
 end
 
 SettingsPages()

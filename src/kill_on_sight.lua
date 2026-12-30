@@ -2,20 +2,17 @@ local CUI = CUI
 local UI = CUI.OptionsUI
 
 local SOUND_COOLDOWN = 5
+local ALERT_DURATION = 5
+local PREVIEW_ALERT = { entry = { name = "Example Character", reason = "Example reason" }, label = "Character" }
 
 local monitor, RescanUnits
 local monitoring = false
 local alertedUnits = {}
-local alertedIdentityCounts = {}
 local soundCooldowns = {}
 local alertFrame
 local alertText
-local alertGeneration = 0
-local alertTimer
-local activeAlertEntry
-local activeAlertLabel
-local activeAlertCharacterName
-local previewActive = false
+local liveAlert
+local previewRequested = false
 local IsReadable, GetUnitName, GetUnitGuild
 
 local deathPrompt
@@ -166,11 +163,11 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 		return
 	end
 
-	local name, surname = GetUnitName(unit)
+	local name, surname, restrictedSurname = GetUnitName(unit)
 	local guild = GetUnitGuild(unit)
-	local characterName = IsReadable(name) and Trim(name) or ""
-	if characterName ~= "" and IsReadable(surname) and Trim(surname) ~= "" then
-		characterName = characterName .. " " .. Trim(surname)
+	local characterName = not restrictedSurname and name or ""
+	if characterName ~= "" and surname then
+		characterName = characterName .. " " .. surname
 	end
 	local characterEntry = FindMatch(characterName, "character")
 	local guildEntry = FindMatch(guild, "guild")
@@ -178,17 +175,23 @@ local function AddKillOnSightMenuItems(_, rootDescription, contextData)
 	local hasGuild = IsReadable(guild) and Trim(guild) ~= "" and not (guildEntry and guildEntry.personal)
 	if not hasCharacter and not hasGuild then return end
 
+	local context = CUI.optionsProfileContext
+	local function Add(name, kind)
+		if context == CUI.optionsProfileContext and CUI.db.profile.killOnSight.active then
+			CUI:AddKillOnSightEntry(name, kind)
+		end
+	end
 	rootDescription:CreateDivider()
 	if hasCharacter then
 		local classColorHex = GetClassColorHex(UnitClass, unit) or "ffffff"
 		local characterLabel = CUI:FormatContextMenuLabel(string.format("Add |cff%s%s|r to Kill on Sight", classColorHex, name))
 		rootDescription:CreateButton(characterLabel, function()
-			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(characterName, "character") end
+			Add(characterName, "character")
 		end)
 	end
 	if hasGuild then
 		rootDescription:CreateButton(CUI:FormatContextMenuLabel("Add Guild to Kill on Sight"), function()
-			if CUI.db.profile.killOnSight.active then CUI:AddKillOnSightEntry(guild, "guild") end
+			Add(guild, "guild")
 		end)
 	end
 end
@@ -261,10 +264,15 @@ function CUI:UpdateKillOnSightAlertStyle()
 	alertText:SetShadowOffset(2, -2)
 end
 
+local function CurrentAlert()
+	if liveAlert then return liveAlert end
+	local settings = CUI.db.profile.killOnSight
+	if previewRequested and settings.active and settings.alert.screen.enabled then return PREVIEW_ALERT end
+end
+
 function CUI:UpdateKillOnSightAlertColors()
-	if alertText and activeAlertEntry and activeAlertLabel and alertFrame:IsShown() then
-		alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true, activeAlertCharacterName))
-	end
+	local alert = CurrentAlert()
+	if alert then alertText:SetText(BuildKillOnSightMessage(alert.entry, alert.label, true, alert.characterName)) end
 end
 
 function CUI:UpdateKillOnSightAlertPosition()
@@ -276,57 +284,83 @@ function CUI:UpdateKillOnSightAlertPosition()
 	alertFrame:SetPoint(position.frameAnchor, UIParent, position.anchor, position.relX, position.relY)
 end
 
-function CUI:SetKillOnSightPreview(enabled)
-	local settings = self.db.profile.killOnSight.alert
-	previewActive = enabled and self.db.profile.killOnSight.active and settings.screen.enabled or false
-	-- A real alert may have started its five-second timer while the options
-	-- preview was visible. Own the timer here so it cannot resurrect a preview
-	-- after the options window has closed.
-	alertGeneration = alertGeneration + 1
-	if alertTimer then alertTimer:Cancel(); alertTimer = nil end
-	if not previewActive then
+local function RenderAlert()
+	if not CurrentAlert() then
 		if alertFrame then alertFrame:Hide() end
-		activeAlertEntry, activeAlertLabel, activeAlertCharacterName = nil, nil, nil
-		return
-	end
-
-	EnsureAlertFrame()
-	activeAlertEntry = { name = "Example Character", reason = "Example reason" }
-	activeAlertLabel = "Character"
-	activeAlertCharacterName = nil
-	self:UpdateKillOnSightAlertStyle()
-	self:UpdateKillOnSightAlertPosition()
-	alertText:SetText(BuildKillOnSightMessage(activeAlertEntry, activeAlertLabel, true))
-	alertFrame:Show()
-end
-
-local function ShowKillOnSightAlert(entry, label, characterName)
-	local settings = CUI.db.profile.killOnSight.alert
-	if not settings.screen.enabled then
 		return
 	end
 	EnsureAlertFrame()
 	CUI:UpdateKillOnSightAlertStyle()
 	CUI:UpdateKillOnSightAlertPosition()
-	activeAlertEntry, activeAlertLabel, activeAlertCharacterName = entry, label, characterName
-	alertText:SetText(BuildKillOnSightMessage(entry, label, true, characterName))
-	alertGeneration = alertGeneration + 1
-	local generation = alertGeneration
+	CUI:UpdateKillOnSightAlertColors()
 	alertFrame:Show()
-	if alertTimer then alertTimer:Cancel() end
-	alertTimer = C_Timer.NewTimer(5, function()
-		alertTimer = nil
-		if alertGeneration == generation and alertFrame then
-			if previewActive then
-				CUI:SetKillOnSightPreview(true)
-			else
-				alertFrame:Hide()
-			end
-		end
-	end)
 end
 
-local function PlayKillOnSightSound(identity)
+function CUI:SetKillOnSightPreview(visible)
+	-- Settings controls what follows a live warning. Only the match owns its timer.
+	if previewRequested == visible then return end
+	previewRequested = visible
+	if not liveAlert then RenderAlert() end
+end
+
+local function CancelLiveAlert()
+	if not liveAlert then return end
+	liveAlert.timer:Cancel()
+	liveAlert = nil
+end
+
+function CUI:UpdateKillOnSightAlert()
+	if not self.db.profile.killOnSight.alert.screen.enabled then CancelLiveAlert() end
+	if not liveAlert then RenderAlert() end
+end
+
+local function ShowKillOnSightAlert(entry, label, characterName)
+	if not CUI.db.profile.killOnSight.alert.screen.enabled then return end
+	CancelLiveAlert()
+	local alert = { entry = entry, label = label, characterName = characterName }
+	liveAlert = alert
+	alert.timer = C_Timer.NewTimer(ALERT_DURATION, function()
+		if liveAlert ~= alert then return end
+		liveAlert = nil
+		RenderAlert()
+	end)
+	RenderAlert()
+end
+
+local function Compatible(sighting, identity)
+	return (not identity.guid or not sighting.guid or identity.guid == sighting.guid)
+		and (not identity.name or not sighting.name or identity.name == sighting.name)
+		and (not identity.realm or not sighting.realm or identity.realm == sighting.realm)
+end
+
+local FIRST_NAME, QUALIFIED_NAME, GUID = 1, 2, 3
+local function MatchStrength(sighting, identity)
+	if not Compatible(sighting, identity) then return end
+	if identity.guid and identity.guid == sighting.guid then return GUID end
+	if identity.name and identity.name == sighting.name then
+		return identity.realm and identity.realm == sighting.realm and QUALIFIED_NAME or FIRST_NAME
+	end
+end
+
+-- Disjoint name-only and GUID-only views can later prove to be one
+-- opponent. Coalesce only confirmed histories, preserving the later sound.
+local function MergeSightings(sighting)
+	for unit, other in pairs(alertedUnits) do
+		if other ~= sighting and (MatchStrength(other, sighting) or 0) >= QUALIFIED_NAME then
+			alertedUnits[unit] = sighting
+		end
+	end
+	local latest = soundCooldowns[sighting]
+	for other, expires in pairs(soundCooldowns) do
+		if other ~= sighting and (MatchStrength(other, sighting) or 0) >= QUALIFIED_NAME then
+			latest = math.max(latest or 0, expires)
+			soundCooldowns[other] = nil
+		end
+	end
+	soundCooldowns[sighting] = latest
+end
+
+local function PlayKillOnSightSound(sighting)
 	local soundName = CUI.db.profile.killOnSight.alert.sound
 	if not soundName or soundName == "" then
 		return
@@ -336,20 +370,18 @@ local function PlayKillOnSightSound(identity)
 		return
 	end
 
-	local now = GetTime()
-	for playerIdentity, expires in pairs(soundCooldowns) do
-		if expires <= now then
-			soundCooldowns[playerIdentity] = nil
-		end
-	end
-	if not soundCooldowns[identity] then
-		PlaySoundFile(soundPath, "Master")
-		soundCooldowns[identity] = now + SOUND_COOLDOWN
-	end
+	PlaySoundFile(soundPath, "Master")
+	soundCooldowns[sighting] = GetTime() + SOUND_COOLDOWN
 end
 
 IsReadable = function(value)
 	return not (issecretvalue and issecretvalue(value)) and type(value) == "string"
+end
+
+local function ReadIdentity(value)
+	if not IsReadable(value) then return nil end
+	local text = Trim(value)
+	if text ~= "" then return text end
 end
 
 GetUnitName = function(unit)
@@ -357,8 +389,8 @@ GetUnitName = function(unit)
 		return nil
 	end
 	local ok, name, surname = pcall(UnitName, unit)
-	if ok and IsReadable(name) and not (issecretvalue and issecretvalue(surname)) then
-		return name, surname
+	if ok then
+		return ReadIdentity(name), ReadIdentity(surname), issecretvalue and issecretvalue(surname)
 	end
 end
 
@@ -367,79 +399,120 @@ GetUnitGuild = function(unit)
 		return nil
 	end
 	local ok, guild = pcall(GetGuildInfo, unit)
-	if ok then
-		return guild
-	end
+	if ok then return ReadIdentity(guild) end
 end
 
-local function ClearUnitAlert(unit)
-	local identity = alertedUnits[unit]
-	if not identity then return end
-	alertedUnits[unit] = nil
-	local count = (alertedIdentityCounts[identity] or 1) - 1
-	if count <= 0 then
-		alertedIdentityCounts[identity] = nil
-	else
-		alertedIdentityCounts[identity] = count
+-- Rank evidence the same way for active views and recent sounds. A GUID
+-- outweighs a first name. Only an existing view can break a tie.
+local function BestSighting(identity, active)
+	local match, best, ambiguous = nil, 0, false
+	local function Consider(sighting)
+		local strength = MatchStrength(sighting, identity)
+		if strength and strength > best then
+			match, best, ambiguous = sighting, strength, false
+		elseif strength == best and sighting ~= match then
+			ambiguous = true
+		end
 	end
+	if active then
+		for _, sighting in pairs(alertedUnits) do Consider(sighting) end
+	else
+		local now = GetTime()
+		for sighting, expires in pairs(soundCooldowns) do
+			if expires <= now then soundCooldowns[sighting] = nil else Consider(sighting) end
+		end
+	end
+	return match, best, ambiguous
+end
+
+local function CurrentSighting(identity, unit)
+	local previous = alertedUnits[unit]
+	local match, best, ambiguous = BestSighting(identity, true)
+	-- Before breaking a tie between live first names, check whether a
+	-- recent sound already identifies this opponent by GUID or full name.
+	if (match or previous) and best < QUALIFIED_NAME and (identity.guid or identity.realm) then
+		local recent, strength, tied = BestSighting(identity, false)
+		if strength >= QUALIFIED_NAME then
+			if tied then return nil, true end
+			identity = {
+				guid = identity.guid or recent.guid,
+				name = identity.name or recent.name,
+				realm = identity.realm or recent.realm,
+			}
+			match, best, ambiguous = BestSighting(identity, true)
+		end
+	end
+	if ambiguous then
+		if not previous or MatchStrength(previous, identity) ~= best then return nil, true end
+		match = previous
+	end
+	if not match and previous and Compatible(previous, identity) then match = previous end
+	return match
+end
+
+local function Observe(unit, sighting, identity)
+	local complete = sighting.guid and sighting.name and sighting.realm
+	sighting.guid = identity.guid or sighting.guid
+	sighting.name = identity.name or sighting.name
+	sighting.realm = identity.realm or sighting.realm
+	alertedUnits[unit] = sighting
+	if not complete and sighting.guid and sighting.name and sighting.realm then MergeSightings(sighting) end
 end
 
 local function CheckNameplate(unit)
 	local settings = CUI.db.profile.killOnSight
 	if not settings.active or not settings.enabled then
-		ClearUnitAlert(unit)
+		alertedUnits[unit] = nil
 		return
 	end
-	if not CUI:IsOpposingPlayer(unit) then
-		ClearUnitAlert(unit)
+	local opposing, player = CUI:IsOpposingPlayer(unit)
+	if opposing == false or player == false then
+		alertedUnits[unit] = nil
 		return
 	end
+	if not opposing and not alertedUnits[unit] then return end
 
-	local name, surname = GetUnitName(unit)
-	local guild = GetUnitGuild(unit)
-	local characterName = name
-	if IsReadable(name) and IsReadable(surname) and Trim(surname) ~= "" then
-		characterName = name .. " " .. surname
+	local name, surname, restrictedSurname = GetUnitName(unit)
+	local realm = surname and surname:lower()
+	local guid
+	if type(UnitGUID) == "function" then
+		local ok, value = pcall(UnitGUID, unit)
+		if ok then guid = ReadIdentity(value) end
 	end
+	local identity = { guid = guid, name = name and name:lower(), realm = realm }
+	if not opposing then
+		if not Compatible(alertedUnits[unit], identity) then alertedUnits[unit] = nil end
+		return
+	end
+	local sighting, ambiguous = CurrentSighting(identity, unit)
+	if sighting then
+		Observe(unit, sighting, identity)
+		return
+	end
+	alertedUnits[unit] = nil
+
+	-- A partial name can contradict the previous occupant without being a
+	-- complete name to match or display.
+	if restrictedSurname then name = nil end
+	if ambiguous or (not guid and not name) then return end
+	local characterName = name and realm and (name .. " " .. surname) or name
 	local entry = FindMatch(name, "character")
-	if not entry and IsReadable(name) and IsReadable(surname) and surname ~= "" then
-		entry = FindMatch(name .. " " .. surname, "character")
-	end
-	if not entry then
-		entry = FindMatch(guild, "guild")
-	end
-	if entry then
-		local identity
-		if type(UnitGUID) == "function" then
-			local ok, guid = pcall(UnitGUID, unit)
-			if ok and IsReadable(guid) then identity = "guid:" .. guid end
-		end
-		if not identity and IsReadable(name) then
-			local realm = IsReadable(surname) and surname or ""
-			identity = "name:" .. name:lower() .. "-" .. realm:lower()
-		end
-		if not identity then
-			ClearUnitAlert(unit)
-			return
-		end
+		or (realm and FindMatch(characterName, "character"))
+		or FindMatch(GetUnitGuild(unit), "guild")
+	if not entry then return end
 
-		if alertedUnits[unit] ~= identity then
-			ClearUnitAlert(unit)
-			alertedUnits[unit] = identity
-			alertedIdentityCounts[identity] = (alertedIdentityCounts[identity] or 0) + 1
-			if alertedIdentityCounts[identity] == 1 then
-				local label = entry.type == "guild" and "Guild" or "Character"
-				local message = BuildKillOnSightMessage(entry, label, false, characterName)
-				if CUI.db.profile.killOnSight.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-					DEFAULT_CHAT_FRAME:AddMessage(message)
-				end
-				ShowKillOnSightAlert(entry, label, characterName)
-				PlayKillOnSightSound(identity)
-			end
-		end
-	else
-		ClearUnitAlert(unit)
+	-- A conclusive read can also arrive after both views disappeared.
+	if identity.guid and identity.name and identity.realm then MergeSightings(identity) end
+	local recent, _, tied = BestSighting(identity, false)
+	if tied then return end
+	sighting = recent or identity
+	Observe(unit, sighting, identity)
+	local label = entry.type == "guild" and "Guild" or "Character"
+	if settings.alert.chat and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+		DEFAULT_CHAT_FRAME:AddMessage(BuildKillOnSightMessage(entry, label, false, characterName))
 	end
+	ShowKillOnSightAlert(entry, label, characterName)
+	if not soundCooldowns[sighting] then PlayKillOnSightSound(sighting) end
 end
 
 RescanUnits = function()
@@ -447,7 +520,7 @@ RescanUnits = function()
 	if UnitExists then
 		for index = 1, 40 do
 			local unit = "nameplate" .. index
-			if UnitExists(unit) then CheckNameplate(unit) end
+			if alertedUnits[unit] or UnitExists(unit) then CheckNameplate(unit) end
 		end
 	end
 	CheckNameplate("target")
@@ -469,7 +542,7 @@ local function OnMonitorEvent(_, event, unit)
 	elseif event == "NAME_PLATE_UNIT_ADDED" then
 		CheckNameplate(unit)
 	elseif event == "NAME_PLATE_UNIT_REMOVED" then
-		ClearUnitAlert(unit)
+		alertedUnits[unit] = nil
 	elseif event == "UNIT_NAME_UPDATE" and (unit == "target" or unit == "focus"
 		or unit == "mouseover" or unit:match("^nameplate%d+$")) then
 		CheckNameplate(unit)
@@ -483,7 +556,6 @@ local function StopMonitoring()
 	monitor:SetScript("OnEvent", nil)
 	monitor:Hide()
 	wipe(alertedUnits)
-	wipe(alertedIdentityCounts)
 	wipe(soundCooldowns)
 end
 
@@ -798,12 +870,11 @@ function CUI:UpdateKillOnSight(applyingProfile)
 
 	if applyingProfile then killList = nil end
 	if applyingProfile or not deaths then WatchDeaths(false) end
-	if applyingProfile or not settings.active then
-		self:SetKillOnSightPreview(false)
-	elseif monitoring and not nearby then
-		self:SetKillOnSightPreview(previewActive)
+	if applyingProfile or not nearby then
+		StopMonitoring()
+		CancelLiveAlert()
 	end
-	if applyingProfile or not nearby then StopMonitoring() end
+	self:UpdateKillOnSightAlert()
 
 	UpdateKillOnSightMenu(settings.active)
 	-- An initial scan needs contributions for the current Profile and guild.

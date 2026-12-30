@@ -6,11 +6,21 @@ end
 
 function CUI:NormalizeStaticPopupDialogs()
 	local settings = self.db.profile.staticPopup
-	if type(settings.dialogs) == "table" then return end
+	local saved = settings.dialogs
 	local dialogs = {}
-	if type(settings.dialogs) == "string" then
-		for line in settings.dialogs:gmatch("[^\r\n]+") do
-			dialogs[#dialogs + 1] = TrimDialogName(line)
+	local function Recover(value)
+		local name = TrimDialogName(value)
+		if name ~= "" then dialogs[#dialogs + 1] = name end
+	end
+	if type(saved) == "table" then
+		-- Old AceDB defaults could erase individual positions. Never infer a
+		-- permission from a gap, even if the Profile already has automation on.
+		for _, index in ipairs(self:SavedListIndices(saved, "string")) do
+			Recover(saved[index])
+		end
+	elseif type(saved) == "string" then
+		for line in saved:gmatch("[^\r\n]+") do
+			Recover(line)
 		end
 	end
 	settings.dialogs = dialogs

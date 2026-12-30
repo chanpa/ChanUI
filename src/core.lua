@@ -11,6 +11,7 @@ end
 
 function CUI:ApplyCurrentProfile()
 	self:NormalizeStaticPopupDialogs()
+	self:NormalizeSocialSorting()
 	local appearanceSource = self.db.profile.socials.appearanceSource
 	if appearanceSource and appearanceSource ~= "" then
 		self:SyncSocialAppearance(appearanceSource)
@@ -22,6 +23,19 @@ function CUI:ApplyCurrentProfile()
 	self:UpdateMoveFrames()
 	self:UpdateKillOnSight(true)
 	self:UpdateBlacklist(true)
+end
+
+-- Positional defaults in old Profiles could leave sparse arrays. Preserve
+-- original positions so each feature can recover just its surviving values.
+function CUI:SavedListIndices(saved, valueType)
+	local indices = {}
+	for index, value in pairs(saved) do
+		if type(index) == "number" and index > 0 and index % 1 == 0 and type(value) == valueType then
+			indices[#indices + 1] = index
+		end
+	end
+	table.sort(indices)
+	return indices
 end
 
 ---@param fs FontString
@@ -49,16 +63,18 @@ local function UnitPredicate(predicate, ...)
 	return result
 end
 
--- Only a confirmed non-hostile player returns false. Unknown units get neither menu action.
+-- Only a confirmed non-hostile player returns false. The second result
+-- distinguishes a missing unit or NPC from an inconclusive player check.
 function CUI:IsOpposingPlayer(unit)
 	if (issecretvalue and issecretvalue(unit)) or type(unit) ~= "string" then return nil end
-	if not UnitPredicate(UnitIsPlayer, unit) then return nil end
+	local player = UnitPredicate(UnitIsPlayer, unit)
+	if not player then return nil, player end
 	local enemy = UnitPredicate(UnitIsEnemy, "player", unit)
-	if enemy then return true end
+	if enemy then return true, player end
 	local attackable = UnitPredicate(UnitCanAttack, "player", unit)
-	if attackable then return true end
-	if enemy == false and attackable == false then return false end
-	return nil
+	if attackable then return true, player end
+	if enemy == false and attackable == false then return false, player end
+	return nil, player
 end
 
 function CUI:FormatContextMenuLabel(label)

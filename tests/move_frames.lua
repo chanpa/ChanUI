@@ -1,4 +1,6 @@
 -- Run from the addon root with lua5.1 tests/move_frames.lua.
+local frames = require("tests.placement_frames")
+local Frame, CheckAnchor = frames.Frame, frames.CheckAnchor
 local function Noop() end
 local function Profile()
 	return { moveFrames = { enabled = true, entries = {} } }
@@ -65,25 +67,10 @@ local function Fire(event)
 	listener:dispatch(event)
 end
 
-local function Frame(relative)
-	local frame = { point = { "TOP", relative, "BOTTOM", 1, 2 } }
-	function frame:IsObjectType(kind) return kind == "Frame" end
-	function frame:IsProtected() return self.protected or false end
-	function frame:GetParent() return nil end
-	function frame:GetNumPoints() return self.point and 1 or 0 end
-	function frame:GetPoint() return unpack(self.point, 1, 5) end
-	function frame:ClearAllPoints() self.point = nil end
-	function frame:SetPoint(point, destination, ...)
-		if destination and destination.point and destination.point[2] == self then
-			error("Anchor cycle")
-		end
-		self.point = { point, destination, ... }
-	end
-	return frame
-end
-
 -- A protected original destination defers restoration. A Profile switch supersedes the removal.
 UIParent = Frame()
+function UIParent:GetHeight() return 1080 end
+function UIParent:IsVisible() return true end
 local original = Frame(UIParent)
 original.protected = true
 Panel = Frame(original)
@@ -193,7 +180,7 @@ combat = false
 Fire("PLAYER_REGEN_ENABLED")
 assert(Panel.point[2] == UIParent)
 Restricted = Frame(UIParent)
-function Restricted:IsAnchoringRestricted() return true end
+Restricted.restricted = true
 AnchorTo("Restricted")
 assert(Editor().error.name == "Restricted is restricted")
 assert(Panel.point[2] == UIParent)
@@ -215,4 +202,176 @@ for _, child in ipairs({ "LeftPanel", "RightPanel" }) do
 	assert(_G[base].point[2] == UIParent)
 	assert(_G[child].point[2] == _G[base], "disable left " .. child .. " on the screen root")
 end
+
+local function Row(name)
+	for _, row in ipairs(CUI:GetMoveFramesPage().rows.framePlacementRows) do
+		if row.name == name then return row end
+	end
+	error("Missing placement for " .. name)
+end
+
+local function Disable(name)
+	Row(name).edit()
+	Editor().enabled.set(nil, false)
+	Editor().apply.func()
+end
+
+local function MoveToScreen(name, x, y)
+	Row(name).edit()
+	Editor().kind.set(nil, "screen")
+	Editor().offsets.columns[1].set(nil, tostring(x))
+	Editor().offsets.columns[2].set(nil, tostring(y))
+	Editor().apply.func()
+end
+
+-- Child's original anchors would create a cycle until Base moves away.
+CUI.db.profile = Profile()
+Base = Frame(UIParent)
+Child = Frame(Base)
+Add("Child")
+Add("Base")
+AnchorTo("Child")
+Disable("Child")
+assert(Child.point[2] == UIParent and Base.point[2] == Child)
+assert(Row("Child").getDetail():find("Restore blocked by anchor cycle"), Row("Child").getDetail())
+MoveToScreen("Base", 30, -45)
+CheckAnchor(Base, 1, "CENTER", UIParent, "CENTER", 30, -45)
+CheckAnchor(Child, 1, "TOP", Base, "BOTTOM", 1, 2)
+assert(Row("Child").getDetail():find("Disabled"))
+
+-- A restricted original destination must not replace the usable placement.
+Child:SetPoint("RIGHT", Base, "LEFT", -14, 8)
+Row("Child").edit()
+Editor().enabled.set(nil, true)
+Editor().apply.func()
+Base.restricted = true
+Disable("Child")
+CheckAnchor(Child, 1, "CENTER", UIParent, "CENTER", 0, 0)
+assert(Row("Child").getDetail():find("Restore blocked by restricted frame"))
+Base.restricted = false
+MoveToScreen("Base", -10, 15)
+assert(Child:GetNumPoints() == 2)
+CheckAnchor(Child, 1, "TOP", Base, "BOTTOM", 1, 2)
+CheckAnchor(Child, 2, "RIGHT", Base, "LEFT", -14, 8)
+
+-- A missing point during capture must not cost the frame its original anchors.
+local readPoint = Child.GetPoint
+function Child:GetPoint(index)
+	if index ~= 2 then return readPoint(self, index) end
+end
+Row("Child").edit()
+Editor().enabled.set(nil, true)
+Editor().apply.func()
+assert(Child:GetNumPoints() == 2, "moved a frame without a complete original layout")
+assert(Row("Child").getDetail():find("Unable to anchor safely"))
+Child.GetPoint = readPoint
+
+-- Both restorations depend on the same edit in a reversed three-frame chain.
+local function ReverseChain(order)
+	CUI.db.profile = Profile()
+	CUI:UpdateMoveFrames()
+	Base = Frame(UIParent)
+	Middle = Frame(Base)
+	Child = Frame(Middle)
+	Child:SetPoint("RIGHT", Middle, "LEFT", -14, 8)
+	for _, name in ipairs(order) do Add(name) end
+	MoveToScreen("Child", 10, 20)
+	MoveToScreen("Child", 25, -5)
+	Row("Middle").edit()
+	AnchorTo("Child")
+	Row("Base").edit()
+	AnchorTo("Middle")
+	Disable("Middle")
+end
+
+local function CheckRestoredChain()
+	CheckAnchor(Middle, 1, "TOP", Base, "BOTTOM", 1, 2)
+	assert(Child:GetNumPoints() == 2)
+	CheckAnchor(Child, 1, "TOP", Middle, "BOTTOM", 1, 2)
+	CheckAnchor(Child, 2, "RIGHT", Middle, "LEFT", -14, 8)
+end
+
+for _, order in ipairs({ { "Base", "Middle", "Child" }, { "Child", "Middle", "Base" } }) do
+	ReverseChain(order)
+	Disable("Child")
+	Unrelated = Frame(UIParent)
+	Add("Unrelated")
+	MoveToScreen("Unrelated", 14, 30)
+	CheckAnchor(Unrelated, 1, "CENTER", UIParent, "CENTER", 14, 30)
+	CheckAnchor(Child, 1, "CENTER", UIParent, "CENTER", 25, -5)
+	assert(Row("Middle").getDetail():find("Restore blocked by anchor cycle"))
+	assert(Row("Child").getDetail():find("Restore blocked by anchor cycle"))
+	MoveToScreen("Base", -50, 20)
+	CheckRestoredChain()
+	assert(Row("Middle").getDetail():find("Disabled") and Row("Child").getDetail():find("Disabled"))
+end
+
+-- Even a placement that no longer has a row must keep its pending originals.
+for _, action in ipairs({ "remove", "rename", "disable master" }) do
+	ReverseChain({ "Base", "Middle", "Child" })
+	if action == "disable master" then
+		CUI.db.profile.moveFrames.enabled = false
+		CUI:UpdateMoveFrames()
+		CheckAnchor(Base, 1, "TOP", UIParent, "BOTTOM", 1, 2)
+		assert(not next(listener.events))
+	else
+		if action == "remove" then
+			Row("Child").remove()
+			accept()
+		else
+			NewChild = Frame(UIParent)
+			Row("Child").edit()
+			Editor().name.set(nil, "NewChild")
+			Editor().apply.func()
+			CheckAnchor(NewChild, 1, "CENTER", UIParent, "CENTER", 25, -5)
+		end
+		assert(not CUI.db.profile.moveFrames.entries.Child)
+		CheckAnchor(Child, 1, "CENTER", UIParent, "CENTER", 25, -5)
+		MoveToScreen("Base", 4, 9)
+	end
+	CheckRestoredChain()
+end
+
+-- Rejecting the second original anchor rolls back the first. A status refresh
+-- after recovery updates the rendered row without disturbing an unrelated draft.
+local client = require("tests.allied_blacklist").NewClient("Tester")
+local env = client.env
+env.Window = Frame(UIParent)
+env.Window:SetPoint("RIGHT", UIParent, "LEFT", -14, 8)
+env.Other = Frame(UIParent)
+local window = require("tests.settings_window")(client)
+client.options.args.tweaks.args.moveFrames.args.enabled.set(nil, true)
+client.addon:SelectOptionsTab("tweaks", "moveFrames")
+local function AddFrame(name)
+	window:Click(window:Button("Add frame"))
+	local input = window:Sibling("Frame to move", "EditBox")
+	input:SetFocus()
+	input:SetText(name)
+	input:ClearFocus()
+	window:Click(window:Button("Apply"))
+end
+AddFrame("Other")
+AddFrame("Window")
+local place = env.Window.SetPoint
+function env.Window:SetPoint(point, ...)
+	if point == "RIGHT" then error("Rejected second original anchor") end
+	place(self, point, ...)
+end
+window:Click(window:Sibling("Enable this placement", "Button"))
+window:Click(window:Button("Apply"))
+assert(env.Window:GetNumPoints() == 1)
+CheckAnchor(env.Window, 1, "CENTER", UIParent, "CENTER", 0, 0)
+local label = client.addon:ColorText("ffffbd68", "Window") .. " to Screen · "
+assert(window:FindLabel(label .. "Could not restore previous anchors"))
+window:Click(window:Button("Add frame"))
+local input = window:Sibling("Frame to move", "EditBox")
+input:SetFocus()
+input:SetText("Unfinished")
+env.Window.SetPoint = place
+client:Fire("PLAYER_ENTERING_WORLD")
+assert(window:FindLabel(label .. "Disabled"))
+assert(env.GetCurrentKeyBoardFocus() == input and input:GetText() == "Unfinished")
+CheckAnchor(env.Window, 1, "TOP", UIParent, "BOTTOM", 1, 2)
+CheckAnchor(env.Window, 2, "RIGHT", UIParent, "LEFT", -14, 8)
+
 print("Move Frames tests passed")

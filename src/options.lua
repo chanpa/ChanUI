@@ -11,6 +11,19 @@ local KOS_COLUMN_ACCENTS = {
 
 local AceGUI = LibStub("AceGUI-3.0")
 local editors = {}
+
+-- AceConfig reads the replacement schema before releasing its controls.
+-- Preserve an uncommitted reason only for the same personal entry.
+local function FocusedReason()
+	local focus = GetCurrentKeyBoardFocus()
+	if not focus then return end
+	for editor in pairs(editors) do
+		if editor ~= CUI.killOnSightTableWidget and editor.reasonInput == focus then
+			return { personal = editor.personal, text = focus:GetText() }
+		end
+	end
+end
+
 local function ResetKillListEditors()
 	for editor in pairs(editors) do
 		if editor ~= CUI.killOnSightTableWidget then editor:Render() end
@@ -38,7 +51,7 @@ do
 			frame:Hide()
 			local widget = { frame = frame, type = widgetType, rows = {} }
 			widget.OnAcquire = function(self)
-				local function Refresh()
+				local function Refresh(resizing)
 					if editors[self] ~= Refresh then return end
 					if UI.DeferListRefresh(frame, Refresh) then return end
 					if self:HasActiveEditor() then
@@ -46,7 +59,9 @@ do
 							UI.DeferListRefresh(frame, Refresh, true)
 						end
 					else
+						local height = frame:GetHeight()
 						self:Render()
+						if not resizing and self.parent and frame:GetHeight() ~= height then self.parent:DoLayout() end
 					end
 				end
 				editors[self] = Refresh
@@ -56,23 +71,26 @@ do
 				editors[self] = nil
 				self:ResetRows()
 			end
+			widget.SetCustomData = function(self, draft)
+				if self.personal and self.personal == draft.personal then
+					self.reasonInput:SetText(draft.text)
+					UI.FocusWhenShown(frame, self.reasonInput)
+				end
+			end
 			widget.SetText = function() end
 			widget.SetFontObject = function() end
 			widget.SetDisabled = function() end
 			widget.OnWidthSet = function(self, width)
 				self.frame:SetWidth(width)
-				if editors[self] then editors[self]() end
+				if editors[self] and self.renderWidth ~= width then editors[self](true) end
 			end
 			widget.HasActiveEditor = function(self)
-				if self.committing then return true end
-				local focus = GetCurrentKeyBoardFocus()
-				for _, row in ipairs(self.rows) do
-					if row.input == focus then return true end
-				end
-				return false
+				return self.committing or (self.reasonInput and self.reasonInput == GetCurrentKeyBoardFocus())
 			end
 			widget.ResetRows = function(self)
 				UI.CancelListRefresh(frame)
+				self.binding, self.personal, self.reasonInput = nil, nil, nil
+				frame:SetScript("OnShow", nil)
 				self.refreshAfterEdit = nil
 				if self.contextMenu then self.contextMenu:Hide() end
 				for _, row in ipairs(self.rows) do
@@ -86,8 +104,11 @@ do
 			end
 			widget.Render = function(self)
 				self:ResetRows()
+				local binding = {}
+				self.binding = binding
 				local entries = CUI:GetKillOnSightEntries()
-				local width = math.max(self.frame:GetWidth(), 300)
+				self.renderWidth = self.frame:GetWidth()
+				local width = math.max(self.renderWidth, 300)
 				local y = 0
 				local x = 0
 				local columnWidth = (width - 12) / 2
@@ -199,6 +220,7 @@ do
 				end)
 				row.editHit:SetScript("OnLeave", function() UI.SetRowColor(row, stripeIndex, nil, activeColor) end)
 				local function RemoveEntry()
+					if self.binding ~= binding then return end
 					CUI.killOnSightExpandedEntry = nil
 					CUI:RemoveKillOnSightEntry(personal)
 					LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
@@ -284,10 +306,12 @@ do
 					detail.remove:ClearAllPoints()
 					detail.remove:SetPoint("TOPRIGHT", detail, "TOPRIGHT", -10,
 						-detailPadding + (detail.remove:GetHeight() - detail.input:GetHeight()) / 2)
-				detail.input:SetWidth(math.min(columnWidth * 0.62, columnWidth - 102))
+					detail.input:SetWidth(math.min(columnWidth * 0.62, columnWidth - 102))
+					if personal then self.personal, self.reasonInput = personal, detail.input end
 					detail.input:SetText(personal and personal.reason or "")
 					detail.input:SetScript("OnEnterPressed", detail.input.ClearFocus)
 					detail.input:SetScript("OnEditFocusLost", function(input)
+						if self.binding ~= binding or (AceGUI.IsReleasing and AceGUI:IsReleasing(self)) then return end
 						-- Defer redraw through the same path as an incoming report so a pending click can complete.
 						self.committing = true
 						CUI:SetKillOnSightEntryReason(personal, input:GetText())
@@ -449,6 +473,19 @@ local function GetFontWidget(dbentry, updater)
 	return settings
 end
 
+-- SharedMedia's hash values are file paths or IDs. Both renderers need
+-- display names, including media registered after ChanUI initialized.
+local function MediaChoices(kind)
+	return function()
+		local choices = {}
+		for name in pairs(LSM:HashTable(kind)) do choices[name] = name end
+		if kind == "sound" then
+			choices.None, choices[""] = nil, "None"
+		end
+		return choices
+	end
+end
+
 local function GetBorderWidget(dbentry, updater)
 	local settings = {
 		type = "group",
@@ -462,7 +499,7 @@ local function GetBorderWidget(dbentry, updater)
 		name = "Frame borders",
 		width = "full",
 		dialogControl = "LSM30_Border",
-		values = LSM:HashTable("border"),
+		values = MediaChoices("border"),
 		order = 1,
 		get = function()
 			return dbentry.name
@@ -536,7 +573,7 @@ local function GetTextureWidget(dbentry, updater)
 				name = "Backdrop texture",
 				width = "full",
 				order = 1,
-				values = LSM:HashTable("background"),
+				values = MediaChoices("background"),
 				dialogControl = "LSM30_Background",
 				get = function()
 					return dbentry.texture
@@ -787,7 +824,7 @@ local function GetGossipOptions()
 		instancesOnly = {
 			type = "toggle",
 			name = "Only in instances",
-			desc = "Automatically select gossip options only while inside an instance. Enable Gossip in the sidebar to use this setting.",
+			desc = "Automatically select gossip options only while inside an instance. Enable automatic gossip selection to use this setting.",
 			width = "full",
 			order = 2,
 			disabledReason = "automatic gossip selection",
@@ -807,8 +844,42 @@ end
 -- AceDB can reuse a profile table on copy/reset, or return to it after a switch.
 CUI.optionsProfileContext = {}
 
+local function NotifyOptionsChanged()
+	LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+	if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
+end
+
+local function RemoveAction(onClick)
+	return {
+		label = "Remove", width = 84, onClick = onClick,
+		baseColor = { 0.30, 0.09, 0.12, 1 },
+		hoverColor = { 0.48, 0.12, 0.16, 1 },
+	}
+end
+
 local function GetStaticPopupOptions()
 	local context, dialogInput = CUI.optionsProfileContext, ""
+	local function AddDialog()
+		if context ~= CUI.optionsProfileContext or not CUI:AddStaticPopupDialog(dialogInput) then return end
+		dialogInput = ""
+		NotifyOptionsChanged()
+	end
+	local function GetItems() return CUI.db.profile.staticPopup.dialogs end
+	local function RemoveDialog(index, expected)
+		if context ~= CUI.optionsProfileContext or (expected and GetItems()[index] ~= expected) then return end
+		table.remove(GetItems(), index)
+		NotifyOptionsChanged()
+	end
+	local function DialogRows()
+		local rows = {}
+		for index, name in ipairs(GetItems()) do
+			rows[index] = {
+				text = name, height = 32,
+				actions = { RemoveAction(function() RemoveDialog(index, name) end) },
+			}
+		end
+		return rows
+	end
 	return {
 		description = {
 			type = "description",
@@ -821,7 +892,7 @@ local function GetStaticPopupOptions()
 			type = "toggle",
 			sidebarOnly = true,
 			name = "Automatically accept selected dialogs",
-			desc = "Click Accept for static popups whose dialog names are listed below.",
+			desc = "Click Accept only for the dialogs on your list.",
 			width = "full",
 			order = 1,
 			get = function()
@@ -833,6 +904,7 @@ local function GetStaticPopupOptions()
 			end,
 		},
 		dialogInput = {
+			dialogControl = "ChanUIDraftInput",
 			type = "input",
 			name = "Dialog name",
 			desc = "Enter one StaticPopup dialog name, such as CONFIRM_RESET_INSTANCES.",
@@ -840,20 +912,16 @@ local function GetStaticPopupOptions()
 			order = 2,
 			get = function() return dialogInput end,
 			set = function(_, value) dialogInput = value end,
-			addAction = function()
-				if context ~= CUI.optionsProfileContext or not CUI:AddStaticPopupDialog(dialogInput) then return end
-				dialogInput = ""
-				CUI:RefreshOptionsWindow()
-			end,
+			addAction = AddDialog,
+		},
+		add = {
+			type = "execute", dialogControl = "ChanUIListAction", name = "Add",
+			order = 3, dialogOnly = true, func = AddDialog,
 		},
 		dialogList = {
-			type = "description",
-			name = "DIALOGS",
-			dialogControl = "ChanUIRemovableList",
-			getItems = function() return CUI.db.profile.staticPopup.dialogs end,
-			removeItem = function(index) table.remove(CUI.db.profile.staticPopup.dialogs, index) end,
-			width = "full",
-			order = 3,
+			type = "description", name = "DIALOGS", order = 4, getText = function() return "No dialogs." end,
+			getItems = GetItems, removeItem = RemoveDialog, getListRows = DialogRows,
+			listHeading = true, width = 0.68,
 		},
 	}
 end
@@ -1027,7 +1095,7 @@ end
 
 local function GetTweaksOptions()
 	return {
-		moveFrames = { type = "group", name = "Move Frames", order = 3, args = GetMoveFramesOptions() },
+		moveFrames = { type = "group", name = "Move Frames", inline = true, order = 3, args = GetMoveFramesOptions() },
 		gossip = {
 			type = "group",
 			name = "Gossip",
@@ -1047,25 +1115,272 @@ local function GetTweaksOptions()
 	}
 end
 
-local function NotifyOptionsChanged()
-	LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
-	if CUI.RefreshOptionsWindow then CUI:RefreshOptionsWindow() end
-end
-
 local function GetAlertSoundOption(getSettings, order)
-	local sounds = LSM:HashTable("sound")
-	sounds[""] = "None"
 	return {
 		type = "select",
 		name = "Alert sound",
 		desc = "Choose a SharedMedia sound, or None to disable sound alerts.",
 		width = "full",
-		dialogControl = "LSM30_Sound",
-		values = sounds,
+		itemControl = "DDI-Sound",
+		values = MediaChoices("sound"),
 		order = order,
 		get = function() return getSettings().sound end,
 		set = function(_, value) getSettings().sound = value end,
 	}
+end
+
+local function GetGuildSyncOptions(config)
+	-- Keep the same decision while only the roster status changes.
+	local function ReadView(previous)
+		local guild, name, enabled, status = config.read(CUI)
+		local profile, active = CUI.optionsProfileContext, CUI.db.profile[config.feature].active
+		local view = previous
+		if not view or view.profile ~= profile or view.guild ~= guild or view.enabled ~= enabled or view.active ~= active then
+			view = { profile = profile, guild = guild, enabled = enabled, active = active }
+		end
+		local text = name and (name .. " · " .. status) or status
+		local changed = view.status ~= text
+		view.status = text
+		return view, changed
+	end
+	local function View(info)
+		if not info then return ReadView() end
+		if not info.view then info.view = ReadView() end
+		return info.view
+	end
+	local args = {
+		enabled = {
+			type = "toggle", name = config.label, desc = config.desc, order = 1,
+			get = function(info) return View(info).enabled end,
+			set = function(info, enabled)
+				config.set(CUI, enabled, View(info))
+				CUI:RefreshGuildSyncDisplays()
+			end,
+			disabledReason = function(info) return View(info).guild and config.master or "guild information" end,
+			disabled = function(info)
+				local view = View(info)
+				return not view.guild or not view.active
+			end,
+		},
+		status = {
+			type = "description", order = 2,
+			getText = function(info) return View(info).status end,
+		},
+	}
+	if config.purge then
+		args.purge = {
+			type = "execute", name = "Purge received entries", order = 3, hideName = true,
+			disabled = function(info)
+				local view = View(info)
+				return not view.guild or view.enabled
+			end,
+			func = function(info)
+				config.purge(CUI, View(info))
+				CUI:RefreshGuildSyncDisplays()
+			end,
+		}
+	end
+	return {
+		type = "group", name = "Guild Sync", section = true, order = config.order,
+		getView = ReadView, guildChanged = config.guildChanged, args = args,
+	}
+end
+
+local function BindDialogButton(widget, event, getBinding)
+	local frame = widget.frame
+	UI.BindGesture(frame, event, getBinding, frame:GetScript(event), frame:GetScript("OnMouseDown"))
+end
+
+-- AceConfig asks for the new options before releasing the old controls.
+-- Carry only the focused field through that refresh, keyed by its schema
+-- entry and Profile. Neither text nor focus belongs to the pooled widget.
+local dialogInputs = {}
+local function DialogInputBinding(option)
+	local binding = { source = option, context = CUI.optionsProfileContext }
+	local focus = GetCurrentKeyBoardFocus()
+	local previous = dialogInputs[focus]
+	if previous and previous.source == option and previous.context == binding.context then
+		local text = focus:GetText()
+		if not issecretvalue or not issecretvalue(text) then binding.text = text end
+	end
+	return binding
+end
+
+local function BindDialogInput(widget)
+	local box, release = widget.editbox, widget.OnRelease
+	function widget:SetCustomData(binding)
+		dialogInputs[box] = binding
+		if not self.disabled and binding.text and binding.context == CUI.optionsProfileContext then
+			box:SetText(binding.text)
+			UI.FocusWhenShown(self.frame, box)
+			binding.text = nil
+		end
+	end
+	function widget:OnRelease()
+		dialogInputs[box] = nil
+		self.frame:SetScript("OnShow", nil)
+		box:ClearFocus()
+		if release then release(self) end
+	end
+end
+
+-- Use ChanUI's own pools so no other addon's controls inherit our scripts.
+local function RegisterDialogControl(kind)
+	local widgetType = "ChanUI" .. kind
+	if not AceGUI:GetWidgetVersion(widgetType) then
+		AceGUI:RegisterWidgetType(widgetType, function()
+			local widget = AceGUI:Create(kind)
+			widget.type = widgetType
+			local function Binding()
+				return widget:GetUserData("option")
+			end
+			if kind == "Slider" then
+				BindDialogInput(widget)
+				-- AceGUI updates the bounded thumb, then submits the typed value.
+				-- End the draft before its synchronous dialog rebuild.
+				local enter = widget.editbox:GetScript("OnEnterPressed")
+				widget.editbox:SetScript("OnEnterPressed", function(box, ...)
+					box:ClearFocus()
+					enter(box, ...)
+				end)
+				local slider = widget.slider
+				UI.BindSlider(slider, Binding, slider:GetScript("OnValueChanged"), slider:GetScript("OnMouseUp"),
+					function() widget:SetValue(widget:GetValue()) end)
+			elseif kind == "EditBox" then
+				BindDialogInput(widget)
+				local button = widget.button
+				UI.BindGesture(button, "OnClick", Binding, button:GetScript("OnClick"))
+			elseif kind == "ColorPicker" then
+				UI.BindGesture(widget.frame, "OnClick", Binding, function(button)
+					if widget.disabled then return end
+					ColorPickerFrame:Hide()
+					ColorPickerFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+					ColorPickerFrame:SetFrameLevel(button:GetFrameLevel() + 10)
+					ColorPickerFrame:SetClampedToScreen(true)
+					UI.OpenColorPicker(button, widget.HasAlpha, function(...)
+						widget:SetColor(...)
+						widget:Fire(ColorPickerFrame:IsVisible() and "OnValueChanged" or "OnValueConfirmed", ...)
+					end, widget.r, widget.g, widget.b, widget.a)
+					AceGUI:ClearFocus()
+				end)
+				function widget:OnRelease() self.frame.colorBinding = nil end
+			else
+				BindDialogButton(widget, kind == "CheckBox" and "OnMouseUp" or "OnClick", Binding)
+			end
+			return widget
+		end, 1)
+	end
+	return widgetType
+end
+local DIALOG_CONTROLS = {
+	toggle = RegisterDialogControl("CheckBox"),
+	execute = RegisterDialogControl("Button"),
+	range = RegisterDialogControl("Slider"),
+	input = RegisterDialogControl("EditBox"),
+	color = RegisterDialogControl("ColorPicker"),
+}
+
+-- Keep these controls in a separate AceGUI pool. A guild event can refresh
+-- them in place without releasing the other controls or their focused drafts.
+local function RegisterGuildSyncWidget(kind)
+	local widgetType = "ChanUIGuildSync" .. kind
+	if not AceGUI:GetWidgetVersion(widgetType) then
+		AceGUI:RegisterWidgetType(widgetType, function()
+			local widget = AceGUI:Create(kind)
+			widget.type = widgetType
+			-- AceGUI toggles on mouse-up and activates a button on click. Only
+			-- forward the gesture if the original decision is still on screen.
+			if kind ~= "Label" then
+				local action = kind == "CheckBox" and "OnMouseUp" or "OnClick"
+				BindDialogButton(widget, action, function()
+					return widget.info and widget.info.view
+				end)
+			end
+			function widget:SetCustomData(info)
+				local first = not next(info.widgets)
+				self.info = info
+				info.widgets[self] = true
+				if first then
+					-- Tab selection can reuse an earlier options table.
+					info.refresh(true)
+					CUI:SetGuildSyncObserver(info, info.refresh)
+				end
+			end
+			function widget:OnRelease()
+				local info = self.info
+				if not info then return end
+				self.info = nil
+				info.widgets[self] = nil
+				if not next(info.widgets) then CUI:SetGuildSyncObserver(info, nil) end
+			end
+			return widget
+		end, 1)
+	end
+	return widgetType
+end
+
+local SYNC_TOGGLE = RegisterGuildSyncWidget("CheckBox")
+local SYNC_STATUS = RegisterGuildSyncWidget("Label")
+local SYNC_PURGE = RegisterGuildSyncWidget("Button")
+
+local function AceGuildSyncOptions(group)
+	-- AceConfig projects every tab, including hidden ones. Read the guild
+	-- only on first display and never invent a view for an unread action.
+	local info = { widgets = {} }
+	function info.refresh(binding)
+		local view, changed = group.getView(info.view)
+		if not changed then return end
+		local previous = info.view
+		info.view = view
+		-- AceConfig also shows retained reports while the list's master is off.
+		if not binding and previous and previous.guild ~= view.guild and group.guildChanged then group.guildChanged() end
+		local resize
+		for widget in pairs(info.widgets) do
+			local height = widget.frame:GetHeight()
+			local option = widget:GetUserData("option")
+			if option.type == "description" then
+				widget:SetText(option.name())
+			else
+				if option.type == "toggle" then
+					widget:SetValue(option.get())
+					widget:SetDescription(option.desc())
+				end
+				widget:SetDisabled(option.disabled())
+			end
+			if widget.frame:GetHeight() ~= height and widget.parent then
+				-- Lay out the inline group and the following sections in its scroll frame.
+				resize = widget.parent.parent or widget.parent
+			end
+		end
+		if resize and not binding then resize:DoLayout() end
+	end
+	local enabled, status, purge = group.args.enabled, group.args.status, group.args.purge
+	local args = {
+		enabled = {
+			type = enabled.type, name = enabled.name, order = enabled.order, width = "full", descStyle = "inline",
+			dialogControl = SYNC_TOGGLE, arg = info,
+			desc = function()
+				if enabled.disabled(info) then return enabled.desc .. "\nRequires " .. enabled.disabledReason(info) end
+				return enabled.desc
+			end,
+			get = function() return enabled.get(info) end,
+			set = function(_, value) if info.view then enabled.set(info, value) end end,
+			disabled = function() return enabled.disabled(info) end,
+		},
+		status = {
+			type = status.type, order = status.order, dialogControl = SYNC_STATUS, arg = info,
+			name = function() return status.getText(info) end,
+		},
+	}
+	if purge then
+		args.purge = {
+			type = purge.type, name = purge.name, order = purge.order, width = "double",
+			dialogControl = SYNC_PURGE, arg = info,
+			disabled = function() return purge.disabled(info) end,
+			func = function() if info.view then purge.func(info) end end,
+		}
+	end
+	return { type = group.type, name = group.name, order = group.order, inline = true, args = args }
 end
 
 local function GetKillOnSightOptions()
@@ -1093,17 +1408,20 @@ local function GetKillOnSightOptions()
 			order = order,
 			args = {
 				name = {
-					type = "input", name = label .. " name", desc = "Name of the " .. kind .. " to add.", order = 1,
+					type = "input", dialogControl = "ChanUIDraftInput", name = label .. " name",
+					desc = "Name of the " .. kind .. " to add.", order = 1,
 					get = function() return name end,
 					set = function(_, value) name = value end,
 				},
 				reason = {
-					type = "input", name = "Reason", desc = "Why this " .. kind .. " is on your list.", order = 2,
+					type = "input", dialogControl = "ChanUIDraftInput", name = "Reason",
+					desc = "Why this " .. kind .. " is on your list.", order = 2,
 					get = function() return reason or "" end,
 					set = function(_, value) reason = value end,
 				},
 				add = {
-					type = "execute", name = "Add " .. label, order = 3, hideName = true, buttonStyle = "primary",
+					type = "execute", dialogControl = "ChanUIListAction", name = "Add " .. label,
+					order = 3, hideName = true, buttonStyle = "primary",
 					func = AddEntry,
 				},
 			},
@@ -1132,7 +1450,7 @@ local function GetKillOnSightOptions()
 				enabled = {
 					type = "toggle",
 					name = "Alert for nearby list matches",
-					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped. Enable Kill on Sight in the sidebar to use this setting.",
+					desc = "Checks opposing player nameplates, your target, focus, and mouseover. Names hidden by the game are skipped. Enable Kill on Sight to use this setting.",
 					order = 2,
 					disabled = function() return not CUI.db.profile.killOnSight.active end,
 					disabledReason = "Kill on Sight",
@@ -1178,7 +1496,10 @@ local function GetKillOnSightOptions()
 					name = "Show center-screen text alert",
 					order = 2,
 					get = function() return alertSettings.screen.enabled end,
-					set = function(_, value) alertSettings.screen.enabled = value end,
+					set = function(_, value)
+						alertSettings.screen.enabled = value
+						CUI:UpdateKillOnSightAlert()
+					end,
 				},
 				sound = GetAlertSoundOption(function() return alertSettings end, 3),
 				font = GetFontWidget(alertSettings.font, function()
@@ -1212,34 +1533,11 @@ local function GetKillOnSightOptions()
 			},
 		},
 	}
-	args.guildSync = {
-		type = "group", name = "Guild Sync", section = true, order = 1,
-		args = {
-			enabled = {
-				type = "toggle", name = "Enable Guild Sync", order = 1,
-				desc = "Share all personal Kill on Sight entries, author names, and reasons with your current guild. Offline guildmates may retain their last copy after you turn this off.",
-				get = function()
-					local _, _, enabled = CUI:GetKillOnSightGuildSyncSettings()
-					return enabled
-				end,
-				set = function(_, enabled) CUI:SetKillOnSightGuildSync(enabled) end,
-				disabledReason = function()
-					return CUI:GetKillOnSightGuildSyncSettings() and "Kill on Sight" or "guild information"
-				end,
-				disabled = function()
-					local guild = CUI:GetKillOnSightGuildSyncSettings()
-					return not guild or not CUI.db.profile.killOnSight.active
-				end,
-			},
-			status = {
-				type = "description", order = 2,
-				getText = function()
-					local _, name, _, status = CUI:GetKillOnSightGuildSyncSettings()
-					return name and (name .. " · " .. status) or status
-				end,
-			},
-		},
-	}
+	args.guildSync = GetGuildSyncOptions({
+		order = 1, master = "Kill on Sight", feature = "killOnSight", label = "Enable Guild Sync",
+		desc = "Share all personal Kill on Sight entries, author names, and reasons with your current guild. Offline guildmates may retain their last copy after you turn this off.",
+		read = CUI.GetKillOnSightGuildSyncSettings, set = CUI.SetKillOnSightGuildSync,
+	})
 	args.entriesTable = {
 		type = "description",
 		name = " ",
@@ -1268,7 +1566,7 @@ local function GetBlacklistEntryForm(draft)
 	end
 	local function Field(key, label, order)
 		return {
-			type = "input", name = label, order = order,
+			type = "input", dialogControl = "ChanUIDraftInput", name = label, order = order,
 			get = function() return draft[key] or "" end,
 			set = function(_, value) draft[key] = value end,
 		}
@@ -1285,7 +1583,8 @@ local function GetBlacklistEntryForm(draft)
 			reason = Field("reason", "Reason (optional)", 2),
 			error = feedback,
 			save = {
-				type = "execute", name = "Save entry", order = 4, hideName = true, buttonStyle = "primary",
+				type = "execute", dialogControl = "ChanUIListAction", name = "Save entry",
+				order = 4, hideName = true, buttonStyle = "primary",
 				func = function()
 					if not IsCurrent() then return end
 					local saved, message = CUI:SaveBlacklistEntry(draft.name or "", draft.reason or "", draft.original)
@@ -1294,11 +1593,17 @@ local function GetBlacklistEntryForm(draft)
 					else
 						feedback.name, feedback.hidden = message or "Unable to save entry.", nil
 					end
+					NotifyOptionsChanged()
 				end,
 			},
 			clear = {
-				type = "execute", name = draft.original and "Cancel edit" or "Clear form", order = 5, hideName = true,
-				func = function() if IsCurrent() then SetBlacklistEntryDraft({}) end end,
+				type = "execute", dialogControl = "ChanUIListAction", name = draft.original and "Cancel edit" or "Clear form",
+				order = 5, hideName = true,
+				func = function()
+					if not IsCurrent() then return end
+					SetBlacklistEntryDraft({})
+					NotifyOptionsChanged()
+				end,
 			},
 		},
 	}
@@ -1309,14 +1614,26 @@ SetBlacklistEntryDraft = function(draft)
 	CUI.configOptions.args.blacklist.args.entryForm = GetBlacklistEntryForm(draft)
 end
 
+local function EditBlacklistEntry(name, realm, original)
+	SetBlacklistEntryDraft({
+		name = CUI:FormatBlacklistIdentity(name, realm), reason = original and original.reason, original = original,
+	})
+	local window = CUI.optionsWindow
+	if window and window.activeTab == "blacklist" and window.activeSubTab == "entries" then
+		window.scroll:SetVerticalScroll(0)
+	end
+	LibStub("AceConfigDialog-3.0"):GetStatusTable("ChanUI", { "blacklist" }).scroll = nil
+	NotifyOptionsChanged()
+end
+
 function CUI:PromptBlacklistEntry(name, realm, original)
-	SetBlacklistEntryDraft({ name = self:FormatBlacklistIdentity(name, realm), reason = original and original.reason, original = original })
+	EditBlacklistEntry(name, realm, original)
 	self:OpenOptions()
 	self:SelectOptionsTab("blacklist", "entries")
-	if self.optionsWindow then self.optionsWindow.scroll:SetVerticalScroll(0) end
 end
 
 local function GetBlacklistListRows()
+	local context = CUI.optionsProfileContext
 	local function Attribution(author, reason)
 		author = author:gsub("|", "||")
 		if not reason or reason == "" then return author end
@@ -1329,15 +1646,14 @@ local function GetBlacklistListRows()
 		if personal then
 			details[1] = Attribution("Personal entry", personal.reason)
 			actions = {
-				{
-					label = "Remove", width = 84,
-					baseColor = { 0.30, 0.09, 0.12, 1 },
-					hoverColor = { 0.48, 0.12, 0.16, 1 },
-					onClick = function() CUI:RemoveBlacklistEntry(personal) end,
-				},
+				RemoveAction(function()
+					if context == CUI.optionsProfileContext then CUI:RemoveBlacklistEntry(personal) end
+				end),
 				{
 					label = "Edit", width = 72,
-					onClick = function() CUI:PromptBlacklistEntry(name, realm, personal) end,
+					onClick = function()
+						if context == CUI.optionsProfileContext then EditBlacklistEntry(name, realm, personal) end
+					end,
 				},
 			}
 		end
@@ -1375,45 +1691,19 @@ local function GetBlacklistOptions()
 		entries = {
 			type = "group", name = "Blacklist entries", section = true, order = 2,
 			args = {
-				rows = { type = "description", order = 1, name = "No blacklist entries.", getListRows = GetBlacklistListRows },
-			},
-		},
-		guildSync = {
-			type = "group", name = "Guild Sync", section = true, order = 3,
-			args = {
-				enabled = {
-					type = "toggle", name = "Share with current guild", order = 1,
-					desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
-					get = function()
-						local _, _, enabled = CUI:GetBlacklistGuildSyncSettings()
-						return enabled
-					end,
-					set = function(_, enabled) CUI:SetBlacklistGuildSync(enabled) end,
-					disabledReason = function()
-						return CUI:GetBlacklistGuildSyncSettings() and "Blacklist" or "guild information"
-					end,
-					disabled = function()
-						local guild = CUI:GetBlacklistGuildSyncSettings()
-						return not guild or not CUI.db.profile.blacklist.active
-					end,
-				},
-				status = {
-					type = "description", order = 2,
-					getText = function()
-						local _, name, _, status = CUI:GetBlacklistGuildSyncSettings()
-						return name and (name .. " · " .. status) or status
-					end,
-				},
-				purge = {
-					type = "execute", name = "Purge received entries", order = 3, hideName = true,
-					disabled = function()
-						local guild, _, enabled = CUI:GetBlacklistGuildSyncSettings()
-						return not guild or enabled
-					end,
-					func = function() CUI:PurgeBlacklistGuildContributions() end,
+				rows = {
+					type = "description", order = 1, name = "Blacklist entries", getListRows = GetBlacklistListRows,
+					getText = function() return "No blacklist entries." end,
 				},
 			},
 		},
+		guildSync = GetGuildSyncOptions({
+			order = 3, master = "Blacklist", feature = "blacklist", label = "Share with current guild",
+			desc = "Share all personal blacklist entries, your character name, and reasons with your current guild. Pausing keeps the last received entries available.",
+			read = CUI.GetBlacklistGuildSyncSettings, set = CUI.SetBlacklistGuildSync,
+			purge = CUI.PurgeBlacklistGuildContributions,
+			guildChanged = function() UI.RefreshListRows(GetBlacklistListRows) end,
+		}),
 	}
 end
 
@@ -1451,14 +1741,60 @@ local function DefaultBackdrop()
 	}
 end
 
+local function DefaultSocialSort(includeRealm)
+	local sorting = {
+		{ column = "level", direction = "desc" },
+		{ column = "name", direction = "asc" },
+	}
+	if includeRealm then table.insert(sorting, 1, { column = "realm", direction = "asc" }) end
+	return sorting
+end
+
+local function DefaultFriendSorts()
+	return {
+		wow_retail = DefaultSocialSort(true),
+		wow_forever = DefaultSocialSort(false),
+		wow_classic_mop = DefaultSocialSort(true),
+		wow_classic_anniversary = DefaultSocialSort(true),
+		wow_classic_anniversary_tbc = DefaultSocialSort(true),
+		wow_unknown = DefaultSocialSort(true),
+	}
+end
+
+-- AceDB fills missing numeric defaults on every switch and copy. Seed complete
+-- lists only on creation and reset so an empty selection survives logout.
+local function InitializeProfileLists(profile)
+	profile.staticPopup = profile.staticPopup or {}
+	profile.staticPopup.dialogs = { "REPLACE_TRADESKILL_ENCHANT", "CONFIRM_RESET_INSTANCES" }
+
+	profile.socials = profile.socials or {}
+	local socials = profile.socials
+	socials.guildlist = socials.guildlist or {}
+	socials.friendlist = socials.friendlist or {}
+	socials.guildlist.sorting = DefaultSocialSort(true)
+	socials.friendlist.sorting = DefaultFriendSorts()
+end
+
+function CUI:NormalizeSocialSorting()
+	local socials = self.db.profile.socials
+	socials.guildlist.sorting = self:RecoverSocialSort(socials.guildlist.sorting, DefaultSocialSort(true))
+	local games = DefaultFriendSorts()
+	if type(socials.friendlist.sorting) == "table" then
+		for client, saved in pairs(socials.friendlist.sorting) do
+			games[client] = self:RecoverSocialSort(saved, games[client])
+		end
+	end
+	socials.friendlist.sorting = games
+end
+
 local defaultOptions = {
+	global = { guildSync = { killOnSight = {}, blacklist = {} } },
 	char = { kosGuildCache = {}, kosWithdrawals = {} },
 	profile = {
 		killOnSight = {
 			active = false,
 			enabled = false,
 			entries = {},
-			guildSync = {},
 			deathPrompt = false,
 			alert = {
 				chat = true,
@@ -1470,12 +1806,9 @@ local defaultOptions = {
 				positioning = DefaultKillOnSightAlertPosition(),
 			},
 		},
-		blacklist = { active = false, sound = "", entries = {}, guildSync = {}, guildCache = {} },
+		blacklist = { active = false, sound = "", entries = {}, guildCache = {} },
 		moveFrames = { enabled = false, entries = {} },
-		staticPopup = {
-			enabled = false,
-			dialogs = { "REPLACE_TRADESKILL_ENCHANT", "CONFIRM_RESET_INSTANCES" },
-		},
+		staticPopup = { enabled = false },
 		gossip = {
 			selectForAllNPCs = false,
 			instancesOnly = false,
@@ -1485,37 +1818,6 @@ local defaultOptions = {
 			enableFriendlist = false,
 			enableGuildlist = false,
 			friendlist = {
-				sorting = {
-					wow_retail = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_forever = {
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_classic_mop = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_classic_anniversary = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_classic_anniversary_tbc = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-					wow_unknown = {
-						{ column = "realm", direction = "asc" },
-						{ column = "level", direction = "desc" },
-						{ column = "name", direction = "asc" },
-					},
-				},
 				header = {
 					positioning = DefaultPosition("TOPRIGHT", 0),
 					font = DefaultFont(24),
@@ -1529,11 +1831,6 @@ local defaultOptions = {
 				},
 			},
 			guildlist = {
-				sorting = {
-					{ column = "realm", direction = "asc" },
-					{ column = "level", direction = "desc" },
-					{ column = "name", direction = "asc" },
-				},
 				header = {
 					positioning = DefaultPosition("TOPLEFT", 0),
 					font = DefaultFont(24),
@@ -1581,8 +1878,89 @@ local function BuildProfileOptions(profiles)
 	}
 end
 
+-- AceConfig validates every field, including hidden groups. Project only the
+-- settings it can render and keep the live bindings from the current Profile.
+local WINDOW_FIELDS = {
+	section = true, sidebarOnly = true, hideName = true, disabledReason = true,
+	buttonStyle = true, dialogOnly = true, addAction = true,
+}
+
+local function AceOption(option, parentDisabled)
+	if option.getView then return AceGuildSyncOptions(option) end
+	if option.standaloneOnly then return end
+	if option.getListRows then
+		return {
+			type = "description", name = option.name, order = option.order, width = "full",
+			dialogControl = "ChanUIListRows", arg = { getRows = option.getListRows, empty = option.getText() },
+		}
+	end
+	local result = {}
+	local disabled = option.disabled
+	-- AceConfig uses the nearest disabled condition. ChanUI also disables
+	-- nested appearance sections when the parent list is turned off.
+	if parentDisabled and disabled ~= nil then
+		local own = disabled
+		disabled = function(info)
+			return parentDisabled == true or (type(parentDisabled) == "function" and parentDisabled(info))
+				or own == true or (type(own) == "function" and own(info))
+		end
+	end
+	for key, value in pairs(option) do
+		if key == "args" then
+			result.args = {}
+			for name, child in pairs(value) do result.args[name] = AceOption(child, disabled or parentDisabled) end
+		elseif not WINDOW_FIELDS[key] then
+			result[key] = value
+		end
+	end
+	result.disabled = disabled
+	if not option.dialogControl and not option.multiline then
+		result.dialogControl = DIALOG_CONTROLS[option.type]
+		if (option.type == "input" or option.type == "range") and not option.arg then
+			result.arg = DialogInputBinding(option)
+		end
+	end
+	if type(option.set) == "function" then
+		local context = CUI.optionsProfileContext
+		result.set = function(info, ...)
+			if context ~= CUI.optionsProfileContext then return end
+			option.set(info, ...)
+			if CUI.optionsWindow and option.dialogControl ~= "ChanUIDraftInput" then
+				CUI:RefreshOptionsSection(info and info[1], option.sidebarOnly)
+			end
+		end
+	end
+	if option.dialogControl == "ChanUIDraftInput" then result.arg = UI.DraftBinding(option.set, result.set) end
+	if option.dialogControl == "ChanUIKillOnSightTable" then result.arg = FocusedReason() end
+	if option == CUI.configOptions.args.profiles and result.args then
+		-- AceDBOptions shares its original args across addons. Override only
+		-- this projection, before AceConfig can confirm a deletion by name.
+		local context, delete = CUI.optionsProfileContext, result.args.delete
+		delete.confirm, delete.confirmText = nil, nil
+		delete.set = function(_, name) CUI:ConfirmProfileAction("CHANUI_DELETE_PROFILE", name, context) end
+		result.args.reset.func = function()
+			CUI:ConfirmProfileAction("CHANUI_RESET_PROFILE", CUI.db:GetCurrentProfile(), context)
+		end
+		for _, name in ipairs({ "new", "choose", "copyfrom" }) do
+			local control = result.args[name]
+			local method = result.handler[control.set]
+			control.set = function(info, value)
+				if context == CUI.optionsProfileContext then method(result.handler, info, value) end
+			end
+		end
+	end
+	-- Keep the complete tab in AceConfigDialog's scroll frame. Mixing inline
+	-- controls and tree nodes leaves the inline controls above that frame.
+	if option.section then result.inline = true end
+	if result.type == "description" and result.name == "" and result.desc then result.name = result.desc end
+	return result
+end
+
 function CUI:InitializeAce()
 	self.db = LibStub("AceDB-3.0"):New("ChanUIDB", defaultOptions, true)
+	self.db.RegisterCallback(self, "OnNewProfile", function(_, db)
+		InitializeProfileLists(db.profile)
+	end)
 	local profiles = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db, true)
 
 	-- config
@@ -1599,7 +1977,9 @@ function CUI:InitializeAce()
 			args = profiles.args,
 		}),
 	}
-	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", self.configOptions)
+	LibStub("AceConfig-3.0"):RegisterOptionsTable("ChanUI", function()
+		return AceOption(self.configOptions)
+	end)
 	self:RegisterChatCommand("cui", "SlashCommand")
 	self:RegisterChatCommand("chanui", "SlashCommand")
 
@@ -1611,9 +1991,62 @@ function CUI:InitializeAce()
 	self.db.RegisterCallback(self, "OnProfileChanged", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileCopied", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileReset", "ProfileChanged")
+	self.db.RegisterCallback(self, "OnProfileDeleted", function(_, _, name)
+		self:ClearGuildSyncConsent(name)
+		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+		if self.optionsWindow then self:RefreshOptionsSection("profiles") end
+	end)
 end
 
-function CUI:ProfileChanged()
+-- A switch, copy or active reset replaces the context. Resetting an inactive
+-- Profile replaces just its saved table, even though its name stays the same.
+local function IsCurrentProfileTarget(target)
+	return target.context == CUI.optionsProfileContext and type(target.profile) == "table"
+		and CUI.db.profiles[target.name] == target.profile
+end
+
+function CUI:ConfirmProfileAction(dialog, name, context)
+	local target = { name = name, profile = self.db.profiles[name], context = context }
+	if IsCurrentProfileTarget(target) then StaticPopup_Show(dialog, name, nil, target) end
+end
+
+local function ResetProfile(_, target)
+	if not IsCurrentProfileTarget(target) then return end
+	local db, name = CUI.db, target.name
+	if name == db:GetCurrentProfile() then
+		db:ResetProfile()
+	else
+		-- AceDB only resets the current Profile. Leave all character selections
+		-- intact and let AceDB supply its defaults on the next activation.
+		local profile = {}
+		InitializeProfileLists(profile)
+		CUI:ClearGuildSyncConsent(name)
+		db.profiles[name] = profile
+		if CUI.optionsWindow then CUI:RefreshOptionsSection("profiles") end
+	end
+end
+
+StaticPopupDialogs.CHANUI_RESET_PROFILE = {
+	text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
+	whileDead = true, hideOnEscape = true, timeout = 0,
+	OnAccept = ResetProfile,
+}
+
+StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
+	text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
+	whileDead = true, hideOnEscape = true, timeout = 0,
+	OnAccept = function(_, target)
+		if not IsCurrentProfileTarget(target) or target.name == CUI.db:GetCurrentProfile() then return end
+		CUI.db:DeleteProfile(target.name) -- OnProfileDeleted refreshes both views.
+	end,
+}
+
+function CUI:ProfileChanged(event)
+	if event == "OnProfileCopied" or event == "OnProfileReset" then
+		-- OnProfileCopied supplies the source name. Revoke the active destination.
+		self:ClearGuildSyncConsent(self.db:GetCurrentProfile())
+	end
+	if event == "OnProfileReset" then InitializeProfileLists(self.db.profile) end
 	self:DiscardOptionsInputFocus()
 	CUI.optionsProfileContext = {}
 	self:ResetFramePlacementEditor()

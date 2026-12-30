@@ -28,76 +28,11 @@ local FRAME_PLACEMENT_ROW_COLORS = {
 	{ 0.10, 0.095, 0.085, 1 },
 }
 
-local function AddListRow(parent, width, index, options)
-	local height = options.height or 36
-	local row = UI.CreateRow(parent)
-	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(options.y or 0))
-	row:SetSize(width, height)
-	local active = options.active == true
-	UI.SetRowColor(row, index, options.rowColors, active and options.activeBackground)
-	if active and options.accent then
-		local marker = Texture(row, "OVERLAY")
-		marker:SetPoint("TOPLEFT")
-		marker:SetPoint("BOTTOMLEFT")
-		marker:SetWidth(options.accentWidth or 4)
-		marker:SetColorTexture(options.accent[1], options.accent[2], options.accent[3], 1)
-	end
-	local label = Font(row, options.fontSize or 12, active and (options.activeTextColor or TEXT) or (options.textColor or TEXT))
-	if active and options.activeFontSize then label:SetFont(OPTIONS_FONT, options.activeFontSize, options.activeFontFlags or "OUTLINE") end
-	label:SetPoint("LEFT", row, "TOPLEFT", active and options.accent and 12 or 10, -height / 2)
-	label:SetJustifyH("LEFT")
-	label:SetWordWrap(false)
-	local function RefreshText()
-		label:SetText(options.getText and options.getText() or options.text or "")
-	end
-	RefreshText()
-	local actions = options.actions or {}
-	local totalActionWidth = 0
-	for index, action in ipairs(actions) do
-		totalActionWidth = totalActionWidth + (action.width or 84)
-		if index > 1 then totalActionWidth = totalActionWidth + (action.gap or 8) end
-	end
-	label:SetPoint("RIGHT", row, "TOPRIGHT", -(totalActionWidth > 0 and totalActionWidth + 18 or 8), -height / 2)
-	local rightOffset = 6
-	for _, action in ipairs(actions) do
-		local button = MakeButton(row, action.label, action.width or 84, action.height or 26, action.onClick)
-		button:SetPoint("RIGHT", row, "TOPRIGHT", -rightOffset, -height / 2)
-		rightOffset = rightOffset + (action.width or 84) + (action.gap or 8)
-		if action.baseColor then
-			button.bg:SetColorTexture(unpack(action.baseColor))
-			SetScript(button, "OnEnter", function() button.bg:SetColorTexture(unpack(action.hoverColor or action.baseColor)) end)
-			SetScript(button, "OnLeave", function() button.bg:SetColorTexture(unpack(action.baseColor)) end)
-		end
-		if action.disabled then button:SetEnabled(false) end
-	end
-	if options.details and #options.details > 0 then
-		local details = Font(row, 12, MUTED)
-		details:SetPoint("TOPLEFT", row, "TOPLEFT", 18, -height)
-		details:SetWidth(math.max(width - 28, 1))
-		details:SetJustifyH("LEFT")
-		details:SetText(table.concat(options.details, "\n"))
-		row:SetHeight(height + details:GetStringHeight() + 8)
-	end
-	return row, RefreshText
-end
+local AddListRow = UI.AddListRow
 
-local function SetCurrentProfile(db, name)
-	-- AceDB normally writes this mapping in SetProfile. Keep the saved
-	-- character selection in sync here as well, so the custom profile UI
-	-- always persists the choice under the same key AceDB reads on startup.
-	if db.sv and db.keys and db.keys.char then
-		db.sv.profileKeys = db.sv.profileKeys or {}
-		db.sv.profileKeys[db.keys.char] = name
-	end
-	db:SetProfile(name)
-	if db.sv and db.keys and db.keys.char then
-		db.sv.profileKeys[db.keys.char] = name
-	end
-end
-
-local function CreateNumberInput(parent, width, initialValue, onCommit, disabled)
+local function CreateNumberInput(parent, width, binding, onCommit, disabled)
 	local input = Frame(parent, "EditBox", "numberInput", "BackdropTemplate")
-	local committedValue = tonumber(initialValue) or 0
+	input.rangeBinding = binding
 	input:SetSize(width, 26)
 	input:SetAutoFocus(false)
 	input:SetFont(OPTIONS_FONT, 12, "")
@@ -107,25 +42,16 @@ local function CreateNumberInput(parent, width, initialValue, onCommit, disabled
 	input:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
 	input:SetBackdropColor(0.025, 0.035, 0.05, 1)
 	input:SetBackdropBorderColor(0.22, 0.27, 0.35, 1)
-	input:SetText(tostring(initialValue or 0))
-	input.SetValue = function(self, value)
-		committedValue = tonumber(value) or committedValue
-		self:SetText(tostring(value))
-	end
-	if disabled then input:Disable() else input:Enable() end
-	local function Commit(box)
+	input:SetEnabled(not disabled)
+	SetScript(input, "OnEnterPressed", function(box)
+		if box.rangeBinding == binding then box:ClearFocus() end
+	end)
+	SetScript(input, "OnEditFocusLost", function(box)
 		if disabled then return end
-		local value = tonumber(box:GetText())
-		if value then
-			if value ~= committedValue then onCommit(value) end
-			box:SetValue(value)
-		else
-			box:SetValue(committedValue)
-		end
-		box:ClearFocus()
-	end
-	SetScript(input, "OnEnterPressed", Commit)
-	SetScript(input, "OnEditFocusLost", Commit)
+		local text = box:GetText()
+		if issecretvalue and issecretvalue(text) then text = "" end
+		onCommit(tonumber(text))
+	end)
 	return input
 end
 
@@ -134,6 +60,14 @@ local function MakeInfo(key, option)
 		"ChanUI", key, options = CUI.configOptions, appName = "ChanUI",
 		[0] = "ChanUI", option = option, type = option.type, uiType = "custom",
 	}
+end
+
+local function SetOption(info, ...)
+	if type(info.option.set) ~= "function" then return end
+	info.option.set(info, ...)
+	if info.type ~= "input" and not info.view then
+		LibStub("AceConfigRegistry-3.0"):NotifyChange("ChanUI")
+	end
 end
 
 local function HideOptionsDropdown()
@@ -189,6 +123,15 @@ local function InvalidateEntries(window)
 	if section.editor then section.editor.refreshAfterEdit = nil end
 end
 
+local function SetGuildSyncControls(window, controls)
+	window.guildSyncControls = controls
+	if window.activeTab == "blacklist" and window.entries then
+		CUI:WatchBlacklistContributions(window, window.entries.refresh)
+	else
+		CUI:SetGuildSyncObserver(window, controls and controls.refresh)
+	end
+end
+
 local function FocusedOptionsInput(window)
 	local focus = GetCurrentKeyBoardFocus()
 	local parent = focus
@@ -198,22 +141,34 @@ local function FocusedOptionsInput(window)
 	end
 end
 
-local function ResizeOptionsWindow(window, afterEdit)
+local function RefreshOptionsAfterInput(window, afterEdit)
 	if window.refreshing or not window:IsShown() then return end
-	if UI.DeferListRefresh(window, function() ResizeOptionsWindow(window) end, afterEdit) then return end
+	if UI.DeferListRefresh(window, function() RefreshOptionsAfterInput(window) end, afterEdit) then return end
 	local focus = FocusedOptionsInput(window)
-	if not focus then
+	-- Range drafts survive a redraw unless the other view disabled or replaced the setting.
+	if not focus or focus.rangeBinding then
 		CUI:RefreshOptionsWindow()
-	elseif not window.resizePending then
+	elseif not window.refreshPending then
 		-- Let the editor commit normally and the click finish before recycling controls.
-		window.resizePending = true
+		window.refreshPending = true
 		local commit = focus:GetScript("OnEditFocusLost")
 		SetScript(focus, "OnEditFocusLost", function(box, ...)
-			window.resizePending = nil
+			window.refreshPending = nil
 			box:SetScript("OnEditFocusLost", commit)
 			if commit then commit(box, ...) end
-			ResizeOptionsWindow(window, true)
+			RefreshOptionsAfterInput(window, true)
 		end)
+	end
+end
+
+function CUI:RefreshOptionsSection(section, sidebar)
+	local window = self.optionsWindow
+	if not window or not window:IsShown() then return end
+	if (not section or window.activeTab == section) and not window.entries then
+		RefreshOptionsAfterInput(window)
+	elseif sidebar then
+		-- An edit on another tab can still change a sidebar switch.
+		for _, switch in ipairs(window.switches) do switch:UpdateValue() end
 	end
 end
 
@@ -420,7 +375,7 @@ function CUI:CreateOptionsWindow()
 		if switchPath then
 			local switch = MakeButton(sidebarContent, "", 48, 34, function()
 				local option, info = GetNavigationOption(section.key, switchPath)
-				option.set(info, not option.get(info))
+				SetOption(info, not option.get(info))
 				self:RefreshOptionsWindow()
 			end)
 			row.switch = switch
@@ -485,6 +440,7 @@ function CUI:CreateOptionsWindow()
 	window:SetScript("OnHide", function()
 		UI.CancelListRefresh(window)
 		InvalidateEntries(window)
+		SetGuildSyncControls(window, nil)
 		HideOptionsDropdown()
 		if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 		if window.showingKillOnSightSettings and self.SetKillOnSightPreview then
@@ -494,7 +450,7 @@ function CUI:CreateOptionsWindow()
 	end)
 	self:SelectOptionsTab("socials")
 	window:Show()
-	scroll:SetScript("OnSizeChanged", function() ResizeOptionsWindow(window) end)
+	scroll:SetScript("OnSizeChanged", function() RefreshOptionsAfterInput(window) end)
 end
 
 local function AddSectionHeading(parent, label, y, depth, disabled)
@@ -579,6 +535,16 @@ local function AddPanelLegend(panel, text, accent)
 	return legend
 end
 
+local function BindLiveAction(button, view, action)
+	UI.BindAction(button, function()
+		local window = CUI.optionsWindow
+		local controls = window.guildSyncControls
+		if not controls or not window:IsShown() then return end
+		if view == controls.view then action() end
+		controls.refresh()
+	end, true, view)
+end
+
 local function AddControlRow(parent, option, key, y, width, inheritedDisabled, refreshControls)
 	width = ControlRowWidth(option, width)
 	local height = ControlRowHeight(option)
@@ -606,6 +572,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		desc:SetText(option.desc)
 	end
 	local info = MakeInfo(key, option)
+	if refreshControls then info.view = refreshControls.view end
 	local function IsDisabled()
 		return inheritedDisabled or (type(option.disabled) == "function" and option.disabled(info) or option.disabled == true)
 	end
@@ -622,12 +589,12 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		return nil
 	end
 	local function Set(value, ...)
-		if type(option.set) == "function" then option.set(info, value, ...) end
+		SetOption(info, value, ...)
 		-- Committing an edit box on focus loss happens before the clicked control
 		-- receives its click. Rebuilding the window here destroys that click target.
 		-- Text inputs do not change option structure or layout, so refresh other
 		-- controls immediately and let input actions refresh when they need it.
-		if option.type ~= "input" then CUI:RefreshOptionsWindow() end
+		if not refreshControls and option.type ~= "input" then CUI:RefreshOptionsWindow() end
 	end
 	local controlTop = option.hideName and 10 or (option.desc and 52 or 31)
 	if option.type == "toggle" then
@@ -639,7 +606,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			edgeFile = "Interface/Buttons/WHITE8X8",
 			edgeSize = 1,
 		})
-		SetScript(toggle, "OnClick", function() Set(not Get()) end)
+		local function Toggle() Set(not Get()) end
+		if not refreshControls then UI.BindAction(toggle, Toggle) end
 		local state = Font(row, 11, MUTED)
 		state:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
 		state:SetPoint("RIGHT", row, "RIGHT", -12, 0)
@@ -650,6 +618,10 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		toggle.mark:SetSize(19, 19)
 		toggle.mark:SetPoint("CENTER")
 		local function RefreshToggle()
+			if refreshControls then
+				info.view = refreshControls.view
+				BindLiveAction(toggle, info.view, Toggle)
+			end
 			local checked = not not Get()
 			isDisabled = IsDisabled()
 			UpdateLabelColors()
@@ -764,21 +736,32 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			add:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
 			add:SetEnabled(not isDisabled)
 		end
-		SetScript(edit, "OnTextChanged", function(box, userInput)
-			if updateScrollContent then updateScrollContent() end
-			if userInput and type(option.set) == "function" then option.set(info, box:GetText()) end
-		end)
+		if option.dialogControl == "ChanUIDraftInput" then
+			UI.BindDraftInput(edit, { source = option.set, set = option.set, info = info })
+		else
+			SetScript(edit, "OnTextChanged", function(box, userInput)
+				if updateScrollContent then updateScrollContent() end
+				if userInput and type(option.set) == "function" then option.set(info, box:GetText()) end
+			end)
+		end
 		edit:SetText(Get() or "")
 		SetScript(edit, "OnEditFocusLost", function(box)
 			if box:GetText() ~= tostring(Get() or "") then Set(box:GetText()) end
 		end)
 	elseif option.type == "execute" then
-		local button = MakeButton(row, option.name or "Run", 180, 28, function()
+		local function Execute()
 			if type(option.func) == "function" then option.func(info) end
-			CUI:RefreshOptionsWindow()
-		end, not isDisabled and option.buttonStyle)
+			if not refreshControls then CUI:RefreshOptionsWindow() end
+		end
+		local button = MakeButton(row, option.name or "Run", 180, 28, Execute, not isDisabled and option.buttonStyle)
 		if refreshControls then
-			refreshControls[#refreshControls + 1] = function() button:SetEnabled(not IsDisabled()) end
+			local function RefreshAction()
+				info.view = refreshControls.view
+				BindLiveAction(button, info.view, Execute)
+				button:SetEnabled(not IsDisabled())
+			end
+			RefreshAction()
+			refreshControls[#refreshControls + 1] = RefreshAction
 		end
 		if option.bindButton then option.bindButton(button) end
 		button:SetPoint("TOPLEFT", option.buttonInset or 12, -controlTop)
@@ -795,6 +778,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		button:SetEnabled(not isDisabled)
 		if isDisabled then button.text:SetTextColor(unpack(MUTED)) end
 		local values = option.values or {}
+		if type(values) == "function" then values = values(info) or {} end
 		local optionsWindow = CUI.optionsWindow
 		local current = Get()
 		button.text:ClearAllPoints()
@@ -811,7 +795,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		local arrow = Font(button, 13, MUTED)
 		arrow:SetPoint("RIGHT", button, "RIGHT", -12, 0)
 		arrow:SetText("v")
-		SetScript(button, "OnClick", function()
+		UI.BindAction(button, function()
 			if row.menu then
 				row.menu:Hide()
 				return
@@ -869,7 +853,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			for index, choice in ipairs(choices) do
 				local choiceText = choice.text ~= "" and choice.text or "None"
 				local item = MakeButton(choiceContent, tostring(choiceText), choiceWidth - 4, 30, function()
-					if type(option.set) == "function" then option.set(info, choice.value) end
+					SetOption(info, choice.value)
 					menu:Hide()
 					CUI:RefreshOptionsWindow()
 				end)
@@ -886,7 +870,7 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			menu:Show()
 			choiceScroll:UpdateScrollChildRect()
 			choiceScroll:SetVerticalScroll(0)
-		end)
+		end, not isDisabled)
 	elseif option.type == "range" then
 		local slider = Frame(row, "Slider", "range", "BackdropTemplate")
 		slider:SetPoint("TOPLEFT", 12, -controlTop)
@@ -910,54 +894,58 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 			slider:GetThumbTexture():SetColorTexture(0.9, 0.94, 1, 1)
 		end
 		local function Normalize(value)
-			value = math.max(minValue, math.min(maxValue, value))
+			if value <= minValue then return minValue end
+			if value >= maxValue then return maxValue end
 			local step = option.step or 1
 			value = minValue + math.floor(((value - minValue) / step) + 0.5) * step
 			return math.max(minValue, math.min(maxValue, value))
 		end
 		local numberInput
+		local context = CUI.optionsProfileContext
+		local function CanEdit()
+			return not isDisabled and numberInput.rangeBinding == info and context == CUI.optionsProfileContext
+		end
+		local function UpdateFill()
+			local fraction = high > low and (slider:GetValue() - low) / (high - low) or 0
+			bar:SetWidth(math.max(1, slider:GetWidth() * fraction))
+		end
+		local function RefreshRange()
+			-- Only the thumb and fill are constrained by the slider's soft limits.
+			local accepted = Get() or low
+			slider:SetValue(math.max(low, math.min(high, accepted)))
+			numberInput:SetText(tostring(accepted))
+			UpdateFill()
+		end
 		local function ApplyRange(value)
-			value = Normalize(value)
-			if type(option.set) == "function" then option.set(info, value) end
-			slider:SetValue(value)
-			if numberInput then numberInput:SetValue(value) end
+			if not CanEdit() then return end
+			if value and value > -math.huge and value < math.huge then
+				value = Normalize(value)
+				if value ~= Get() then SetOption(info, value) end
+			end
+			RefreshRange()
 		end
-		numberInput = CreateNumberInput(row, 64, Get() or low, function(value)
-			ApplyRange(value)
-		end, isDisabled)
+		numberInput = CreateNumberInput(row, 64, info, ApplyRange, isDisabled)
 		numberInput:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -controlTop)
-		local function UpdateValue(_, value)
-			bar:SetWidth(math.max(1, slider:GetWidth() * (value - low) / math.max(1, high - low)))
-			numberInput:SetValue(math.floor(value + 0.5))
-		end
-		SetScript(slider, "OnValueChanged", function(_, value)
-			UpdateValue(nil, value)
-		end)
-		SetScript(slider, "OnSizeChanged", function()
-			UpdateValue(nil, slider:GetValue())
-		end)
-		SetScript(slider, "OnMouseUp", function() if not isDisabled then ApplyRange(slider:GetValue()) end end)
+		local preview
+		UI.BindSlider(slider, function() return info end, function(_, value, isMouse)
+			UpdateFill()
+			if isMouse and CanEdit() then
+				preview = Normalize(value)
+				numberInput:SetText(tostring(preview))
+			end
+		end, function()
+			if preview then
+				ApplyRange(preview)
+				preview = nil
+			end
+		end, RefreshRange)
+		SetScript(slider, "OnSizeChanged", UpdateFill)
+		slider:SetEnabled(not isDisabled)
 		slider:EnableMouse(not isDisabled)
-		slider:SetValue(Get() or low)
-		UpdateValue(nil, slider:GetValue())
+		RefreshRange()
 	elseif option.type == "color" then
-		local swatch = MakeButton(row, "", 32, 24, function()
-			local r, g, b, a = Get()
-			local context = CUI.optionsProfileContext
-			local infoColor = {
-				r = r or 1, g = g or 1, b = b or 1, opacity = a or 1,
-				hasOpacity = option.hasAlpha,
-				swatchFunc = function()
-					if context ~= CUI.optionsProfileContext then return end
-					local nr, ng, nb = ColorPickerFrame:GetColorRGB()
-					if type(option.set) == "function" then option.set(info, nr, ng, nb, ColorPickerFrame:GetColorAlpha()) end
-				end,
-				cancelFunc = function(previous)
-					if context ~= CUI.optionsProfileContext then return end
-					if previous and type(option.set) == "function" then option.set(info, previous.r, previous.g, previous.b, previous.opacity) end
-				end,
-			}
-			ColorPickerFrame:SetupColorPickerAndShow(infoColor)
+		local swatch = MakeButton(row, "", 32, 24, function(button)
+			UI.OpenColorPicker(button, option.hasAlpha, function(...) SetOption(info, ...) end, Get())
 		end)
 		swatch:SetPoint("TOPLEFT", 12, -controlTop)
 		swatch:SetEnabled(not isDisabled)
@@ -970,7 +958,8 @@ local function AddControlRow(parent, option, key, y, width, inheritedDisabled, r
 		SetScript(swatch, "OnLeave", function() swatch.bg:SetColorTexture(unpack(swatchColor)) end)
 	elseif option.type == "description" and label then
 		local function RefreshDescription()
-			label:SetText(option.getText and option.getText() or option.name or "")
+			if refreshControls then info.view = refreshControls.view end
+			label:SetText(option.getText and option.getText(info) or option.name or "")
 		end
 		RefreshDescription()
 		if refreshControls and option.getText then refreshControls[#refreshControls + 1] = RefreshDescription end
@@ -1040,20 +1029,38 @@ function CUI:KillListDataChanged()
 	self:RefreshKillOnSightGuildSyncControls()
 end
 
+-- All rows in the section must describe the same guild and Profile.
+local function NewLiveControls(group)
+	local controls = {}
+	function controls.refresh()
+		local view, changed = group.getView(controls.view)
+		if not changed then return end
+		controls.view = view
+		for _, refresh in ipairs(controls) do refresh() end
+	end
+	controls.refresh()
+	return controls
+end
+
 function CUI:RefreshKillOnSightGuildSyncControls()
 	local window = VisibleOptionsPage("killOnSight", "settings")
 	if window then
-		for _, refresh in ipairs(window.guildSyncControls) do refresh() end
+		window.guildSyncControls.refresh()
 	end
 end
 
-function CUI:RefreshBlacklistOptions(statusOnly)
+function CUI:RefreshBlacklistOptions()
+	UI.RefreshListRows(self.configOptions.args.blacklist.args.entries.args.rows.getListRows)
 	local window = VisibleOptionsPage("blacklist", "settings")
 	if window then
-		for _, refresh in ipairs(window.guildSyncControls) do refresh() end
-	elseif not statusOnly then
+		window.guildSyncControls.refresh()
+	else
 		window = VisibleOptionsPage("blacklist", "entries")
-		if window and window.entries then window.entries.refresh() end
+		if window and window.entries then
+			-- A first snapshot or purge changes whether membership needs watching.
+			self:WatchBlacklistContributions(window, window.entries.refresh)
+			window.entries.refresh()
+		end
 	end
 end
 
@@ -1105,11 +1112,11 @@ function CUI:RefreshOptionsWindow()
 	local window = self.optionsWindow
 	if not window or not window:IsShown() or not self.configOptions or window.refreshing then return end
 	window.refreshing = true
-	window.resizePending = nil
+	window.refreshPending = nil
 	UI.CancelListRefresh(window)
 	InvalidateEntries(window)
 	window.framePlacementRows = {}
-	window.guildSyncControls = {}
+	local guildSyncControls
 	for _, button in ipairs(window.navigationButtons) do
 		if button.sectionKey then button:SetShown(button.sectionKey == window.activeTab) end
 		button:UpdateSelection(button:IsMouseOver())
@@ -1118,14 +1125,24 @@ function CUI:RefreshOptionsWindow()
 	HideOptionsDropdown()
 	if self.killOnSightContextMenu then self.killOnSightContextMenu:Hide() end
 	local scrollOffset = window.scroll:GetVerticalScroll()
+	local pageKey = window.activeTab .. "/" .. window.activeSubTab
+	local content = window.pages[pageKey]
+	-- A same-page rebuild clears focus while recycling controls. Only restore
+	-- a draft if the same field still edits the same enabled option.
+	local focus = content and content == window.content and FocusedOptionsInput(window)
+	local range = focus and focus.rangeBinding
+	local draft
+	if range then
+		draft = focus:GetText()
+		if issecretvalue and issecretvalue(draft) then draft = nil end
+		focus:SetScript("OnEditFocusLost", nil)
+	end
 	if window.content then
 		if window.content.blacklistEntries then UI.ResetPool(window.content.blacklistEntries) end
 		if self.killOnSightTableWidget then self.killOnSightTableWidget.frame:Hide() end
 		UI.ResetPool(window.content)
 		window.content:Hide()
 	end
-	local pageKey = window.activeTab .. "/" .. window.activeSubTab
-	local content = window.pages[pageKey]
 	if not content then
 		content = CreateFrame("Frame", nil, window.scrollChild)
 		content:SetPoint("TOPLEFT")
@@ -1195,12 +1212,19 @@ function CUI:RefreshOptionsWindow()
 				end
 			elseif item.getListRows then
 				local rows = item.getListRows()
+				local listWidth = ControlRowWidth(item, context.width)
+				if item.listHeading then
+					local title = Font(context.parent, 11, MUTED)
+					title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
+					title:SetText(item.name)
+					context.y = context.y + 24
+				end
 				if #rows == 0 then
 					context.y = context.y + AddControlRow(context.parent, item, child.key, context.y, context.width, groupDisabled)
 				end
 				for index, options in ipairs(rows) do
 					options.y = context.y
-					local row = AddListRow(context.parent, context.width, index, options)
+					local row = AddListRow(context.parent, listWidth, index, options)
 					context.y = context.y + row:GetHeight() + 4
 				end
 			elseif item.framePlacementRows then
@@ -1219,33 +1243,6 @@ function CUI:RefreshOptionsWindow()
 					window.framePlacementRows[row.name] = refresh
 					context.y = context.y + 36
 				end
-			elseif item.type == "description" and item.dialogControl == "ChanUIRemovableList" then
-				local items = item.getItems()
-				local title = Font(context.parent, 11, MUTED)
-				title:SetPoint("TOPLEFT", context.parent, "TOPLEFT", 12, -context.y)
-				title:SetText(item.name)
-				context.y = context.y + 24
-				for index, value in ipairs(items) do
-					local itemIndex = index
-					local listWidth = math.min(context.width * 0.68, 760)
-					AddListRow(context.parent, listWidth, index, {
-						y = context.y,
-						height = 32,
-						text = value,
-						actions = { {
-							label = "Remove",
-							width = 84,
-							baseColor = { 0.30, 0.09, 0.12, 1 },
-							hoverColor = { 0.48, 0.12, 0.16, 1 },
-							onClick = function()
-								item.removeItem(itemIndex)
-								CUI:RefreshOptionsWindow()
-							end,
-						} },
-					})
-					context.y = context.y + 36
-				end
-				if #items == 0 then context.y = context.y + 8 end
 			elseif item.type == "description" and item.dialogControl == "ChanUIKillOnSightTable" then
 				local widget = self.killOnSightTableWidget or AceGUI:Create("ChanUIKillOnSightTable")
 				if widget and widget.frame then
@@ -1276,9 +1273,6 @@ function CUI:RefreshOptionsWindow()
 		local db = self.db
 		local current = db:GetCurrentProfile()
 		local context = CUI.optionsProfileContext
-		local function Confirm(dialog, name)
-			StaticPopup_Show(dialog, name, nil, { name = name, context = context })
-		end
 		local controlsPanel, controlsBody = CreateSectionPanel(content, math.min(width, 520), 10, 0)
 		controlsBody:ClearAllPoints()
 		controlsBody:SetPoint("TOPLEFT", controlsPanel, "TOPLEFT", 12, -18)
@@ -1307,7 +1301,7 @@ function CUI:RefreshOptionsWindow()
 				if existing == name then return end
 			end
 			CUI.profileNameInput = ""
-			SetCurrentProfile(db, name)
+			db:SetProfile(name)
 		end, "primary")
 		create:SetPoint("LEFT", nameInput, "RIGHT", 8, 0)
 		local controlsPanelHeight = 18 + toolbar:GetHeight() + SECTION_BOTTOM_PADDING
@@ -1346,12 +1340,12 @@ function CUI:RefreshOptionsWindow()
 						label = "Delete", width = 92,
 						baseColor = { 0.30, 0.10, 0.12, 1 }, hoverColor = { 0.48, 0.14, 0.16, 1 },
 						disabled = isCurrent,
-						onClick = function() Confirm("CHANUI_DELETE_PROFILE", profileName) end,
+						onClick = function() CUI:ConfirmProfileAction("CHANUI_DELETE_PROFILE", profileName, context) end,
 					},
 					{
 						label = "Reset", width = 82,
 						baseColor = { 0.22, 0.16, 0.12, 1 }, hoverColor = { 0.34, 0.23, 0.14, 1 },
-						onClick = function() Confirm("CHANUI_RESET_PROFILE", profileName) end,
+						onClick = function() CUI:ConfirmProfileAction("CHANUI_RESET_PROFILE", profileName, context) end,
 					},
 					{
 						label = "Copy into current", width = 154,
@@ -1364,7 +1358,7 @@ function CUI:RefreshOptionsWindow()
 						baseColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.10, 0.21, 0.35, 1 },
 						hoverColor = isCurrent and { 0.09, 0.25, 0.18, 1 } or { 0.16, 0.32, 0.5, 1 },
 						disabled = isCurrent,
-						onClick = function() SetCurrentProfile(db, profileName) end,
+						onClick = function() db:SetProfile(profileName) end,
 					},
 				},
 			})
@@ -1374,30 +1368,6 @@ function CUI:RefreshOptionsWindow()
 		local profilesPanelHeight = 18 + profilesBody:GetHeight() + SECTION_BOTTOM_PADDING
 		profilesPanel:SetHeight(profilesPanelHeight)
 		content:SetHeight(profilesTop + profilesPanelHeight + 10)
-		if not self.profileDialogsCreated then
-			StaticPopupDialogs.CHANUI_RESET_PROFILE = {
-				text = "Reset profile %s to its defaults?", button1 = ACCEPT, button2 = CANCEL,
-				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(_, data)
-					if data.context ~= CUI.optionsProfileContext then return end
-					local profileName = data.name
-					local current = db:GetCurrentProfile()
-					if profileName ~= current then db:SetProfile(profileName) end
-					db:ResetProfile()
-					if profileName ~= current then SetCurrentProfile(db, current) end
-				end,
-			}
-			StaticPopupDialogs.CHANUI_DELETE_PROFILE = {
-				text = "Delete profile %s?", button1 = ACCEPT, button2 = CANCEL,
-				whileDead = true, hideOnEscape = true, timeout = 0,
-				OnAccept = function(_, data)
-					if data.context ~= CUI.optionsProfileContext then return end
-					db:DeleteProfile(data.name)
-					CUI:RefreshOptionsWindow()
-				end,
-			}
-			self.profileDialogsCreated = true
-		end
 	else
 		local context = NewContext(content, width, 0)
 		if page.forms then
@@ -1447,7 +1417,11 @@ function CUI:RefreshOptionsWindow()
 		else
 			for _, group in ipairs(page.groups) do
 				if group.section then
-					local controls = group == page.liveGuildSync and window.guildSyncControls or nil
+					local controls
+					if group == page.liveGuildSync then
+						controls = NewLiveControls(group)
+						guildSyncControls = controls
+					end
 					RenderSection(group, 1, false, context, controls)
 				else
 					RenderGroup(group, 0, false, context, true)
@@ -1456,7 +1430,12 @@ function CUI:RefreshOptionsWindow()
 		end
 		content:SetHeight(math.max(context.y + 10, 1))
 	end
+	SetGuildSyncControls(window, guildSyncControls)
 	content:Show()
+	if draft and focus.rangeBinding and focus.rangeBinding.option == range.option and focus:IsEnabled() then
+		focus:SetText(draft)
+		focus:SetFocus()
+	end
 	UpdateOptionsScroll(window, content, scrollOffset)
 	local showingKillOnSightSettings = page.preview == true
 	if self.SetKillOnSightPreview and (showingKillOnSightSettings or window.showingKillOnSightSettings) then
